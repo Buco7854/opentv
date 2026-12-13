@@ -5,6 +5,7 @@
 // keyed by the audio track and the share group, so switching either re-requests one and
 // releases the old read - this viewer never holds two of the provider's connections at once.
 
+import { resumePosition } from '../watchProgress';
 import { MutableRefObject, RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, PlaybackLease, ResumePoint } from '../api';
 import { reportError } from '../errors';
@@ -212,8 +213,7 @@ export function useRemuxSession(opts: {
     (async () => {
       const points = catchup ? [] : await api.resumeAll().catch(() => [] as ResumePoint[]);
       if (cancelled) return;
-      const point = points.find((x) => x.contentId === contentId);
-      const saved = point && point.positionMs >= 10_000 ? Math.floor(point.positionMs / 1000) : 0;
+      const saved = Math.floor(resumePosition(points.find((point) => point.contentId === contentId)) / 1000);
       void startRemux(Math.max(0, chosenTracks.current.audio), reopenAt() || saved);
     })();
     return () => { cancelled = true; };

@@ -112,7 +112,7 @@ class HubCatalogGatewayTest {
                 live = listOf(channel("favorite-1", "Favorite").copy(xtreamStreamId = null)),
             )
             favoriteRows = listOf(FavoriteDto("favorite-1", 7, "provider-secret", 1, 1))
-            resumeRows = listOf(ResumePointDto("favorite-1", 20, 100, 4))
+            resumeRows = listOf(ResumePointDto("favorite-1", 20_000, 100_000, 4))
             guideRows = listOf("guide")
             nowRows = listOf(
                 ProgrammeDto(1, 7, "guide", "Now", null, 10, 20),

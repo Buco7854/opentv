@@ -61,7 +61,7 @@ internal class PlayerSession(
     initialLive: Boolean,
     private val resumeTargetMs: Long,
     private val saveProgress: (positionMs: Long, durationMs: Long) -> Unit,
-    private val clearProgress: () -> Unit,
+    private val markWatched: () -> Unit,
     dataSourceFactory: DataSource.Factory? = null,
     private val onMediaRequestFailed: (statusCode: Int) -> Boolean = { false },
 ) : AutoCloseable, WatchTogetherPlayer {
@@ -146,7 +146,7 @@ internal class PlayerSession(
                     }
                 }
             } else if (playbackState == Player.STATE_ENDED) {
-                if (progressEnabled) clearProgress()
+                if (progressEnabled) markWatched()
                 // playWhenReady remains true at end-of-stream unless we clear it, which
                 // leaves the chrome/PiP showing Pause and makes a replay action ineffective.
                 player.pause()

@@ -2,6 +2,7 @@ package com.buco7854.opentv.server
 
 import com.buco7854.opentv.contract.*
 import com.buco7854.opentv.core.model.ChannelKind
+import com.buco7854.opentv.core.repo.ResumeRepository
 import com.buco7854.opentv.serverdata.db.OpenTvServerDatabase
 import com.buco7854.opentv.serverdata.db.FavoriteIdentityRow
 import com.buco7854.opentv.serverdata.db.UserFavoriteRow
@@ -28,7 +29,8 @@ class UserActivityService(
         return rows.mapNotNull { row ->
             val identity = identities[row.contentId] ?: return@mapNotNull null
             if (!access.allows(identity.playlistId)) return@mapNotNull null
-            ResumePointDto(row.contentId, row.positionMs, row.durationMs, row.updatedAtMs)
+            val watched = ResumeRepository.storedProgress(row.positionMs, row.durationMs) == 1f
+            ResumePointDto(row.contentId, row.positionMs, row.durationMs, row.updatedAtMs, watched)
         }
     }
 
@@ -39,20 +41,15 @@ class UserActivityService(
             db.activity().deleteResume(actor.userId, request.contentId)
             return
         }
-        if (request.durationMs <= 0 || request.positionMs < 10_000 ||
-            request.positionMs > request.durationMs - 15_000
-        ) {
-            db.activity().deleteResume(actor.userId, request.contentId)
+        val progress = ResumeRepository.progress(request.positionMs, request.durationMs)
+        val activity = db.activity()
+        if (request.watched || progress == 1f) {
+            activity.upsertResume(UserResumeRow(actor.userId, request.contentId, 0, 0, clock()))
         } else {
-            db.activity().upsertResume(
-                UserResumeRow(
-                    actor.userId,
-                    request.contentId,
-                    request.positionMs,
-                    request.durationMs,
-                    clock(),
-                )
-            )
+            val row = progress?.let {
+                UserResumeRow(actor.userId, request.contentId, request.positionMs, request.durationMs, clock())
+            }
+            activity.writeIncompleteResume(actor.userId, request.contentId, row)
         }
     }
 

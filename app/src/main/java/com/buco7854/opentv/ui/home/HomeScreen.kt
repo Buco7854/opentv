@@ -13,11 +13,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -116,21 +120,22 @@ internal fun HomeLibrary(
     onAddPlaylist: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(300.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.widthIn(max = 1180.dp).fillMaxSize(),
         contentPadding = PaddingValues(horizontal = if (LocalConfiguration.current.screenWidthDp < 640) 16.dp else 24.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.home_library_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f).semantics { heading() },
-                    )
-                }
-                if (sources.isEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(if (sources.isEmpty()) R.string.home_library_title else R.string.home_your_playlists),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (!loading && sources.isEmpty() && unreachableHubs == 0) {
+                    Text(stringResource(R.string.home_welcome_title), style = MaterialTheme.typography.titleMedium)
                     Text(
                         stringResource(R.string.home_welcome_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
@@ -139,38 +144,46 @@ internal fun HomeLibrary(
                 }
             }
         }
-        if (busy) item { OtvProgressBar(Modifier.fillMaxWidth()) }
+        if (busy) item(span = { GridItemSpan(maxLineSpan) }) { OtvProgressBar(Modifier.fillMaxWidth()) }
         if (sources.isNotEmpty()) {
-            item { Text(stringResource(R.string.home_your_playlists), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)) }
             items(sources, key = { it.sourceId.encode() }) { source ->
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp)
-                            .focusHighlight(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .clickable(role = Role.Button, onClick = { onOpenSource(source.sourceId) })
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)
+                        .focusHighlight(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable(role = Role.Button, onClick = { onOpenSource(source.sourceId) })
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(source.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOfNotNull(
-                                    source.hubName ?: stringResource(R.string.home_on_device),
-                                    source.itemCount?.let { stringResource(R.string.home_item_count, it) },
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(
+                            if (source.hubName == null) Icons.AutoMirrored.Outlined.List else Icons.Outlined.Dns,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(source.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(
+                                source.hubName ?: stringResource(R.string.home_on_device),
+                                source.itemCount?.let { stringResource(R.string.home_item_count, it) },
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
             }
         }
         if (loading) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodyMedium)
@@ -178,33 +191,30 @@ internal fun HomeLibrary(
             }
         }
         if (unreachableHubs > 0) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
                     Text(stringResource(R.string.home_some_servers_unreachable), style = MaterialTheme.typography.bodyMedium)
                     OtvTextButton(onClick = onRetry) { Text(stringResource(R.string.hub_retry)) }
                 }
             }
         }
-        if (!loading && sources.isEmpty() && unreachableHubs == 0) {
-            item {
-                Text(stringResource(R.string.home_welcome_title), style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        if (!loading || sources.isNotEmpty()) item {
-            Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (sources.isEmpty() && unreachableHubs == 0) {
-                    OtvButton(onClick = onConnectHub, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.home_server_title))
-                    }
-                    OtvTonalButton(onClick = onAddPlaylist, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.management_add_local))
-                    }
-                } else {
-                    OtvTonalButton(onClick = onAddPlaylist, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.management_add_local))
-                    }
-                    OtvTextButton(onClick = onConnectHub, enabled = !busy) {
-                        Text(stringResource(R.string.home_server_title))
+        if (!loading || sources.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Box {
+                Column(Modifier.widthIn(max = 400.dp).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (sources.isEmpty() && unreachableHubs == 0) {
+                        OtvButton(onClick = onConnectHub, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.home_server_title))
+                        }
+                        OtvTonalButton(onClick = onAddPlaylist, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.management_add_local))
+                        }
+                    } else {
+                        OtvTonalButton(onClick = onAddPlaylist, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.management_add_local))
+                        }
+                        OtvTextButton(onClick = onConnectHub, enabled = !busy) {
+                            Text(stringResource(R.string.home_server_title))
+                        }
                     }
                 }
             }

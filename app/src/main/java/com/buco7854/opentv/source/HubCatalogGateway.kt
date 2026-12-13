@@ -20,6 +20,7 @@ import com.buco7854.opentv.contract.PlaylistRefreshJobStatus
 import com.buco7854.opentv.contract.PlaylistRefreshResultDto
 import com.buco7854.opentv.contract.PlaylistUpdateRequest
 import com.buco7854.opentv.contract.ResumePointDto
+import com.buco7854.opentv.core.repo.ResumeRepository
 import com.buco7854.opentv.contract.SearchResultsDto
 import com.buco7854.opentv.contract.SeriesGroupPageDto
 import com.buco7854.opentv.contract.SeriesHitDto
@@ -334,6 +335,7 @@ class HubCatalogGateway internal constructor(
                 positionMs = it.positionMs,
                 durationMs = it.durationMs,
                 updatedMs = it.updatedMs,
+                watched = it.watched,
             )
         }
     }
@@ -456,8 +458,8 @@ class HubCatalogGateway internal constructor(
 
     private suspend fun progress(): Map<String, Float> =
         backend.resume().mapNotNull {
-            if (it.durationMs <= 0) null
-            else it.contentId to (it.positionMs.toFloat() / it.durationMs).coerceIn(0f, 1f)
+            val progress = if (it.watched) 1f else ResumeRepository.storedProgress(it.positionMs, it.durationMs)
+            progress?.let { fraction -> it.contentId to fraction }
         }.toMap()
 
     private fun image(token: String?): String? =

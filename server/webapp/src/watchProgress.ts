@@ -3,6 +3,24 @@ import { api, ResumePoint } from './api';
 const MIN_RESUME_MS = 10_000;
 const END_GUARD_MS = 15_000;
 
+function playbackFraction(positionMs: number, durationMs: number): number | undefined {
+  if (durationMs <= 0 || positionMs <= 0) return undefined;
+  const fraction = positionMs / durationMs;
+  if (fraction >= 0.95) return 1;
+  if (positionMs < MIN_RESUME_MS) return undefined;
+  return durationMs - positionMs < END_GUARD_MS ? 1 : fraction;
+}
+
+export function resumeFraction(point: Pick<ResumePoint, 'positionMs' | 'durationMs'> & { watched?: boolean }) {
+  return point.watched || (point.positionMs === 0 && point.durationMs === 0)
+    ? 1 : playbackFraction(point.positionMs, point.durationMs);
+}
+
+export function resumePosition(point: ResumePoint | undefined): number {
+  return point && resumeFraction(point) !== 1 && point.positionMs >= MIN_RESUME_MS
+    ? point.positionMs : 0;
+}
+
 /** Shared user-owned progress, including positions not yet visible through GET /resume. */
 class WatchProgressStore {
   private snapshot = new Map<string, number>();
@@ -48,14 +66,9 @@ class WatchProgressStore {
 
   update(contentId: string, positionMs: number, durationMs: number): number {
     const next = new Map(this.snapshot);
-    // Mirror UserActivityService.saveResume exactly. Publishing is optimistic, so
-    // the returning detail route must already show the state the successful PUT
-    // will persist, including clearing a title watched to its final 15 seconds.
-    if (durationMs > 0 && positionMs >= MIN_RESUME_MS && positionMs <= durationMs - END_GUARD_MS) {
-      next.set(contentId, Math.min(1, positionMs / durationMs));
-    } else {
-      next.delete(contentId);
-    }
+    const fraction = next.get(contentId) === 1 ? 1 : playbackFraction(positionMs, durationMs);
+    if (fraction == null) next.delete(contentId);
+    else next.set(contentId, fraction);
     const revision = ++this.revision;
     this.changedAt.set(contentId, revision);
     this.pending.set(contentId, revision);
@@ -81,14 +94,15 @@ class WatchProgressStore {
     this.publish(new Map());
   }
 
-  remove(contentId: string) {
+  setWatched(contentId: string, watched: boolean) {
     // A read started before the confirmed reset must not put its old position back.
     this.generation++;
     this.request = null;
     this.changedAt.set(contentId, ++this.revision);
     this.pending.delete(contentId);
     const next = new Map(this.snapshot);
-    next.delete(contentId);
+    if (watched) next.set(contentId, 1);
+    else next.delete(contentId);
     this.publish(next);
   }
 
@@ -100,11 +114,12 @@ class WatchProgressStore {
 }
 
 function progressMap(points: ResumePoint[]): Map<string, number> {
-  return new Map(
-    points
-      .filter((point) => point.durationMs > 0 && point.positionMs >= MIN_RESUME_MS)
-      .map((point) => [point.contentId, Math.min(1, point.positionMs / point.durationMs)]),
-  );
+  const progress = new Map<string, number>();
+  for (const point of points) {
+    const fraction = resumeFraction(point);
+    if (fraction != null) progress.set(point.contentId, fraction);
+  }
+  return progress;
 }
 
 function sameProgress(a: Map<string, number>, b: Map<string, number>): boolean {
@@ -132,5 +147,5 @@ export function confirmWatchProgress(contentId: string, revision: number) {
 /** A confirmed account reset updates detail progress immediately, before the next read. */
 export function forgetWatchProgress(contentId?: string) {
   if (contentId === undefined) watchProgressStore.clear();
-  else watchProgressStore.remove(contentId);
+  else watchProgressStore.setWatched(contentId, false);
 }

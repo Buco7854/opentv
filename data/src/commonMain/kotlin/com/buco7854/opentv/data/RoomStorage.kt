@@ -419,6 +419,9 @@ class RoomStorage(
 
         override suspend fun getAll(): List<ResumePoint> = db.resumeDao().getAll().map { it.toModel() }
         override suspend fun upsert(point: ResumePoint) = db.resumeDao().upsert(point.toRow())
+
+        override suspend fun writeIncomplete(url: String, point: ResumePoint?): Boolean =
+            db.resumeDao().writeIncomplete(url, point?.toRow())
         override suspend fun delete(url: String) = db.resumeDao().delete(url)
         override suspend fun deleteForPlaylist(playlistId: Long) = db.resumeDao().deleteForPlaylist(playlistId)
         override suspend fun prune(before: Long) = db.resumeDao().prune(before)

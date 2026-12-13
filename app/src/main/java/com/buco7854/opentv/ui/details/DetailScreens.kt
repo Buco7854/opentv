@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -86,6 +87,7 @@ import com.buco7854.opentv.ui.components.DownloadStateIcon
 import com.buco7854.opentv.ui.components.ExpandableText
 import com.buco7854.opentv.ui.components.FavoriteIcon
 import com.buco7854.opentv.ui.components.OtvButton
+import com.buco7854.opentv.ui.components.OtvTonalButton
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.OtvMenuDefaults
 import com.buco7854.opentv.ui.components.OtvProgressBar
@@ -292,7 +294,7 @@ fun MovieDetailScreen(
                     val playFocus = remember { FocusRequester() }
                     RequestInitialFocusOnTv(playFocus, movie.ref)
                     val progress = progressState.progressFor(movie)
-                    if (progress != null) {
+                    if (progress != null && progress < 1f) {
                         WatchProgressBar(progress, Modifier.fillMaxWidth())
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -312,7 +314,7 @@ fun MovieDetailScreen(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(if (progress != null) R.string.common_resume else R.string.common_play))
+                            Text(stringResource(if (progress != null && progress < 1f) R.string.common_resume else R.string.common_play))
                         }
                         if (sourceId is SourceId.LocalPlaylist || sourceId is SourceId.Hub) {
                             DownloadSlot(
@@ -331,11 +333,46 @@ fun MovieDetailScreen(
                             )
                         }
                     }
+                    WatchedAction(viewModel, movie, progress == 1f, snackbar)
                 }
                 MetadataBlock(meta)
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun WatchedAction(
+    viewModel: BaseDetailViewModel,
+    item: CatalogItem,
+    watched: Boolean,
+    snackbar: SnackbarHostState,
+) {
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
+    var saving by remember(item.ref) { mutableStateOf(false) }
+    OtvTonalButton(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        enabled = !saving,
+        onClick = {
+            saving = true
+            scope.launch {
+                try {
+                    if (!viewModel.setWatched(item, !watched)) {
+                        snackbar.showSnackbar(resources.getString(R.string.details_watch_update_failed))
+                    }
+                } finally {
+                    saving = false
+                }
+            }
+        },
+    ) {
+        if (watched) {
+            Icon(Icons.Outlined.Check, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(stringResource(if (watched) R.string.details_mark_unwatched else R.string.details_mark_watched))
     }
 }
 
@@ -539,7 +576,7 @@ fun SeriesDetailScreen(
                     progress = progressState.progressFor(episode),
                 )
             }
-            if (sourceId is SourceId.Hub && episodes.size < state.episodeTotal) {
+            if (state.error == null && state.hasMoreEpisodes) {
                 item(key = "episode-page-${episodes.size}") {
                     androidx.compose.runtime.LaunchedEffect(episodes.size, state.loading) {
                         if (!state.loading) viewModel.loadMore()
@@ -624,7 +661,7 @@ private fun EpisodeThumb(image: String?, progress: Float? = null, modifier: Modi
             )
         }
         // "Continue watching" bar across the bottom of the still.
-        if (progress != null) {
+        if (progress != null && progress < 1f) {
             WatchProgressBar(
                 progress,
                 Modifier
@@ -666,6 +703,7 @@ internal fun EpisodeRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val metaLine = listOfNotNull(
+                    if (progress == 1f) stringResource(R.string.details_watched_status) else null,
                     episode.durationSecs?.let { formatDuration(it) },
                     episode.airDate,
                 ).joinToString(" · ")
@@ -801,7 +839,7 @@ fun EpisodeDetailScreen(
                 val playFocus = remember { FocusRequester() }
                 RequestInitialFocusOnTv(playFocus, ep.ref)
                 val progress = progressState.progressFor(ep)
-                if (progress != null) {
+                if (progress != null && progress < 1f) {
                     WatchProgressBar(progress, Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -821,7 +859,7 @@ fun EpisodeDetailScreen(
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(if (progress != null) R.string.common_resume else R.string.common_play))
+                        Text(stringResource(if (progress != null && progress < 1f) R.string.common_resume else R.string.common_play))
                     }
                     if (sourceId is SourceId.LocalPlaylist || sourceId is SourceId.Hub) {
                         DownloadSlot(
@@ -840,6 +878,7 @@ fun EpisodeDetailScreen(
                         )
                     }
                 }
+                WatchedAction(viewModel, ep, progress == 1f, snackbar)
                 plot?.let {
                     Spacer(Modifier.height(14.dp))
                     Text(

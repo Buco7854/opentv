@@ -87,6 +87,7 @@ data class ResumePointDto(
     val positionMs: Long,
     val durationMs: Long,
     val updatedMs: Long = 0,
+    val watched: Boolean = false,
 )
 
 @Serializable

@@ -63,20 +63,6 @@ describe('LoginScreen', () => {
     expect(screen.getByRole('link', { name: 'Sign in from another device' })).toBeTruthy();
   });
 
-  it('keeps alternate methods in a closed disclosure without clearing the password', () => {
-    renderLogin();
-    const input = screen.getByLabelText('Password') as HTMLInputElement;
-    fireEvent.change(input, { target: { value: 'kept-on-this-screen' } });
-    const summary = screen.getByText('Other ways to sign in');
-    const details = summary.closest('details')!;
-    expect(details.open).toBe(false);
-    fireEvent.click(summary);
-    expect(details.open).toBe(true);
-    fireEvent.click(summary);
-    expect(details.open).toBe(false);
-    expect(input.value).toBe('kept-on-this-screen');
-  });
-
   it('shows available methods immediately when password sign-in is disabled', () => {
     capabilities.mockReturnValue(caps({ passwordEnabled: false, oidcEnabled: true }));
     renderLogin();

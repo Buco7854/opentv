@@ -23,25 +23,37 @@ class ResumeRepository(
         const val MIN_POSITION_MS = 10_000L
         const val END_GUARD_MS = 15_000L
         private const val MAX_AGE_MS = 90L * 24 * 60 * 60 * 1000
+        fun progress(positionMs: Long, durationMs: Long): Float? {
+            if (durationMs <= 0 || positionMs <= 0) return null
+            val fraction = positionMs.toDouble() / durationMs
+            return when {
+                fraction >= 0.95 -> 1f
+                positionMs < MIN_POSITION_MS -> null
+                durationMs - positionMs < END_GUARD_MS -> 1f
+                else -> fraction.toFloat()
+            }
+        }
+
+        // A 0/0 row represents completion without inventing a playback duration.
+        fun storedProgress(positionMs: Long, durationMs: Long): Float? =
+            if (positionMs == 0L && durationMs == 0L) 1f else progress(positionMs, durationMs)
     }
 
-    /** Fraction watched (0..1) keyed by stream URL, for progress bars; finished items are pruned on save. */
+    /** Fraction watched keyed by stream URL. A value of 1 represents a watched title. */
     val progressByUrl: Flow<Map<String, Float>> = store.observeAll().map { points ->
         buildMap {
             for (p in points) {
-                if (p.durationMs > 0 && p.positionMs >= MIN_POSITION_MS) {
-                    put(p.url, (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f))
-                }
+                storedProgress(p.positionMs, p.durationMs)?.let { put(p.url, it) }
             }
         }
     }
 
     suspend fun resumePositionFor(url: String): Long? {
         val point = store.get(url) ?: return null
-        return point.positionMs.takeIf { it >= MIN_POSITION_MS }
+        return point.positionMs.takeIf { storedProgress(it, point.durationMs)?.let { value -> value < 1f } == true }
     }
 
-    /** Save (or clear, near the end) the position for [url]; no-op for live/unknown. */
+    /** Save a position or record completion for [url]. */
     fun save(url: String, positionMs: Long, durationMs: Long) {
         scope.launch { saveNow(url, positionMs, durationMs) }
     }
@@ -52,15 +64,16 @@ class ResumeRepository(
 
     /** Persists before returning, for callers that must publish a completed write. */
     suspend fun saveNow(url: String, positionMs: Long, durationMs: Long): Float? {
-        if (durationMs <= 0 || positionMs < MIN_POSITION_MS ||
-            positionMs > durationMs - END_GUARD_MS
-        ) {
-            store.delete(url)
-            return null
+        val progress = progress(positionMs, durationMs)
+        if (progress == 1f) {
+            markWatched(url)
+            return progress
         }
-        store.upsert(ResumePoint(url, positionMs, durationMs, clock()))
-        return (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+        val point = progress?.let { ResumePoint(url, positionMs, durationMs, clock()) }
+        return if (store.writeIncomplete(url, point)) progress else 1f
     }
+
+    suspend fun markWatched(url: String) = store.upsert(ResumePoint(url, 0, 0, clock()))
 
     suspend fun clearNow(url: String) = store.delete(url)
 

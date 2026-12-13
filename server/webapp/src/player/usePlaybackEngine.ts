@@ -12,7 +12,7 @@ import { api, PlaybackLease } from '../api';
 import { browserAccessToken } from '../api/http';
 import { toast } from '../components/Primitives';
 import { t } from '../i18n';
-import { confirmWatchProgress, publishWatchProgress } from '../watchProgress';
+import { confirmWatchProgress, publishWatchProgress, resumePosition } from '../watchProgress';
 import {
   captureMediaPosition, isTerminalPlaybackStatus, replaceMediaGrant, restoreMediaPosition,
 } from './mediaGrant';
@@ -453,9 +453,9 @@ export function usePlaybackEngine(opts: {
       // Resume VOD position (remux already starts there); catch-up never resumes.
       api.resumeAll().then((points) => {
         if (cancelled) return;
-        const point = points.find((x) => x.contentId === contentId);
-        if (point && point.positionMs >= 10_000) {
-          const apply = () => { video.currentTime = point.positionMs / 1000; };
+        const positionMs = resumePosition(points.find((point) => point.contentId === contentId));
+        if (positionMs > 0) {
+          const apply = () => { video.currentTime = positionMs / 1000; };
           if (video.readyState >= 1) apply();
           else {
             resumeSeek = apply;
@@ -488,6 +488,7 @@ export function usePlaybackEngine(opts: {
         .catch(() => {});
     };
     const resumeTimer = live || catchup ? undefined : setInterval(saveResume, 5000);
+    if (!live && !catchup) video.addEventListener('ended', saveResume);
 
     // Live streams can silently stall; if position freezes while playing, kick the engine.
     let watchdog: ReturnType<typeof setInterval> | undefined;
@@ -516,6 +517,7 @@ export function usePlaybackEngine(opts: {
       cancelled = true;
       clearInterval(resumeTimer);
       clearInterval(watchdog);
+      video.removeEventListener('ended', saveResume);
       saveResume();
       stopEngines();
       if (resumeSeek) video.removeEventListener('loadedmetadata', resumeSeek);

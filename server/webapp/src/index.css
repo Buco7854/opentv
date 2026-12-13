@@ -801,8 +801,8 @@
   .detail .watch-label { @apply my-1.5 text-on-surface-variant; font: var(--type-body-small); }
   .detail .btn { @apply mt-2.5; }
   .detail .field { @apply mt-4; }
-  .detail .action-row { @apply mt-4 flex items-center gap-2.5; }
-  .detail .action-row .btn { @apply mt-0 w-auto flex-1; }
+  .detail .action-row { @apply mt-4 flex flex-wrap items-center gap-2.5; }
+  .detail .action-row .btn { @apply mt-0 w-auto flex-1 min-h-11; }
   .detail .dl-slot {
     @apply flex h-11 w-[60px] flex-none items-stretch justify-stretch overflow-hidden rounded-[10px];
     background: var(--c-input);
@@ -1161,7 +1161,7 @@
   .detail-feature > .poster img { padding: 0; }
   .detail-summary { min-width: 0; }
   .detail-summary > .detail-title { margin-top: 0; font-size: 24px; line-height: 32px; }
-  .detail-summary .action-row { max-width: 380px; margin: 20px 0 24px; }
+  .detail-summary .action-row { max-width: 480px; margin: 20px 0 24px; }
   .detail-summary .action-row .btn { flex: 1; min-height: 48px; }
   .detail-summary .overview { line-height: 1.65; }
   @media (max-width: 640px) {

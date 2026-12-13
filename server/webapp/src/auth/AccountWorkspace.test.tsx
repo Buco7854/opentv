@@ -10,7 +10,10 @@ import { AccountAuthSession, AccountProgress } from './types';
 const logout = vi.fn();
 vi.mock('./AuthProvider', () => ({ useAuth: () => ({ user: { id: 'ordinary-user', role: 'USER', displayName: 'Alex', username: 'alex', authSessionId: 'current' }, logout }) }));
 vi.mock('./AuthScreens', () => ({ SecurityScreen: () => <p>Security controls</p> }));
-vi.mock('../watchProgress', () => ({ forgetWatchProgress: vi.fn() }));
+vi.mock('../watchProgress', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../watchProgress')>(),
+  forgetWatchProgress: vi.fn(),
+}));
 vi.mock('./api', () => ({ authApi: { progress: vi.fn(), deleteProgress: vi.fn(), clearProgress: vi.fn(), sessions: vi.fn(), revokeSession: vi.fn(), revokeOtherSessions: vi.fn() } }));
 
 const progress: AccountProgress[] = [

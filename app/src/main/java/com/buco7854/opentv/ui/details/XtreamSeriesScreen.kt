@@ -238,7 +238,7 @@ fun XtreamSeriesScreen(
                     progress = progressState.progressFor(episode),
                 )
             }
-            if (sourceId is SourceId.Hub && episodes.size < state.episodeTotal) {
+            if (state.error == null && state.hasMoreEpisodes) {
                 item(key = "episode-page-${episodes.size}") {
                     androidx.compose.runtime.LaunchedEffect(episodes.size, state.loading) {
                         if (!state.loading) viewModel.loadMore()

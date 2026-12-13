@@ -101,7 +101,7 @@ describe('useWatchProgress', () => {
     expect(first.result.current.get('movie')).toBeCloseTo(1 / 6);
 
     await act(async () => resumes.resolve([{
-      contentId: 'movie', positionMs: 10_000, durationMs: 3_600_000, updatedMs: 1,
+      contentId: 'movie', watched: false, positionMs: 10_000, durationMs: 3_600_000, updatedMs: 1,
     }]));
     expect(first.result.current.get('movie')).toBeCloseTo(1 / 6);
 
@@ -126,7 +126,7 @@ describe('useWatchProgress', () => {
     const revision = publishWatchProgress('movie', 600_000, 3_600_000);
     confirmWatchProgress('movie', revision);
     vi.spyOn(api, 'resumeAll').mockResolvedValue([{
-      contentId: 'movie', positionMs: 900_000, durationMs: 3_600_000, updatedMs: 2,
+      contentId: 'movie', watched: false, positionMs: 900_000, durationMs: 3_600_000, updatedMs: 2,
     }]);
 
     await act(() => watchProgressStore.refresh());
@@ -136,12 +136,12 @@ describe('useWatchProgress', () => {
     clearUserActivitySnapshots();
   });
 
-  it('clears optimistic progress inside the same end guard as the server', () => {
+  it('marks optimistic progress as watched inside the same end guard as the server', () => {
     clearUserActivitySnapshots();
     publishWatchProgress('movie', 60_000, 120_000);
     publishWatchProgress('movie', 106_000, 120_000);
 
-    expect(watchProgressStore.getSnapshot().has('movie')).toBe(false);
+    expect(watchProgressStore.getSnapshot().get('movie')).toBe(1);
     clearUserActivitySnapshots();
   });
 
@@ -160,12 +160,12 @@ describe('useWatchProgress', () => {
     expect(api.resumeAll).toHaveBeenCalledTimes(2);
 
     await act(async () => newAccount.resolve([{
-      contentId: 'new-account', positionMs: 60_000, durationMs: 120_000, updatedMs: 2,
+      contentId: 'new-account', watched: false, positionMs: 60_000, durationMs: 120_000, updatedMs: 2,
     }]));
     expect(newView.result.current.get('new-account')).toBe(0.5);
 
     await act(async () => oldAccount.resolve([{
-      contentId: 'old-account', positionMs: 60_000, durationMs: 120_000, updatedMs: 1,
+      contentId: 'old-account', watched: false, positionMs: 60_000, durationMs: 120_000, updatedMs: 1,
     }]));
     expect(newView.result.current.has('old-account')).toBe(false);
     expect(newView.result.current.get('new-account')).toBe(0.5);
@@ -181,7 +181,7 @@ describe('useWatchProgress', () => {
     publishWatchProgress('shared-movie', 90_000, 120_000);
     confirmWatchProgress('shared-movie', oldRevision);
     vi.spyOn(api, 'resumeAll').mockResolvedValue([{
-      contentId: 'shared-movie', positionMs: 10_000, durationMs: 120_000, updatedMs: 1,
+      contentId: 'shared-movie', watched: false, positionMs: 10_000, durationMs: 120_000, updatedMs: 1,
     }]);
 
     await act(() => watchProgressStore.refresh());
@@ -202,7 +202,7 @@ describe('useWatchProgress', () => {
     expect(watchProgressStore.getSnapshot().has('reset-film')).toBe(false);
     expect(watchProgressStore.getSnapshot().get('keep-film')).toBe(0.25);
     await act(async () => {
-      stale.resolve([{ contentId: 'reset-film', positionMs: 60_000, durationMs: 120_000, updatedMs: 1 }]);
+      stale.resolve([{ contentId: 'reset-film', watched: false, positionMs: 60_000, durationMs: 120_000, updatedMs: 1 }]);
       await request;
     });
     expect(watchProgressStore.getSnapshot().has('reset-film')).toBe(false);

@@ -49,9 +49,9 @@ describe('HomeScreen library', () => {
 
   it('caps recent lookups, skips completed films, and retains titles after a catalog removal', async () => {
     vi.mocked(api.resumeAll).mockResolvedValue([
-      { contentId: 'done', positionMs: 990, durationMs: 1000, updatedMs: 100 },
+      { contentId: 'done', watched: false, positionMs: 990, durationMs: 1000, updatedMs: 100 },
       ...Array.from({ length: 8 }, (_, n) => ({
-        contentId: String(n), positionMs: 300, durationMs: 1000, updatedMs: 10 - n,
+        contentId: String(n), watched: false, positionMs: 300, durationMs: 1000, updatedMs: 10 - n,
       })),
     ]);
     vi.mocked(api.channel).mockImplementation(async (id) => {
@@ -69,7 +69,7 @@ describe('HomeScreen library', () => {
 
   it('offers retry when recent title lookups fail instead of claiming nothing is unfinished', async () => {
     vi.mocked(api.resumeAll).mockResolvedValue([
-      { contentId: 'recent', positionMs: 300, durationMs: 1000, updatedMs: 10 },
+      { contentId: 'recent', watched: false, positionMs: 300, durationMs: 1000, updatedMs: 10 },
     ]);
     vi.mocked(api.channel).mockRejectedValueOnce(new Error('Title lookup unavailable'));
     const view = renderHome();

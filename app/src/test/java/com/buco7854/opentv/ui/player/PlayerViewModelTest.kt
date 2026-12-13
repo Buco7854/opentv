@@ -106,7 +106,7 @@ class PlayerViewModelTest {
         assertEquals(RESUME_POSITION_MS, viewModel.resumePositionForSession(RESUME_POSITION_MS))
         viewModel.saveProgress(positionMs = 42_000, durationMs = 120_000)
         assertEquals(42_000, viewModel.resumePositionForSession(RESUME_POSITION_MS))
-        viewModel.clearProgress()
+        viewModel.markWatched()
 
         assertEquals(ProgressSave(LOCAL_VOD_TARGET, 42_000, 120_000), source.progressSave)
         assertEquals(listOf(LOCAL_VOD_TARGET), source.clearedProgress)
@@ -126,9 +126,9 @@ class PlayerViewModelTest {
             assertTrue(source.resumeRequests.isEmpty())
 
             live.saveProgress(42_000, 120_000)
-            live.clearProgress()
+            live.markWatched()
             catchUp.saveProgress(42_000, 120_000)
-            catchUp.clearProgress()
+            catchUp.markWatched()
 
             assertNull(source.progressSave)
             assertTrue(source.clearedProgress.isEmpty())
@@ -675,7 +675,7 @@ class PlayerViewModelTest {
             progressSave = ProgressSave(target, positionMs, durationMs)
         }
 
-        override fun clearProgress(target: PlayerTarget) {
+        override fun markWatched(target: PlayerTarget) {
             clearedProgress += target
         }
     }

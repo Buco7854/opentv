@@ -220,6 +220,9 @@ const en = {
   'favorites.deleteMessage': '{count} item(s) will be removed from your favorites.',
 
   'detail.cast': 'Cast',
+  'detail.watchedStatus': 'Watched',
+  'detail.markWatched': 'Mark as watched',
+  'detail.markUnwatched': 'Mark as unwatched',
   'detail.watched': '{percent}% watched',
   'detail.seasons': '{count} seasons',
   'detail.season': 'Season',
@@ -643,6 +646,9 @@ const fr: Catalog = {
   'favorites.deleteMessage': '{count} élément(s) seront retirés de vos favoris.',
 
   'detail.cast': 'Distribution',
+  'detail.watchedStatus': 'Vu',
+  'detail.markWatched': 'Marquer comme vu',
+  'detail.markUnwatched': 'Marquer comme non vu',
   'detail.watched': '{percent}% visionné',
   'detail.seasons': '{count} saisons',
   'detail.season': 'Saison',

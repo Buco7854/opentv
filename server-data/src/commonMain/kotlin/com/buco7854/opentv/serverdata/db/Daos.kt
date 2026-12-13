@@ -387,6 +387,13 @@ interface ActivityDao {
     @Query("DELETE FROM user_resume WHERE userId = :userId AND contentId = :contentId")
     suspend fun deleteResume(userId: String, contentId: String)
 
+    @Transaction
+    suspend fun writeIncompleteResume(userId: String, contentId: String, row: UserResumeRow?) {
+        val existing = resume(userId, contentId)
+        if (existing?.positionMs == 0L && existing.durationMs == 0L) return
+        if (row == null) deleteResume(userId, contentId) else upsertResume(row)
+    }
+
     @Query("DELETE FROM user_resume WHERE userId = :userId")
     suspend fun clearResumeForUser(userId: String)
 
@@ -396,7 +403,7 @@ interface ActivityDao {
     """)
     suspend fun clearResumeForPlaylist(userId: String, playlistId: Long)
 
-    @Query("DELETE FROM user_resume WHERE updatedAtMs < :beforeMs")
+    @Query("DELETE FROM user_resume WHERE updatedAtMs < :beforeMs AND (positionMs != 0 OR durationMs != 0)")
     suspend fun pruneResume(beforeMs: Long)
 
     @Query("SELECT * FROM user_favorites WHERE userId = :userId ORDER BY addedAtMs DESC")

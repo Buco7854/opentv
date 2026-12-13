@@ -275,6 +275,7 @@ export interface Favorite {
   addedMs: number;
 }
 export interface ResumePoint {
+  watched: boolean;
   contentId: string;
   positionMs: number;
   durationMs: number;
@@ -739,6 +740,8 @@ export const api = {
   resumeAll: () => j<ResumePoint[]>('/resume'),
   saveResume: (contentId: string, positionMs: number, durationMs: number) =>
     j<null>('/resume', put({ contentId, positionMs, durationMs })),
+  markWatched: (contentId: string) =>
+    j<null>('/resume', put({ contentId, positionMs: 0, durationMs: 0, watched: true })),
   deleteResume: (contentId: string) =>
     j<null>(`/resume?contentId=${encodeURIComponent(contentId)}`, { method: 'DELETE' }),
   settings: () => j<Settings>('/settings'),

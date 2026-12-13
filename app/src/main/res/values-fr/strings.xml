@@ -201,6 +201,10 @@
 
     <!-- Detail screens -->
     <string name="details_cast">Distribution</string>
+    <string name="details_watched_status">Vu</string>
+    <string name="details_mark_watched">Marquer comme vu</string>
+    <string name="details_mark_unwatched">Vu · Marquer comme non vu</string>
+    <string name="details_watch_update_failed">Impossible de modifier le statut de visionnage.</string>
     <string name="details_percent_watched">%1$d%% visionné</string>
     <string name="details_season">Saison</string>
     <string name="details_season_n">Saison %1$d</string>

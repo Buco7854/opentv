@@ -458,11 +458,19 @@ interface ResumeDao {
     @Query("DELETE FROM resume_points WHERE url = :url")
     suspend fun delete(url: String)
 
+    @Transaction
+    suspend fun writeIncomplete(url: String, point: ResumePointRow?): Boolean {
+        val existing = get(url)
+        if (existing?.positionMs == 0L && existing.durationMs == 0L) return false
+        if (point == null) delete(url) else upsert(point)
+        return true
+    }
+
     // Resume points are keyed by URL; a playlist's belong to its channels.
     @Query("DELETE FROM resume_points WHERE url IN (SELECT url FROM channels WHERE playlistId = :playlistId)")
     suspend fun deleteForPlaylist(playlistId: Long)
 
-    @Query("DELETE FROM resume_points WHERE updatedMs < :before")
+    @Query("DELETE FROM resume_points WHERE updatedMs < :before AND (positionMs != 0 OR durationMs != 0)")
     suspend fun prune(before: Long)
 }
 

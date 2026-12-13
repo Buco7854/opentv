@@ -145,30 +145,32 @@ export function useServerPaged<T>(
     ));
   }, [resetKey]);
   const request = useAsync(
-    () => loader(page * pageSize, pageSize),
+    async () => ({ page, resetKey, pageSize, result: await loader(page * pageSize, pageSize) }),
     [resetKey, page, pageSize],
   );
-  const total = request.data?.total ?? 0;
+  const response = request.data;
+  const result = response?.page === page && response.pageSize === pageSize &&
+    Object.is(response.resetKey, resetKey) ? response.result : null;
+  const total = result?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const current = Math.min(page, pages - 1);
   useEffect(() => {
-    if (current !== page) {
-      setPosition({ key: resetKey, page: current });
+    if (result && page >= pages) {
+      setPosition({ key: resetKey, page: pages - 1 });
     }
-  }, [current, page, resetKey]);
+  }, [result, page, pages, resetKey]);
   const turnPage = useCallback((next: number) => {
     setPosition({ key: resetKey, page: next });
     window.scrollTo({ top: 0 });
   }, [resetKey]);
   return {
-    pageItems: request.data?.items ?? [],
-    data: request.data,
+    pageItems: result?.items ?? [],
+    data: result,
     total,
-    page: current,
+    page,
     pages,
     setPage: turnPage,
     error: request.error,
-    loading: request.loading,
+    loading: request.loading || (response != null && result == null),
     reload: request.reload,
   };
 }

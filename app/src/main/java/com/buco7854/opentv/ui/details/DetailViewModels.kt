@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.buco7854.opentv.AppGraph
+import com.buco7854.opentv.contract.ResumePointDto
 import com.buco7854.opentv.OpenTvApp
 import com.buco7854.opentv.core.meta.CastMember
 import com.buco7854.opentv.core.meta.castFromNames
@@ -53,6 +54,31 @@ internal abstract class BaseDetailViewModel(
 
     /** Called by the destination lifecycle, not by a timer. */
     fun onResumed() = progressTracker.onResumed()
+
+    suspend fun setWatched(item: CatalogItem, watched: Boolean): Boolean {
+        val result = safeCall {
+            when (val source = sourceId) {
+                is SourceId.LocalPlaylist -> {
+                    val url = localChannel(item.ref)?.url
+                        ?: return@safeCall CatalogResult.Failed(IllegalArgumentException())
+                    if (watched) graph.resume.markWatched(url) else graph.resume.clearNow(url)
+                }
+                is SourceId.Hub -> {
+                    val ref = item.ref as ContentRef.HubContent
+                    val client = graph.hubs.clientFor(source.hubId) ?: return@safeCall CatalogResult.SignedOut
+                    client.call {
+                        if (watched) saveResume(it, ResumePointDto(ref.contentId, 0, 0, watched = true))
+                        else deleteResume(it, ref.contentId)
+                    }
+                }
+                is SourceId.HubConnection -> return@safeCall CatalogResult.Failed(IllegalArgumentException())
+            }
+            CatalogResult.Success(Unit)
+        }
+        if (result !is CatalogResult.Success) return false
+        graph.catalogProgressUpdates.publish(sourceId, item.ref, if (watched) 1f else null)
+        return true
+    }
 
     suspend fun enqueue(item: CatalogItem): String? {
         val hub = sourceId as? SourceId.Hub
@@ -211,6 +237,7 @@ internal data class SeriesDetailState(
     val metadata: Metadata? = null,
     val isFavorite: Boolean = false,
     val episodeTotal: Int = 0,
+    val hasMoreEpisodes: Boolean = false,
     val seasons: List<Int> = emptyList(),
     val loading: Boolean = true,
     val error: CatalogLoadError? = null,
@@ -354,6 +381,7 @@ internal open class SeriesDetailViewModel(
                 mutableEpisodes.value = page.items
                 mutableState.value = mutableState.value.copy(
                     episodeTotal = page.total,
+                    hasMoreEpisodes = page.hasMore,
                     seasons = page.seasons,
                     loading = page.loading,
                     error = page.error,

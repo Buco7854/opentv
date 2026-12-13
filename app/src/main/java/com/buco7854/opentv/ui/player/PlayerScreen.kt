@@ -196,7 +196,7 @@ fun PlayerScreen(
             initialLive = target.live,
             resumeTargetMs = viewModel.resumePositionForSession(initial.resumePositionMs),
             saveProgress = viewModel::saveProgress,
-            clearProgress = viewModel::clearProgress,
+            markWatched = viewModel::markWatched,
             dataSourceFactory = dataSourceFactory,
             onMediaRequestFailed = viewModel::onMediaRequestFailed,
         )

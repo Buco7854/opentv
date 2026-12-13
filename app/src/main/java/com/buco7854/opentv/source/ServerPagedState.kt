@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 data class ServerPageSnapshot<T>(
     val items: List<T> = emptyList(),
     val total: Int = 0,
+    val hasMore: Boolean = false,
     val seasons: List<Int> = emptyList(),
     val loading: Boolean = false,
     val error: CatalogLoadError? = null,
@@ -39,19 +40,15 @@ class ServerPagedState<T>(
 
     private var generation = 0L
     private var request: Job? = null
-    private var hasLoaded = false
-    private var endReached = false
     private var nextOffset = 0
 
     init {
-        loadMore()
+        request(offset = 0, replace = false)
     }
 
     fun loadMore() {
         val current = mutableState.value
-        if (current.loading || current.error != null ||
-            endReached || (hasLoaded && current.items.size >= current.total)
-        ) return
+        if (current.loading || current.error != null || !current.hasMore) return
         request(offset = nextOffset, replace = false)
     }
 
@@ -64,8 +61,6 @@ class ServerPagedState<T>(
         generation++
         request?.cancel()
         request = null
-        hasLoaded = false
-        endReached = false
         nextOffset = 0
         mutableState.value = ServerPageSnapshot(loading = true)
         request(offset = 0, replace = true, generation = generation)
@@ -102,8 +97,6 @@ class ServerPagedState<T>(
                         result.value.total < mutableState.value.total
                     ) {
                         this@ServerPagedState.generation++
-                        hasLoaded = false
-                        endReached = false
                         nextOffset = 0
                         mutableState.value = ServerPageSnapshot(loading = true)
                         request(
@@ -113,7 +106,6 @@ class ServerPagedState<T>(
                         )
                         return@launch
                     }
-                    hasLoaded = true
                     nextOffset = offset + result.value.items.size
                     val items = if (replace || keyOf == null) {
                         if (replace) result.value.items
@@ -124,11 +116,10 @@ class ServerPagedState<T>(
                             keys.add(keyOf(it))
                         }
                     }
-                    endReached = result.value.items.isEmpty() ||
-                        nextOffset >= result.value.total
                     mutableState.value = ServerPageSnapshot(
                         items = items,
                         total = result.value.total,
+                        hasMore = result.value.items.isNotEmpty() && nextOffset < result.value.total,
                         seasons = result.value.seasons.ifEmpty {
                             mutableState.value.seasons
                         },

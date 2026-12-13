@@ -104,6 +104,7 @@ class ServerPagedStateTest {
 
         assertEquals(1, calls)
         assertFalse(pager.state.value.loading)
+        assertFalse(pager.state.value.hasMore)
     }
 
     @Test

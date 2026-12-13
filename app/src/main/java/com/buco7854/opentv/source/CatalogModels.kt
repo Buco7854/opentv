@@ -1,5 +1,7 @@
 package com.buco7854.opentv.source
 
+import com.buco7854.opentv.core.repo.ResumeRepository
+
 data class CatalogItem(
     val ref: ContentRef,
     val title: String,
@@ -75,10 +77,10 @@ data class CatalogResumePoint(
     val positionMs: Long,
     val durationMs: Long,
     val updatedMs: Long,
+    val watched: Boolean = false,
 ) {
     val progress: Float?
-        get() = durationMs.takeIf { it > 0 }
-            ?.let { (positionMs.toFloat() / it).coerceIn(0f, 1f) }
+        get() = if (watched) 1f else ResumeRepository.storedProgress(positionMs, durationMs)
 }
 
 data class CatalogDetail(

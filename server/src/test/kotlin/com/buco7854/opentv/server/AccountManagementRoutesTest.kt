@@ -3,6 +3,7 @@ package com.buco7854.opentv.server
 import com.buco7854.opentv.contract.AccountProgressDto
 import com.buco7854.opentv.contract.AuthSessionDto
 import com.buco7854.opentv.contract.CurrentUserDto
+import com.buco7854.opentv.contract.ResumePointDto
 import com.buco7854.opentv.core.model.Channel
 import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.core.model.Playlist
@@ -59,6 +60,27 @@ class AccountManagementRoutesTest {
         }.status)
         assertTrue(fixture.db.activity().resumeForUser(ALICE).isEmpty())
         assertEquals(2, fixture.db.activity().resumeForUser(BOB).size)
+    }
+
+    @Test
+    fun watchedStatusSurvivesLatePlayerUpdatesAndIsScopedToTheAccount() = withServer { fixture ->
+        val actor = assertNotNull(fixture.auth.authenticate(fixture.current.token)).first
+        val contentId = fixture.movieId
+        val playlistId = assertNotNull(fixture.db.content().get(contentId)).playlistId
+        fixture.db.grants().replaceForUser(ALICE, listOf(playlistId), NOW)
+        val activity = fixture.activity
+
+        activity.saveResume(actor, ResumePointDto(contentId, 990_000, 1_000_000))
+        assertTrue(activity.resume(actor).single { it.contentId == contentId }.watched)
+        activity.saveResume(actor, ResumePointDto(contentId, 40_000, 1_000_000))
+        activity.saveResume(actor, ResumePointDto(contentId, 0, 1_000_000))
+        assertTrue(activity.resume(actor).single { it.contentId == contentId }.watched)
+        assertEquals(40_000L, fixture.db.activity().resume(BOB, contentId)?.positionMs)
+
+        activity.deleteResume(actor, contentId)
+        assertTrue(activity.resume(actor).none { it.contentId == contentId })
+        activity.saveResume(actor, ResumePointDto(contentId, 0, 0, watched = true))
+        assertTrue(activity.resume(actor).single { it.contentId == contentId }.watched)
     }
 
     @Test
@@ -160,6 +182,7 @@ class AccountManagementRoutesTest {
         var titleReads = 0
         val auth = AuthService(db, CONFIG, persistence.directory, { NOW }, cleanup = cleanup,
             resumeTitles = { ids -> titleReads++; content.titlesByContentId(ids) })
+        val activity = UserActivityService(db, auth, content) { NOW }
         val cipher = StreamCipher(Base64.getEncoder().encodeToString(ByteArray(32)))
         lateinit var current: IssuedSession
         lateinit var other: IssuedSession

@@ -79,7 +79,7 @@ internal interface PlayerDataSource {
     suspend fun resumePositionFor(target: PlayerTarget): Long?
     suspend fun saveSettings(settings: PlayerSettings)
     fun saveProgress(target: PlayerTarget, positionMs: Long, durationMs: Long)
-    fun clearProgress(target: PlayerTarget)
+    fun markWatched(target: PlayerTarget)
 }
 
 /**
@@ -183,14 +183,14 @@ private class LocalPlayerDataSource(
         }
     }
 
-    override fun clearProgress(target: PlayerTarget) {
+    override fun markWatched(target: PlayerTarget) {
         val local = target as? PlayerTarget.LocalUrl ?: return
         progressWrites.enqueue {
-            graph.resume.clearNow(local.url)
+            graph.resume.markWatched(local.url)
             graph.catalogProgressUpdates.publish(
                 SourceId.LocalPlaylist(local.playlistId),
                 ContentRef.LocalUrl(local.url, channelId = 0),
-                progress = null,
+                progress = 1f,
             )
         }
     }
@@ -201,6 +201,7 @@ private class HubPlayerDataSource(
     private val source: SourceId.Hub,
 ) : PlayerDataSource {
     private val progressWrites = PlayerProgressWriteQueue(graph.applicationScope)
+    private val watched = AtomicBoolean(false)
     private val progressCredentials = AtomicReference<HubProgressCredentialBinding?>(null)
     override val settings: Flow<PlayerSettings> = graph.playerPrefs.settings
 
@@ -241,10 +242,12 @@ private class HubPlayerDataSource(
             HubProgressCredentialBinding(client),
         )
         return try {
-            client.call { resume(it) }
-                .firstOrNull { it.contentId == content.contentId }
-                ?.positionMs
-                ?.takeIf { it >= ResumeRepository.MIN_POSITION_MS }
+            val point = client.call { resume(it) }.firstOrNull { it.contentId == content.contentId }
+            val progress = point?.let {
+                if (it.watched) 1f else ResumeRepository.storedProgress(it.positionMs, it.durationMs)
+            }
+            watched.set(progress == 1f)
+            if (progress != null && progress < 1f) point?.positionMs else null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
@@ -261,25 +264,14 @@ private class HubPlayerDataSource(
         val content = target.contentRef as? ContentRef.HubContent ?: return
         val binding = progressCredentials.get() ?: return
         progressWrites.enqueue {
-            val storedProgress = if (durationMs <= 0 ||
-                positionMs < ResumeRepository.MIN_POSITION_MS ||
-                positionMs > durationMs - ResumeRepository.END_GUARD_MS
-            ) null else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+            val progress = ResumeRepository.progress(positionMs, durationMs)
             val remainedCurrent = runCatching {
                 binding.write { credentials ->
-                    if (durationMs <= 0 ||
-                        positionMs < ResumeRepository.MIN_POSITION_MS ||
-                        positionMs > durationMs - ResumeRepository.END_GUARD_MS
-                    ) {
-                        deleteResume(credentials, content.contentId)
-                    } else {
-                        saveResume(
-                            credentials,
-                            ResumePointDto(content.contentId, positionMs, durationMs),
-                        )
-                    }
+                    saveResume(credentials, ResumePointDto(content.contentId, positionMs, durationMs))
                 }
             }.getOrElse { return@enqueue }
+            if (progress == 1f) watched.set(true)
+            val storedProgress = if (watched.get()) 1f else progress
             if (!remainedCurrent) return@enqueue
             binding.runIfCurrent {
                 graph.catalogProgressUpdates.publish(source, content, storedProgress)
@@ -287,19 +279,20 @@ private class HubPlayerDataSource(
         }
     }
 
-    override fun clearProgress(target: PlayerTarget) {
+    override fun markWatched(target: PlayerTarget) {
         if (target.live) return
         val content = target.contentRef as? ContentRef.HubContent ?: return
         val binding = progressCredentials.get() ?: return
         progressWrites.enqueue {
             val remainedCurrent = runCatching {
                 binding.write {
-                    deleteResume(it, content.contentId)
+                    saveResume(it, ResumePointDto(content.contentId, 0, 0, watched = true))
                 }
             }.getOrElse { return@enqueue }
             if (!remainedCurrent) return@enqueue
             binding.runIfCurrent {
-                graph.catalogProgressUpdates.publish(source, content, progress = null)
+                watched.set(true)
+                graph.catalogProgressUpdates.publish(source, content, progress = 1f)
             }
         }
     }
@@ -530,15 +523,15 @@ internal class PlayerViewModel(
     fun saveProgress(positionMs: Long, durationMs: Long) {
         if (!shouldTrackProgress(target)) return
         retainedResumePositionMs = positionMs.takeIf {
-            shouldApplyResume(it, durationMs, ResumeRepository.END_GUARD_MS)
+            ResumeRepository.progress(it, durationMs)?.let { fraction -> fraction < 1f } == true
         } ?: 0L
         source.saveProgress(target, positionMs, durationMs)
     }
 
-    fun clearProgress() {
+    fun markWatched() {
         if (!shouldTrackProgress(target)) return
         retainedResumePositionMs = 0L
-        source.clearProgress(target)
+        source.markWatched(target)
     }
 
     /** Survives an Activity recreation with the retained ViewModel and lease. */

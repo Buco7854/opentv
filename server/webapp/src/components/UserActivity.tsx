@@ -1,7 +1,8 @@
 import { ReactNode } from 'react';
 import type { AccountAuthSession, AccountProgress } from '../auth/types';
-import { getLocale } from '../i18n';
+import { getLocale, t } from '../i18n';
 import { fmtDuration } from '../lib/format';
+import { resumeFraction } from '../watchProgress';
 import { WatchProgressBar } from './WatchProgress';
 import { activityText as c } from './userActivityCopy';
 import './user-activity.css';
@@ -25,9 +26,9 @@ export function ProgressList({ items, action, titleLevel = 3 }: {
     <div className="activity-row-copy">
       <Title className="activity-title">{progressTitle(row)}</Title>
       {!row.title && <p>{c('unavailableHelp')}</p>}
-      <p>{row.durationMs > 0 ? c('progressPosition', { position: fmtDuration(row.positionMs / 1000), duration: fmtDuration(row.durationMs / 1000) }) : c('watched', { position: fmtDuration(row.positionMs / 1000) })}</p>
+      <p>{resumeFraction(row) === 1 ? t('detail.watchedStatus') : row.durationMs > 0 ? c('progressPosition', { position: fmtDuration(row.positionMs / 1000), duration: fmtDuration(row.durationMs / 1000) }) : c('watched', { position: fmtDuration(row.positionMs / 1000) })}</p>
       <p>{c('updated', { date: date(row.updatedMs) })}</p>
-      {row.durationMs > 0 && <WatchProgressBar fraction={Math.min(1, Math.max(0, row.positionMs / row.durationMs))} />}
+      {row.durationMs > 0 && resumeFraction(row) !== 1 && <WatchProgressBar fraction={Math.min(1, Math.max(0, row.positionMs / row.durationMs))} />}
     </div>
     <div className="activity-row-action">{action(row)}</div>
   </li>)}</ul>;

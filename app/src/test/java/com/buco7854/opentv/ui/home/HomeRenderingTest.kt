@@ -84,7 +84,6 @@ class HomeRenderingTest {
     @Test
     fun `light Home renders the same source choices`() {
         render("home-light", dark = false) { Library(it) {} }.use { screen ->
-            assertTrue(screen.hasText("Library"))
             assertTrue(screen.hasText("Weekend cinema"))
             assertTrue(screen.hasText("Your playlists"))
         }

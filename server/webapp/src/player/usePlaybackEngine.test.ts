@@ -368,7 +368,7 @@ describe('hls playback engine', () => {
 
     unmount();
     resolveResume([{
-      contentId: lease.contentId, positionMs: 600_000, durationMs: 3_600_000, updatedMs: Date.now(),
+      contentId: lease.contentId, watched: false, positionMs: 600_000, durationMs: 3_600_000, updatedMs: Date.now(),
     }]);
     await vi.waitFor(() => expect(api.resumeAll).toHaveBeenCalled());
     video.dispatchEvent(new Event('loadedmetadata'));

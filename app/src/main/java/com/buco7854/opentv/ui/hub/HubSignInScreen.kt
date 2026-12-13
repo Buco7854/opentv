@@ -70,6 +70,7 @@ import com.buco7854.opentv.hub.HubSignInViewModel
 import com.buco7854.opentv.hub.RegistryHubSignInSink
 import com.buco7854.opentv.ui.components.OtvButton
 import com.buco7854.opentv.ui.components.OtvTextButton
+import com.buco7854.opentv.ui.components.OtvTonalButton
 import com.buco7854.opentv.ui.components.QrCode
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.focusHighlight
@@ -490,6 +491,7 @@ private fun ColumnScope.DeviceLinkStep(
                 }
             }
         } else null,
+        onShowQr = if (browserMode && handoff.hasBrowser()) ({ showQr = true }) else null,
     )
 }
 
@@ -500,6 +502,7 @@ internal fun ColumnScope.DeviceLinkWaiting(
     showQr: Boolean,
     rejected: Boolean = false,
     onReopen: (() -> Unit)? = null,
+    onShowQr: (() -> Unit)? = null,
 ) {
     val browserMode = state.mode == DeviceLinkMode.BROWSER_SIGN_IN
     if (showQr) {
@@ -542,8 +545,13 @@ internal fun ColumnScope.DeviceLinkWaiting(
     state.error?.let { ErrorText(failureMessage(it)) }
     if (rejected) ErrorText(stringResource(R.string.hub_handoff_rejected))
     onReopen?.let { reopen ->
-        OtvTextButton(onClick = reopen, modifier = Modifier.fillMaxWidth()) {
+        OtvTonalButton(onClick = reopen, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(if (browserMode) R.string.hub_browser_reopen else R.string.hub_link_open_here))
+        }
+    }
+    if (!showQr && onShowQr != null) {
+        OtvTextButton(onClick = onShowQr, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.hub_method_phone))
         }
     }
 }

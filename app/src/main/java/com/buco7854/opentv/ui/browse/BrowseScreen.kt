@@ -244,7 +244,7 @@ fun BrowseScreen(
             BrowseScrollPosition(sourceId, tab, group, gridView) {
                 val f = filter.trim()
                 fun matches(s: String) = f.isBlank() || s.contains(f, ignoreCase = true)
-                val hasMore = sourceId is SourceId.Hub && catalog.error == null && items.size < catalog.total
+                val hasMore = catalog.error == null && catalog.hasMore
                 when {
                     group == null -> BrowseCategories(
                         header = header, status = status,

@@ -5,12 +5,15 @@ import { useNavigate, useParams } from 'react-router';
 import {
   api, Channel, ChannelKind, EpisodeListItem, EpisodePage, imgUrl, Metadata,
 } from '../api';
+import { browserAccessToken } from '../api/http';
 import { BadgeRow, mediaTags } from '../components/Badges';
 import { CastMember, CastRow, castFromNames, decodeCast } from '../components/CastRow';
 import { asyncFallback, EmptyState, FavoriteIcon, Pill } from '../components/Common';
 import { DownloadStateIcon } from '../components/DownloadStateIcon';
 import { Icon, kindIconName } from '../components/Icons';
 import { Pager, SelectField, Spinner, ScreenHeader } from '../components/Primitives';
+import { watchProgressStore } from '../watchProgress';
+import { reportError } from '../errors';
 import { WatchProgressBar } from '../components/WatchProgress';
 import {
   useAsync, useDownloads, useFavorites, usePaged, useServerPaged, useWatchProgress,
@@ -63,12 +66,34 @@ function MetadataBlock({ meta }: { meta: Metadata | null }) {
 
 function WatchedBlock({ fraction }: { fraction: number | undefined }) {
   if (fraction == null) return null;
+  if (fraction === 1) return <p className="watch-label" role="status">{t('detail.watchedStatus')}</p>;
   return (
     <div className="mt-6">
       <WatchProgressBar fraction={fraction} className="h-[5px]" />
       <p className="watch-label">{t('detail.watched', { percent: Math.round(fraction * 100) })}</p>
     </div>
   );
+}
+
+function WatchedAction({ contentId, watched }: { contentId: string; watched: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const label = t(watched ? 'detail.markUnwatched' : 'detail.markWatched');
+  const toggle = async () => {
+    const token = browserAccessToken();
+    setBusy(true);
+    try {
+      if (watched) await api.deleteResume(contentId);
+      else await api.markWatched(contentId);
+      if (browserAccessToken() === token) watchProgressStore.setWatched(contentId, !watched);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <button type="button" className="btn tonal" disabled={busy} onClick={() => void toggle()}>
+    {watched && <Icon name="check" />}{label}
+  </button>;
 }
 
 function PlayButton({ resumed, onClick }: { resumed: boolean; onClick: () => void }) {
@@ -146,7 +171,8 @@ export function MovieDetailScreen() {
           </div>
           <WatchedBlock fraction={fraction} />
           <div className="action-row">
-            <PlayButton resumed={fraction != null} onClick={() => playChannel(movie.contentId)} />
+            <PlayButton resumed={fraction != null && fraction < 1} onClick={() => playChannel(movie.contentId)} />
+            <WatchedAction key={movie.contentId} contentId={movie.contentId} watched={fraction === 1} />
             <DownloadButton channel={movie} />
           </div>
           <MetadataBlock meta={meta} />
@@ -223,12 +249,12 @@ function EpisodeRow({ episode, progress, downloads, onOpen }: {
           {episode.logo && !failed
             ? <img loading="lazy" src={imgUrl(episode.logo)} data-src={episode.logo} alt="" onError={(e) => setFailedSrc(e.currentTarget.getAttribute("data-src"))} />
             : <Icon name="videoLib" />}
-          {progress != null && <WatchProgressBar fraction={progress} />}
+          {progress != null && progress < 1 && <WatchProgressBar fraction={progress} />}
         </div>
         <div className="body">
           {episodeTag(episode) && <div className="tag">{episodeTag(episode)}</div>}
           <div className="title">{episode.name}</div>
-          {metaLine && <div className="sub">{metaLine}</div>}
+          {(progress === 1 || metaLine) && <div className="sub">{[progress === 1 ? t('detail.watchedStatus') : null, metaLine].filter(Boolean).join(' · ')}</div>}
         </div>
       </button>
       <DownloadStateIcon state={downloads.byContentId.get(episode.contentId)}
@@ -357,8 +383,9 @@ export function EpisodeDetailScreen() {
       {seriesCast.length > 0 && <><div className="section-h">{t('detail.cast')}</div><CastRow members={seriesCast} /></>}
       <WatchedBlock fraction={fraction} />
       <div className="action-row">
-        <PlayButton resumed={fraction != null}
-                    onClick={() => playChannel(ep.id)} />
+        <PlayButton resumed={fraction != null && fraction < 1}
+                    onClick={() => playChannel(ep.contentId)} />
+        <WatchedAction key={ep.contentId} contentId={ep.contentId} watched={fraction === 1} />
         <DownloadButton channel={ep} />
       </div>
     </DetailShell>

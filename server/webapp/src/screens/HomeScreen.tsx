@@ -13,6 +13,7 @@ import { useLibrary } from '../library';
 import { fmtDuration } from '../lib/format';
 import { prefs } from '../preferences';
 import { useAuth } from '../auth/AuthProvider';
+import { resumeFraction } from '../watchProgress';
 import './library-screens.css';
 
 export function HomeScreen() {
@@ -36,9 +37,7 @@ export function HomeScreen() {
         <EmptyState title={t('home.welcome')}
           subtitle={user?.role === 'ADMIN' ? t('home.welcomeSub') : t('playlists.assignmentRequired')}
           action={user?.role === 'ADMIN' ? <button className="btn" onClick={() => setAdding(true)}>
-            {t('playlists.add')}</button> : undefined}>
-          <div className="empty-home-art"><Icon name="playlist" /></div>
-        </EmptyState>
+            {t('playlists.add')}</button> : undefined} />
       )}
       {adding && user?.role === 'ADMIN' && <PlaylistDialog editing={null} onDismiss={() => setAdding(false)}
         onDone={(saved) => {
@@ -56,8 +55,7 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
   // Content reads resolve the local catalog only. Opening Home never refreshes a provider.
   const recent = useAsync(async () => {
     const points = (await api.resumeAll())
-      .filter((point) => point.positionMs > 0 &&
-        (point.durationMs <= 0 || point.positionMs / point.durationMs < 0.95))
+      .filter((point) => point.positionMs > 0 && resumeFraction(point) !== 1)
       .sort((left, right) => right.updatedMs - left.updatedMs)
       .slice(0, 6);
     const rows = await Promise.allSettled(points.map(async (point) => ({
@@ -97,23 +95,22 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
 
       <section className="library-section" aria-labelledby="libraries-title">
         <div className="library-section-heading"><h2 id="libraries-title">{t('home.sources')}</h2>
-          <Link to="/favorites" className="library-text-link"><Icon name="favoriteBorder" />{t('favorites.title')}</Link>
+          {onAdd && <button type="button" className="btn tonal library-add" onClick={onAdd}>
+            <Icon name="add" />{t('playlists.add')}
+          </button>}
         </div>
         <div className="library-source-list">{ordered.map((playlist) => (
           <div className="library-source" key={playlist.id}>
             <Link to={`/browse/${playlist.id}?t=0`} className="library-source-open"
               onClick={() => { prefs.activePlaylist = playlist.id; }}>
-              <Icon name="playlist" />
+              <span className="library-source-icon"><Icon name="playlist" /></span>
               <div><h3>{playlist.name}</h3><p>{t('home.catalogCount', { count: playlist.channelCount })}</p></div>
-              <Icon name="chevron" />
             </Link>
             <Link to={`/search/${playlist.id}`} aria-label={t('home.searchSource', { name: playlist.name })}
               className="icon-btn muted library-source-search"><Icon name="search" /></Link>
           </div>
         ))}</div>
-        {onAdd && <div className="library-source-actions">
-          <button type="button" className="btn tonal library-add" onClick={onAdd}>{t('playlists.add')}</button>
-        </div>}
+
       </section>
     </div>
   );

@@ -83,14 +83,19 @@ class HubSignInRenderingTest {
     }
 
     @Test
-    fun `browser waiting offers reopen only with no parallel phone or password choices`() {
+    fun `browser waiting shows explicit options to reopen or use a phone`() {
         var reopened = false
+        var openedPhone = false
         render("signin-browser-waiting") {
             SignInIntroduction(serverStep = false, reauthenticating = false)
-            DeviceLinkWaiting(linkState(), showQr = false, onReopen = { reopened = true })
+            DeviceLinkWaiting(
+                linkState(), showQr = false,
+                onReopen = { reopened = true }, onShowQr = { openedPhone = true },
+            )
         }.use { screen ->
             assertTrue(screen.hasText("Waiting for sign-in…"))
-            assertFalse(screen.hasText("Sign in on your phone"))
+            screen.click("Sign in on your phone")
+            assertTrue(openedPhone)
             assertFalse(screen.hasText("Username and password"))
             assertFalse(screen.hasText("Link this device"))
             screen.click("Reopen browser")

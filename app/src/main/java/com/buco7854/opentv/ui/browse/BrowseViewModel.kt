@@ -48,6 +48,7 @@ data class BrowseCatalogState(
     val groups: List<CatalogGroup> = emptyList(),
     val items: List<CatalogItem> = emptyList(),
     val total: Int = 0,
+    val hasMore: Boolean = false,
     val loading: Boolean = true,
     val error: CatalogLoadError? = null,
 )
@@ -443,6 +444,7 @@ class BrowseViewModel private constructor(
                 mutableCatalog.value = mutableCatalog.value.copy(
                     items = snapshot.items,
                     total = snapshot.total,
+                    hasMore = snapshot.hasMore,
                     loading = snapshot.loading,
                     error = snapshot.error,
                 )
@@ -463,6 +465,7 @@ class BrowseViewModel private constructor(
         mutableCatalog.value = mutableCatalog.value.copy(
             items = emptyList(),
             total = 0,
+            hasMore = false,
         )
         mutableNowAiring.value = emptyMap()
         mutableGuideIds.value = emptySet()

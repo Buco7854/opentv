@@ -244,6 +244,14 @@ interface ResumeStore {
     fun observeAll(): Flow<List<ResumePoint>>
     suspend fun getAll(): List<ResumePoint>
     suspend fun upsert(point: ResumePoint)
+
+    /** Returns false when playback must preserve an existing watched marker. */
+    suspend fun writeIncomplete(url: String, point: ResumePoint?): Boolean {
+        val existing = get(url)
+        if (existing?.positionMs == 0L && existing.durationMs == 0L) return false
+        if (point == null) delete(url) else upsert(point)
+        return true
+    }
     suspend fun delete(url: String)
     /** Deletes resume points for every channel of the given playlist. */
     suspend fun deleteForPlaylist(playlistId: Long)

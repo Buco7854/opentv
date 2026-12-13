@@ -218,10 +218,10 @@ export function LoginScreen() {
           </>
         )}
         {otherMethods && (passwordEnabled ? (
-          <details className="auth-alternatives">
-            <summary>{tx('otherSignInMethods')}<Icon name="expandMore" /></summary>
+          <section className="auth-alternatives" aria-labelledby="sign-in-methods">
+            <h2 id="sign-in-methods">{tx('otherSignInMethods')}</h2>
             {methods}
-          </details>
+          </section>
         ) : methods)}
         {!passwordEnabled && !otherMethods && (
           <p className="auth-hint">{tx(passkeyOffered ? 'passkeyUnavailable' : 'noMethods')}</p>

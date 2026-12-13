@@ -201,6 +201,10 @@
 
     <!-- Detail screens -->
     <string name="details_cast">Cast</string>
+    <string name="details_watched_status">Watched</string>
+    <string name="details_mark_watched">Mark as watched</string>
+    <string name="details_mark_unwatched">Watched · Mark as unwatched</string>
+    <string name="details_watch_update_failed">Could not update watch status.</string>
     <string name="details_percent_watched">%1$d%% watched</string>
     <string name="details_season">Season</string>
     <string name="details_season_n">Season %1$d</string>
