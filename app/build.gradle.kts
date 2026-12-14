@@ -13,8 +13,8 @@ android {
         applicationId = "com.buco7854.opentv"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.1.1"
+        versionCode = 4
+        versionName = "0.1.2"
     }
 
     // A stable signing key, supplied via env vars or gradle properties (e.g.
@@ -77,6 +77,12 @@ kotlin {
 }
 
 dependencies {
+    constraints {
+        implementation(libs.guava) {
+            because("Media3 requests a Guava version affected by GHSA-xxph-c9ww-hj94")
+        }
+    }
+
     implementation(project(":core"))
     implementation(project(":data"))
     implementation(project(":hub-client"))

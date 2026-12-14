@@ -8,6 +8,7 @@ activityCompose = "1.13.0"
 composeBom = "2026.06.01"
 navigationCompose = "2.9.8"
 media3 = "1.10.1"
+guava = "33.7.2-android"
 room = "2.8.4"
 sqlite = "2.7.0"
 okhttp = "5.4.0"
@@ -20,10 +21,10 @@ junit = "4.13.2"
 coroutines = "1.11.0"
 serialization = "1.11.0"
 datetime = "0.8.0"
-ktor = "3.5.1"
+ktor = "3.6.2"
 logback = "1.6.0"
 bouncycastle = "1.85"
-webauthn4j = "0.31.8.RELEASE"
+webauthn4j = "0.32.1.RELEASE"
 nimbus = "11.38.2"
 
 [libraries]
@@ -45,6 +46,7 @@ media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", versi
 media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls", version.ref = "media3" }
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
+guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }

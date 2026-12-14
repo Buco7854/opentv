@@ -7,6 +7,9 @@
 
 # Stay on the Node 26 LTS line while pulling its current patch on each rebuild.
 FROM node:26-trixie-slim AS webapp
+RUN apt-get update && apt-get upgrade -y && \
+    rm -rf /var/lib/apt/lists/*
+
 WORKDIR /webapp
 COPY server/webapp/package.json server/webapp/package-lock.json ./
 RUN npm ci

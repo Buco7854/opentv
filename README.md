@@ -160,7 +160,7 @@ npm run docs:dev      # local preview
 npm run docs:build    # production build
 ```
 
-Requires Node.js 26.13.1 or newer. It deploys to GitHub Pages automatically when
+Requires Node.js 26.15.0 or newer. It deploys to GitHub Pages automatically when
 `docs/` changes on `main`.
 
 ## Privacy

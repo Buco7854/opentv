@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.15.0"
   },
   "scripts": {
     "capture": "node capture.mjs",
@@ -12,7 +12,7 @@
     "shots": "node capture.mjs && node frame.mjs && node compress.mjs"
   },
   "dependencies": {
-    "playwright": "1.62.0",
-    "sharp": "0.35.3"
+    "playwright": "1.66.0",
+    "sharp": "0.35.6"
   }
 }

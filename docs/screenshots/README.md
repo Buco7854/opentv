@@ -6,7 +6,7 @@ serves fake, illustrative data, then framed in a window on a wallpaper backdrop.
 
 ## Prerequisites
 
-- Node 26.13.1+
+- Node 26.15.0+
 - `npm ci` here
 - `npx playwright install chromium` (first run)
 
