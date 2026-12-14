@@ -60,6 +60,7 @@ fun MediaListRow(
     /** Non-null enters selection mode: leading checkbox replaces trailing actions. */
     selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
+    watchProgress: Float? = null,
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -122,6 +123,7 @@ fun MediaListRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                ListWatchProgress(watchProgress, Modifier.padding(top = 4.dp))
             }
             if (selected == null) {
                 if (isFavorite != null && onToggleFavorite != null) {

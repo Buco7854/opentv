@@ -22,6 +22,7 @@ class PlayerTargetTest {
                 title = "A film: part 2",
                 live = false,
             ),
+            PlayerTarget.HubContent(9, 3, "episode|two", "Episode 2", live = false, episode = true),
             PlayerTarget.HubCatchUp(
                 hubId = 9,
                 playlistId = 3,

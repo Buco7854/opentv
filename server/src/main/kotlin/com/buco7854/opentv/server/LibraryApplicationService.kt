@@ -5,6 +5,7 @@ import com.buco7854.opentv.core.model.Channel
 import com.buco7854.opentv.core.model.ResumePoint
 import com.buco7854.opentv.core.repo.MetadataRepository
 import com.buco7854.opentv.core.repo.XtreamRepository
+import com.buco7854.opentv.core.repo.episodeNeighbors
 import com.buco7854.opentv.core.storage.Storage
 import com.buco7854.opentv.core.util.nowMs
 
@@ -28,6 +29,18 @@ class LibraryApplicationService(
     suspend fun channelByContent(actor: Actor, contentId: String): ChannelDto {
         val channel = channelByContentModel(actor, contentId)
         return channel.toDto(cipher, contentId, actor.userId)
+    }
+
+    suspend fun episodeNeighbors(actor: Actor, contentId: String): EpisodeNeighborsDto {
+        val playlistId = content.identity(contentId).playlistId
+        if (!auth.hasPlaylistAccess(actor, playlistId)) throw ForbiddenApiException()
+        return content.withStablePlaylist(playlistId) {
+            val (_, channel) = content.requireChannel(contentId)
+            val (previous, next) = storage.channels.episodeNeighbors(channel)
+            val identities = content.channels(listOfNotNull(previous, next))
+            fun Channel.toNeighbor() = EpisodeNeighborDto(identities.getValue(id).contentId, name)
+            EpisodeNeighborsDto(previous?.toNeighbor(), next?.toNeighbor())
+        }
     }
 
     suspend fun guideByContent(actor: Actor, contentId: String): List<GuideEntryDto> =

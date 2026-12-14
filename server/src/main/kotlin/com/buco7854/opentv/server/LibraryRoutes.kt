@@ -19,11 +19,13 @@ internal fun Route.libraryRoutes(service: LibraryApplicationService) {
         }
     }
 
-    // The same three resources addressed by stable content id. A catalog refresh reassigns
-    // every numeric channel id, so a link built from one dies at the next refresh; the
-    // content id survives it.
+    // Stable content routes survive catalog refreshes, which reassign
+    // numeric channel ids.
     route("/content/{contentId}") {
         get { call.respond(service.channelByContent(call.actor, call.requiredParameter("contentId"))) }
+        get("/episode-neighbors") {
+            call.respond(service.episodeNeighbors(call.actor, call.requiredParameter("contentId")))
+        }
         get("/guide") {
             call.respond(service.guideByContent(call.actor, call.requiredParameter("contentId")))
         }

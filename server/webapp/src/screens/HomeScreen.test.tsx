@@ -50,6 +50,7 @@ describe('HomeScreen library', () => {
   it('caps recent lookups, skips completed films, and retains titles after a catalog removal', async () => {
     vi.mocked(api.resumeAll).mockResolvedValue([
       { contentId: 'done', watched: false, positionMs: 990, durationMs: 1000, updatedMs: 100 },
+      { contentId: 'credits', watched: false, positionMs: 90_000, durationMs: 100_000, updatedMs: 90 },
       ...Array.from({ length: 8 }, (_, n) => ({
         contentId: String(n), watched: false, positionMs: 300, durationMs: 1000, updatedMs: 10 - n,
       })),
@@ -62,6 +63,7 @@ describe('HomeScreen library', () => {
     expect(await view.findByRole('link', { name: /Film 1/ })).toBeTruthy();
     expect(api.channel).toHaveBeenCalledTimes(6);
     expect(api.channel).not.toHaveBeenCalledWith('done');
+    expect(api.channel).not.toHaveBeenCalledWith('credits');
     expect(api.channel).not.toHaveBeenCalledWith('6');
     expect(view.getAllByRole('progressbar')).toHaveLength(5);
     expect(view.getByRole('heading', { name: 'Evening library' })).toBeTruthy();

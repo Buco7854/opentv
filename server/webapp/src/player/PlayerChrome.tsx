@@ -1,6 +1,7 @@
 // The player's own surface: the overlays drawn over the video and the control bars. Purely
 // presentational - it reads playback state and reports intent, and owns no engine or lease.
 
+import type { EpisodeNeighbor } from '../api';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, Channel, GuideEntry } from '../api';
 import { Icon } from '../components/Icons';
@@ -114,7 +115,7 @@ export function PlayerOverlays({
 
 export function PlayerControls({
   title, live, catchup, channelId, guideAvailable, wt, uiVisible, paused, busy,
-  duration, position, bufferedEnd, canRotate,
+  duration, position, bufferedEnd, canRotate, previousEpisode, nextEpisode, onPlayEpisode,
   onTogglePlay, onSeekBy, onSeekTo, onOpenMenu, onOpenWatchTogether, onGuideChannel,
   onRotate, onPip, onToggleFullscreen, onClose, poke,
 }: {
@@ -132,6 +133,9 @@ export function PlayerControls({
   position: number;
   bufferedEnd: number;
   canRotate: boolean;
+  previousEpisode?: EpisodeNeighbor | null;
+  nextEpisode?: EpisodeNeighbor | null;
+  onPlayEpisode: (episode: EpisodeNeighbor) => void;
   onTogglePlay: () => void;
   onSeekBy: (delta: number) => void;
   onSeekTo: (target: number) => void;
@@ -148,6 +152,7 @@ export function PlayerControls({
   /* Slider position (0..1000) while the user is dragging; null otherwise. */
   const [scrub, setScrub] = useState<number | null>(null);
 
+  const episodeControls = previousEpisode != null || nextEpisode != null;
   const seekable = !!duration && isFinite(duration);
   const seekFrac = scrub != null ? scrub / 1000 : seekable ? position / duration : 0;
   const bufferedFrac = seekable ? Math.max(seekFrac, Math.min(1, bufferedEnd / duration)) : 0;
@@ -195,7 +200,11 @@ export function PlayerControls({
         )}
         <IconBtn name="close" label={t('player.stop')} onClick={onClose} />
       </div>
-      <div className="middle">
+      <div className={`middle${episodeControls ? ' with-episodes' : ''}`}>
+        {episodeControls && (previousEpisode ? (
+          <IconBtn name="skipPrevious" label={t('player.previousEpisode')} title={previousEpisode.title}
+                   className="episode-skip" onClick={() => onPlayEpisode(previousEpisode)} />
+        ) : <span className="episode-skip" aria-hidden />)}
         {!live && (
           <button className="icon-btn big-btn" aria-label={t('player.rewind')} onClick={() => onSeekBy(-prefs.seekSeconds)}>
             <Icon name="replay" />
@@ -209,6 +218,10 @@ export function PlayerControls({
             <Icon name="forward" />
           </button>
         )}
+        {episodeControls && (nextEpisode ? (
+          <IconBtn name="skipNext" label={t('player.nextEpisode')} title={nextEpisode.title}
+                   className="episode-skip" onClick={() => onPlayEpisode(nextEpisode)} />
+        ) : <span className="episode-skip" aria-hidden />)}
       </div>
       <div className="bottom">
         {/* VOD/downloads and catch-up all get a scrubber. */}

@@ -5,6 +5,7 @@ import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.core.model.Playlist
 import com.buco7854.opentv.core.model.XtreamSeries
 import com.buco7854.opentv.core.storage.Storage
+import com.buco7854.opentv.core.repo.episodeNeighbors
 import com.buco7854.opentv.serverdata.UserRole
 import com.buco7854.opentv.serverdata.UserStatus
 import com.buco7854.opentv.serverdata.createOpenTvServerStorage
@@ -52,6 +53,26 @@ class ContentIdentityServiceTest {
         } finally {
             storage.close()
             dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun episodeNavigationFollowsCatalogOrderAcrossSeasons() = withServices { _, storage, playlistId, _ ->
+        val first = channel(playlistId, 10, 10).copy(
+            kind = ChannelKind.SERIES, seriesKey = "xs:123", season = 1, episode = 3,
+        )
+        val middle = channel(playlistId, 11, 11).copy(
+            kind = ChannelKind.SERIES, seriesKey = first.seriesKey, season = 2, episode = 1,
+        )
+        val last = middle.copy(id = 12, url = "https://provider.example/12", episode = 4)
+        storage.channels.insertAll(listOf(last, middle, first, first.copy(id = 13, seriesKey = "Other")))
+        with(storage.channels) {
+            assertNull(episodeNeighbors(first).previous)
+            assertEquals(middle.id, episodeNeighbors(first).next?.id)
+            assertEquals(first.id, episodeNeighbors(middle).previous?.id)
+            assertEquals(last.id, episodeNeighbors(middle).next?.id)
+            assertNull(episodeNeighbors(last).next)
+            assertNull(episodeNeighbors(middle.copy(id = 100)).next)
         }
     }
 

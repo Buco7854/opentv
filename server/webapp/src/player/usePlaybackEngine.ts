@@ -75,6 +75,7 @@ export function usePlaybackEngine(opts: {
   activeSourceKey: string;
   sourceKey: string;
   videoRef: RefObject<HTMLVideoElement | null>;
+  externalFullscreenHost?: boolean;
   remux: RemuxController;
   chosenTracks: MutableRefObject<{ audio: number; subs: number | null }>;
   actions: PlaybackStatusActions;
@@ -540,8 +541,8 @@ export function usePlaybackEngine(opts: {
   // PiP/fullscreen end when the player closes, not on engine swaps.
   useEffect(() => () => {
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  }, [lease.id]);
+    if (!opts.externalFullscreenHost && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }, [lease.id, opts.externalFullscreenHost]);
 
   return { hlsRef, mpegtsRef };
 }

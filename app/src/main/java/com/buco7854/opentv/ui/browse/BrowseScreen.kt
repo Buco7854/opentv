@@ -79,6 +79,7 @@ import com.buco7854.opentv.source.PlaylistOperation
 import com.buco7854.opentv.source.SourceId
 import com.buco7854.opentv.source.encode
 import com.buco7854.opentv.source.seriesEpisodeCount
+import com.buco7854.opentv.ui.components.catalogWatchProgress
 import com.buco7854.opentv.ui.components.GuideSheet
 import com.buco7854.opentv.ui.components.MediaListRow
 import com.buco7854.opentv.ui.components.mediaTags
@@ -121,7 +122,11 @@ fun BrowseScreen(
     val group by viewModel.group.collectAsStateWithLifecycle()
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val groups = catalog.groups
-    val items = catalog.items
+    val progress = if (tab == ChannelKind.MOVIE && group != null) catalogWatchProgress(sourceId) else null
+    val items = remember(catalog.items, progress) {
+        if (progress == null) catalog.items
+        else catalog.items.map { it.copy(progress = progress.progressFor(it)) }
+    }
     val nowAiring by viewModel.nowAiring.collectAsStateWithLifecycle()
     val guideIds by viewModel.guideIds.collectAsStateWithLifecycle()
     val downloadsByUrl by viewModel.downloadsByUrl.collectAsStateWithLifecycle()
@@ -344,6 +349,7 @@ fun BrowseScreen(
                                 it.title,
                                 null,
                                 tags = mediaTags(it.title, 1),
+                                watchProgress = it.progress,
                             )
                         },
                         fallback = kindIcon(ChannelKind.MOVIE),
@@ -652,6 +658,7 @@ private fun ChannelRow(
         titleTags = mediaTags(channel.title, 1),
         nowAiringTitle = airing?.title,
         nowAiringProgress = progress,
+        watchProgress = channel.progress.takeIf { channel.kind == ChannelKind.MOVIE },
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
         downloadState = downloadState,

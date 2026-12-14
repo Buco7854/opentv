@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,8 @@ fun PlayerScreen(
     val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val viewModel = playerViewModel(target)
+    val episodes by produceState(EpisodeTargets(), viewModel) { value = viewModel.episodeTargets() }
+    var switchingEpisode by remember(viewModel) { mutableStateOf(false) }
     val bootstrap by viewModel.bootstrap.collectAsStateWithLifecycle()
     val settingsState by viewModel.settings.collectAsStateWithLifecycle()
     val guideAvailable by viewModel.guideAvailable.collectAsStateWithLifecycle()
@@ -221,6 +224,16 @@ fun PlayerScreen(
         onHostStarted = viewModel::onHostStarted,
     )
 
+    fun switchEpisode(episode: PlayerTarget) {
+        if (switchingEpisode) return
+        switchingEpisode = true
+        session.close()
+        scope.launch {
+            viewModel.closePlayerAndAwait()
+            onPlayTarget(episode)
+        }
+    }
+
     fun closePlayerAndGoBack() {
         session.pause()
         closeLeaseAndGoBack()
@@ -359,7 +372,7 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (!inPip && playback.error == null) {
+        if (!inPip && !switchingEpisode && playback.error == null) {
             PlayerGestureSurface(
                 seekSeconds = settings.seekSeconds,
                 remoteEnabled = !controlsVisible,
@@ -400,7 +413,7 @@ fun PlayerScreen(
             )
         }
 
-        if (!inPip && playback.error == null && controlsVisible) {
+        if (!inPip && !switchingEpisode && playback.error == null && controlsVisible) {
             PlayerChrome(
                 state = PlayerChromeState(
                     title = currentTitle,
@@ -424,6 +437,10 @@ fun PlayerScreen(
                         if (!watchTogether.loading) session.togglePlayback()
                         markInteraction()
                     },
+                    onPreviousEpisode = episodes.previous?.takeUnless { watchTogether.inRoom }
+                        ?.let { episode -> { switchEpisode(episode) } },
+                    onNextEpisode = episodes.next?.takeUnless { watchTogether.inRoom }
+                        ?.let { episode -> { switchEpisode(episode) } },
                     onSeekBack = {
                         if (!watchTogether.loading) {
                             session.seekBack()

@@ -38,6 +38,9 @@ export class AppErrorBoundary extends Component<Props, State> {
  * the crash screen until the whole tab is reloaded.
  */
 export function RouteErrorBoundary({ children }: Props) {
-  const { key } = useLocation();
-  return <AppErrorBoundary key={key}>{children}</AppErrorBoundary>;
+  const { key, pathname, state } = useLocation();
+  // Replacing an episode keeps the fullscreen host alive. All other navigation
+  // gets a fresh boundary so a crashed feature can recover.
+  const playbackKey = /^\/watch\/[^/]+$/.test(pathname) ? state?.episodePlaybackKey : undefined;
+  return <AppErrorBoundary key={typeof playbackKey === 'string' ? playbackKey : key}>{children}</AppErrorBoundary>;
 }

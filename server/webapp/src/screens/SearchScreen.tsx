@@ -12,7 +12,7 @@ import { Icon } from '../components/Icons';
 import { MediaListRow } from '../components/MediaListRow';
 import { Pager, SearchField, ScreenHeader } from '../components/Primitives';
 import { errorMessage } from '../errors';
-import { useDownloads, useFavorites, useGuideIds, usePaged } from '../hooks';
+import { useDownloads, useFavorites, useGuideIds, usePaged, useWatchProgress } from '../hooks';
 import { t } from '../i18n';
 import { usePlayer } from '../player/PlayerNavigation';
 import './library-screens.css';
@@ -32,6 +32,7 @@ export function SearchScreen() {
   const [guideChannel, setGuideChannel] = useState<Channel | null>(null);
   const { favoriteContentIds, toggleFavorite } = useFavorites(playlistId);
   const downloads = useDownloads();
+  const watchProgress = useWatchProgress();
 
   useEffect(() => {
     setError(null);
@@ -124,6 +125,7 @@ export function SearchScreen() {
                 <DownloadStateIcon state={downloads.byContentId.get(c.contentId)}
                                    onDownload={() => api.enqueueDownload(c.contentId)} onChanged={downloads.refresh} />
               }
+              watchProgress={watchProgress.get(c.contentId)}
               onClick={() => navigate(`/movie/${c.contentId}`)}
             />
           ))}

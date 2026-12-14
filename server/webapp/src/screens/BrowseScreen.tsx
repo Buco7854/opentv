@@ -20,7 +20,7 @@ import {
 import { PosterGrid } from '../components/PosterGrid';
 import { reportError, reportErrorAs, reportSuccess } from '../errors';
 import {
-  useAsync, useDownloads, useFavorites, useGuideIds, usePaged, useServerPaged,
+  useAsync, useDownloads, useFavorites, useGuideIds, usePaged, useServerPaged, useWatchProgress,
 } from '../hooks';
 import { t } from '../i18n';
 import { starRating } from '../lib/format';
@@ -56,6 +56,7 @@ export function BrowseScreen() {
       : null;
   const { favoriteContentIds, toggleFavorite } = useFavorites(playlistId);
   const downloads = useDownloads();
+  const watchProgress = useWatchProgress(tab === ChannelKind.MOVIE && group != null);
   const [filter, setFilter] = useState('');
   const [grid, setGrid] = useState(prefs.gridBrowse);
   const [guideChannel, setGuideChannel] = useState<ChannelListItem | null>(null);
@@ -322,6 +323,7 @@ export function BrowseScreen() {
             kind={ChannelKind.MOVIE}
             items={pagedChannels.pageItems.map((c) => ({
               id: c.contentId, image: c.logo, title: c.name, tag: mediaTags(c.name, 1)[0],
+              watchProgress: watchProgress.get(c.contentId),
             }))}
             onClick={(id) => navigate(`/movie/${id}`)}
           />
@@ -337,6 +339,7 @@ export function BrowseScreen() {
             onGuide={tab === ChannelKind.LIVE ? setGuideChannel : null}
             guideIds={guideIds}
             downloads={tab === ChannelKind.MOVIE ? downloads : null}
+            watchProgress={tab === ChannelKind.MOVIE ? watchProgress : undefined}
             onOpen={(c) => {
               if (tab === ChannelKind.MOVIE) navigate(`/movie/${c.contentId}`);
               else playChannel(c.contentId);
@@ -427,7 +430,7 @@ function GroupList({ groups, onCorrect, onSelect, filter, onClear }: {
   );
 }
 
-function ChannelList({ channels, nowAiring, favoriteContentIds, onToggleFavorite, onGuide, guideIds, downloads, onOpen }: {
+function ChannelList({ channels, nowAiring, favoriteContentIds, onToggleFavorite, onGuide, guideIds, downloads, watchProgress, onOpen }: {
   channels: ChannelListItem[];
   nowAiring: Record<string, Programme>;
   favoriteContentIds: Set<string>;
@@ -435,6 +438,7 @@ function ChannelList({ channels, nowAiring, favoriteContentIds, onToggleFavorite
   onGuide: ((c: ChannelListItem) => void) | null;
   guideIds: Set<string>;
   downloads: ReturnType<typeof useDownloads> | null;
+  watchProgress?: Map<string, number>;
   onOpen: (c: ChannelListItem) => void;
 }) {
   const now = Date.now();
@@ -447,6 +451,7 @@ function ChannelList({ channels, nowAiring, favoriteContentIds, onToggleFavorite
             key={c.id}
             title={c.name}
             logo={c.logo} kind={c.kind} tags={mediaTags(c.name, 1)}
+            watchProgress={watchProgress?.get(c.contentId)}
             airing={airing?.title}
             airingProgress={airing
               ? Math.min(1, Math.max(0, (now - airing.startMs) / Math.max(1, airing.endMs - airing.startMs)))

@@ -6,10 +6,10 @@ import { t } from '../i18n';
 import { BadgeRow } from './Badges';
 import { ChannelLogo, FavoriteIcon } from './Common';
 import { Icon } from './Icons';
-import { WatchProgressBar } from './WatchProgress';
+import { isWatchedInList, ListWatchProgress, WatchProgressBar } from './WatchProgress';
 
 export function MediaListRow({
-  title, subtitle, logo, kind, tags = [], airing, airingProgress,
+  title, subtitle, logo, kind, tags = [], airing, airingProgress, watchProgress,
   isFavorite, onToggleFavorite, onGuide, guideHighlight, downloadSlot, chevron, onClick,
   selectable, selected, onLongPress,
 }: {
@@ -20,6 +20,7 @@ export function MediaListRow({
   tags?: string[];
   airing?: string | null;
   airingProgress?: number | null;
+  watchProgress?: number;
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
   onGuide?: (() => void) | null;
@@ -55,7 +56,7 @@ export function MediaListRow({
         <button
           type="button"
           className="row-open"
-          aria-label={title}
+          aria-label={isWatchedInList(watchProgress) ? `${title} · ${t('detail.watchedStatus')}` : title}
           aria-pressed={selectable ? !!selected : undefined}
           onClick={handleClick}
           onPointerDown={onLongPress ? onDown : undefined}
@@ -79,6 +80,7 @@ export function MediaListRow({
               ? <div className="sub airing">{airing}</div>
               : subtitle && <div className="sub">{subtitle}</div>}
             {airing && airingProgress != null && <WatchProgressBar fraction={airingProgress} mint />}
+            <ListWatchProgress fraction={watchProgress} />
           </div>
         </button>
         {!selectable && (

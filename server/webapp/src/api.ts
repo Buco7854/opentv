@@ -224,6 +224,13 @@ export interface ListingPage<T> {
   limit: number;
 }
 
+export interface EpisodeNeighbor { contentId: string; title: string }
+
+export interface EpisodeNeighbors {
+  previous: EpisodeNeighbor | null;
+  next: EpisodeNeighbor | null;
+}
+
 export interface EpisodePage extends ListingPage<EpisodeListItem> {
   seasons: number[];
   seriesContentId: string | null;
@@ -654,6 +661,8 @@ export const api = {
   xseries: (id: number, seriesId: string) =>
     j<XtreamSeriesDetail>(`/playlists/${id}/xseries/${encodeURIComponent(seriesId)}`),
   channel: (ref: ContentRef) => j<Channel>(contentPath(ref)),
+  episodeNeighbors: (contentId: string) =>
+    j<EpisodeNeighbors>(`/content/${encodeURIComponent(contentId)}/episode-neighbors`),
   guide: (ref: ContentRef) => j<GuideEntry[]>(`${contentPath(ref)}/guide`),
   vodInfo: (ref: ContentRef, enrich = true) =>
     j<Metadata>(`${contentPath(ref)}/vod-info?enrich=${enrich}`),

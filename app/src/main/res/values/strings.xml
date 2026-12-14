@@ -203,7 +203,7 @@
     <string name="details_cast">Cast</string>
     <string name="details_watched_status">Watched</string>
     <string name="details_mark_watched">Mark as watched</string>
-    <string name="details_mark_unwatched">Watched · Mark as unwatched</string>
+    <string name="details_mark_unwatched">Mark as unwatched</string>
     <string name="details_watch_update_failed">Could not update watch status.</string>
     <string name="details_percent_watched">%1$d%% watched</string>
     <string name="details_season">Season</string>
@@ -294,6 +294,8 @@
 
     <!-- Player -->
     <string name="player_stop">Stop playback</string>
+    <string name="player_previous_episode">Previous episode</string>
+    <string name="player_next_episode">Next episode</string>
     <string name="player_rewind">Rewind</string>
     <string name="player_forward">Forward</string>
     <string name="player_audio_track">Audio track</string>

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material3.Badge
@@ -54,6 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buco7854.opentv.R
@@ -93,6 +96,8 @@ internal data class PlayerChromeActions(
     val onChangeScale: () -> Unit,
     val onEnterPip: () -> Unit,
     val onRotate: () -> Unit,
+    val onPreviousEpisode: (() -> Unit)? = null,
+    val onNextEpisode: (() -> Unit)? = null,
 )
 
 @Composable
@@ -127,6 +132,8 @@ internal fun PlayerChrome(
             onTogglePlayback = actions.onTogglePlayback,
             onSeekBack = actions.onSeekBack,
             onSeekForward = actions.onSeekForward,
+            onPreviousEpisode = actions.onPreviousEpisode,
+            onNextEpisode = actions.onNextEpisode,
             playFocusRequester = playFocusRequester,
             modifier = Modifier.align(Alignment.Center),
         )
@@ -216,16 +223,25 @@ private fun PlayerTransportControls(
     onTogglePlayback: () -> Unit,
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
+    onPreviousEpisode: (() -> Unit)?,
+    onNextEpisode: (() -> Unit)?,
     playFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
+    val hasEpisodeControls = onPreviousEpisode != null || onNextEpisode != null
+    val seekSize = if (hasEpisodeControls) 48.dp else 68.dp
     Row(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(44.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (hasEpisodeControls) 4.dp else 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (hasEpisodeControls) {
+            if (onPreviousEpisode != null) {
+                PlayerIconButton(Icons.Outlined.SkipPrevious, stringResource(R.string.player_previous_episode), onPreviousEpisode)
+            } else Spacer(Modifier.size(48.dp))
+        }
         if (!isLive) {
-            TransportButton(PlayerGlyphs.Replay, stringResource(R.string.player_rewind), onSeekBack)
+            TransportButton(PlayerGlyphs.Replay, stringResource(R.string.player_rewind), onSeekBack, seekSize)
         }
         IconButton(
             onClick = onTogglePlayback,
@@ -252,7 +268,12 @@ private fun PlayerTransportControls(
             }
         }
         if (!isLive) {
-            TransportButton(PlayerGlyphs.Forward, stringResource(R.string.player_forward), onSeekForward)
+            TransportButton(PlayerGlyphs.Forward, stringResource(R.string.player_forward), onSeekForward, seekSize)
+        }
+        if (hasEpisodeControls) {
+            if (onNextEpisode != null) {
+                PlayerIconButton(Icons.Outlined.SkipNext, stringResource(R.string.player_next_episode), onNextEpisode)
+            } else Spacer(Modifier.size(48.dp))
         }
     }
 }
@@ -457,10 +478,11 @@ private fun TransportButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    size: Dp,
 ) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(68.dp).focusHighlight(CircleShape),
+        modifier = Modifier.size(size).focusHighlight(CircleShape),
     ) {
         Icon(
             icon,

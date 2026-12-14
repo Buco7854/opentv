@@ -1,8 +1,8 @@
 // Player as a real route: each screen resolves content by id and renders the
 // shared PlayerSurface, keeping tokens and provider URLs out of the address bar.
 
-import { ReactNode, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { ReactNode, RefObject, useCallback, useRef } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { api, ChannelKind } from '../api';
 import { t } from '../i18n';
 import { useAsync } from '../hooks';
@@ -52,14 +52,28 @@ function Resolved<T>({ state, title, subtitle, children }: {
   return <>{children(state.data)}</>;
 }
 
-function Stage({ request }: { request: PlayRequest }) {
+function Stage({ request, fullscreenHost }: {
+  request: PlayRequest;
+  fullscreenHost?: RefObject<HTMLDivElement | null>;
+}) {
   const navigate = useNavigate();
   const close = useClose();
+  const { key, state } = useLocation();
+  const episode = request.kind === 'series' && request.mode == null;
+  const { data: neighbors } = useAsync(
+    () => episode ? api.episodeNeighbors(request.contentId).catch(() => null) : Promise.resolve(null),
+    [episode, request.contentId],
+  );
   return (
     <PlaybackErrorBoundary>
       <PlayerSurface
         request={request}
         onClose={close}
+        episodeNeighbors={neighbors}
+        fullscreenHost={fullscreenHost}
+        onPlayEpisode={(contentId) => navigate(`/watch/${encodeURIComponent(contentId)}`, {
+          replace: true, state: { episodePlaybackKey: state?.episodePlaybackKey ?? key },
+        })}
         onPlayCatchup={(id, startMs, endMs) => navigate(`/watch/catchup/${id}/${startMs}/${endMs}`)}
       />
     </PlaybackErrorBoundary>
@@ -68,11 +82,22 @@ function Stage({ request }: { request: PlayRequest }) {
 
 export function WatchChannelScreen() {
   const channelId = useParams().channelId ?? '';
+  // Keep the fullscreen element mounted while one episode's player replaces another.
+  const fullscreenHost = useRef<HTMLDivElement>(null);
+  return <div ref={fullscreenHost}>
+    <WatchChannelContent key={channelId} channelId={channelId} fullscreenHost={fullscreenHost} />
+  </div>;
+}
+
+function WatchChannelContent({ channelId, fullscreenHost }: {
+  channelId: string;
+  fullscreenHost: RefObject<HTMLDivElement | null>;
+}) {
   const state = useAsync(() => api.channel(channelId), [channelId]);
   return (
     <Resolved state={state} title={t('player.unavailableTitle')} subtitle={t('player.unavailableSub')}>
       {(channel) => (
-        <Stage request={{
+        <Stage fullscreenHost={fullscreenHost} request={{
           contentId: channel.contentId,
           title: channel.name,
           channelId: channel.id,

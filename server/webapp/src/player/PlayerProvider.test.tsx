@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, PlaybackLease } from '../api';
 import { ApiError } from '../api/http';
@@ -74,6 +74,31 @@ describe('playback lease ownership', () => {
     view.unmount();
 
     expect(endedLeases()).toEqual(['lease-1', 'lease-2']);
+  });
+
+  it('releases the current lease before opening the adjacent episode', async () => {
+    let finishEnding!: () => void;
+    vi.mocked(api.playbackEnd).mockReturnValue(new Promise((resolve) => {
+      finishEnding = () => resolve(undefined);
+    }));
+    const playEpisode = vi.fn();
+    const view = render(<PlayerSurface
+      request={{ ...request, kind: 'series', live: false }}
+      onClose={vi.fn()} onPlayCatchup={vi.fn()} onPlayEpisode={playEpisode}
+      episodeNeighbors={{ previous: null, next: { contentId: 'season-2', title: 'Season 2 premiere' } }}
+    />);
+
+    const next = await screen.findByRole('button', { name: 'Next episode' });
+    expect(screen.queryByRole('button', { name: 'Previous episode' })).toBeNull();
+    fireEvent.click(next);
+    fireEvent.click(next);
+    expect(endedLeases()).toEqual(['lease-1']);
+    expect(playEpisode).not.toHaveBeenCalled();
+
+    await act(async () => finishEnding());
+    expect(playEpisode).toHaveBeenCalledExactlyOnceWith('season-2');
+    view.unmount();
+    expect(endedLeases()).toEqual(['lease-1']);
   });
 
   it('announces lease acquisition instead of exposing a silent empty player', () => {

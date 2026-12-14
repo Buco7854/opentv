@@ -434,6 +434,7 @@ internal fun AppNav(
                 contentId = ref.contentId,
                 title = item.title,
                 live = live,
+                episode = item.kind == ChannelKind.SERIES,
             )
         }
     }
@@ -672,7 +673,10 @@ internal fun AppNav(
                 ref = ref,
                 onBack = { nav.popBackStack() },
                 onPlay = { item ->
-                    targetFor(sourceId, item, live = false)
+                    targetFor(
+                        sourceId, item, live = false,
+                        localPlaylistId = (sourceId as? SourceId.LocalPlaylist)?.playlistId ?: -1L,
+                    )
                         ?.let { nav.navigate(Routes.player(it)) }
                 },
                 onSignIn = { nav.navigate(signInRoute(sourceId)) },

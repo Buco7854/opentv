@@ -112,6 +112,7 @@ object HubEndpoints {
 
     // Content (stable identity; never the numeric channel id)
     fun content(base: String, contentId: String) = api(base, "/content/${Urls.encodePathSegment(contentId)}")
+    fun episodeNeighbors(base: String, contentId: String) = "${content(base, contentId)}/episode-neighbors"
     fun contentGuide(base: String, contentId: String) = "${content(base, contentId)}/guide"
     fun contentVodInfo(base: String, contentId: String, enrich: Boolean = true) =
         "${content(base, contentId)}/vod-info?enrich=$enrich"

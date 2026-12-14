@@ -25,6 +25,12 @@ data class ChannelDto(
     val airDate: String?,
 )
 
+@Serializable
+data class EpisodeNeighborDto(val contentId: String, val title: String)
+
+@Serializable
+data class EpisodeNeighborsDto(val previous: EpisodeNeighborDto?, val next: EpisodeNeighborDto?)
+
 /** Compact channel shape used only by category listings. */
 @Serializable
 data class ChannelListItemDto(

@@ -14,7 +14,7 @@ import { Icon, kindIconName } from '../components/Icons';
 import { Pager, SelectField, Spinner, ScreenHeader } from '../components/Primitives';
 import { watchProgressStore } from '../watchProgress';
 import { reportError } from '../errors';
-import { WatchProgressBar } from '../components/WatchProgress';
+import { WatchedBadge, WatchProgressBar } from '../components/WatchProgress';
 import {
   useAsync, useDownloads, useFavorites, usePaged, useServerPaged, useWatchProgress,
 } from '../hooks';
@@ -66,7 +66,7 @@ function MetadataBlock({ meta }: { meta: Metadata | null }) {
 
 function WatchedBlock({ fraction }: { fraction: number | undefined }) {
   if (fraction == null) return null;
-  if (fraction === 1) return <p className="watch-label" role="status">{t('detail.watchedStatus')}</p>;
+  if (fraction === 1) return <div className="mt-4" role="status"><WatchedBadge /></div>;
   return (
     <div className="mt-6">
       <WatchProgressBar fraction={fraction} className="h-[5px]" />
@@ -244,17 +244,18 @@ function EpisodeRow({ episode, progress, downloads, onOpen }: {
   ].filter(Boolean).join(' · ');
   return (
     <div className="card interactive-card episode-row">
-      <button type="button" className="episode-open" aria-label={episode.name} onClick={onOpen}>
+      <button type="button" className="episode-open" aria-label={progress === 1 ? `${episode.name} · ${t('detail.watchedStatus')}` : episode.name} onClick={onOpen}>
         <div className="thumb">
           {episode.logo && !failed
             ? <img loading="lazy" src={imgUrl(episode.logo)} data-src={episode.logo} alt="" onError={(e) => setFailedSrc(e.currentTarget.getAttribute("data-src"))} />
             : <Icon name="videoLib" />}
+          {progress === 1 && <WatchedBadge />}
           {progress != null && progress < 1 && <WatchProgressBar fraction={progress} />}
         </div>
         <div className="body">
           {episodeTag(episode) && <div className="tag">{episodeTag(episode)}</div>}
           <div className="title">{episode.name}</div>
-          {(progress === 1 || metaLine) && <div className="sub">{[progress === 1 ? t('detail.watchedStatus') : null, metaLine].filter(Boolean).join(' · ')}</div>}
+          {metaLine && <div className="sub">{metaLine}</div>}
         </div>
       </button>
       <DownloadStateIcon state={downloads.byContentId.get(episode.contentId)}

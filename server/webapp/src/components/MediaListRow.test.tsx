@@ -3,6 +3,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { MediaListRow } from './MediaListRow';
 
 describe('MediaListRow', () => {
+  it('replaces progress with the same watched badge from 90% through completion', () => {
+    const row = (watchProgress: number) => (
+      <MediaListRow title="A film" logo={null} kind={1} onClick={() => {}} watchProgress={watchProgress} />
+    );
+    const view = render(row(0.899));
+    expect(view.container.querySelector('.progress-track')).not.toBeNull();
+    expect(view.queryByText('Watched')).toBeNull();
+
+    view.rerender(row(0.9));
+    const badge = view.getByText('Watched');
+    expect(view.container.querySelector('.progress-track')).toBeNull();
+
+    view.rerender(row(1));
+    expect(view.getByText('Watched')).toBe(badge);
+    expect(view.container.querySelector('.progress-track')).toBeNull();
+  });
+
   it('renders the row action and icon actions as separately named sibling buttons', () => {
     const open = vi.fn();
     const favorite = vi.fn();

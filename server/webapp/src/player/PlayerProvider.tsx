@@ -5,8 +5,9 @@
 // element reports back (useMediaElement), and the chrome (PlayerChrome). Engine choice per
 // source and the remux policy live in those modules, not here.
 
+import type { EpisodeNeighbor, EpisodeNeighbors } from '../api';
 import {
-  ReactNode, useCallback, useEffect, useMemo, useRef, useState,
+  ReactNode, RefObject, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
   api, ApiError, Channel, MediaGrant, PlaybackLease, SessionCommandInput,
@@ -88,17 +89,29 @@ export function PlaybackErrorBoundary({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-export function PlayerSurface(props: {
+interface PlayerSurfaceProps {
   request: PlayRequest;
+  fullscreenHost?: RefObject<HTMLDivElement | null>;
+  episodeNeighbors?: EpisodeNeighbors | null;
+  onPlayEpisode?: (contentId: string) => void;
   onClose: () => void;
   onPlayCatchup: (channelId: number, startMs: number, endMs: number) => void;
-}) {
+}
+
+export function PlayerSurface(props: PlayerSurfaceProps) {
   const { request, onClose } = props;
   const [lease, setLease] = useState<PlaybackLease | null>(null);
   const [leaseError, setLeaseError] = useState<string | null>(null);
   const leaseRef = useRef<PlaybackLease | null>(lease);
   leaseRef.current = lease;
   const grantRefresh = useRef<{ leaseId: string; request: Promise<MediaGrant> } | null>(null);
+  const endingLease = useRef<{ id: string; request: ReturnType<typeof api.playbackEnd> } | null>(null);
+  const endLease = useCallback((id: string) => {
+    if (endingLease.current?.id === id) return endingLease.current.request;
+    const request = api.playbackEnd(id);
+    endingLease.current = { id, request };
+    return request;
+  }, []);
 
   const requestMediaGrant = useCallback((leaseId: string): Promise<MediaGrant> => {
     const existing = grantRefresh.current;
@@ -152,11 +165,11 @@ export function PlayerSurface(props: {
     return () => {
       cancelled = true;
       window.removeEventListener('pagehide', onPageHide);
-      if (created && !unloading) api.playbackEnd(created.id);
+      if (created && !unloading) void endLease(created.id);
     };
   }, [
     request.contentId, request.mode, request.catchupStartMs,
-    request.catchupDurationMs, request.downloadId, onClose,
+    request.catchupDurationMs, request.downloadId, onClose, endLease,
   ]);
 
   useEffect(() => {
@@ -211,17 +224,16 @@ export function PlayerSurface(props: {
       {...props}
       lease={lease}
       refreshMediaGrant={refreshCurrentMediaGrant}
+      endLease={endLease}
     />
   );
 }
 
 function LeasedPlayerSurface({
-  request, lease, onClose, onPlayCatchup, refreshMediaGrant,
-}: {
-  request: PlayRequest;
+  request, lease, onClose, onPlayCatchup, episodeNeighbors, onPlayEpisode, fullscreenHost, refreshMediaGrant, endLease,
+}: PlayerSurfaceProps & {
   lease: PlaybackLease;
-  onClose: () => void;
-  onPlayCatchup: (channelId: number, startMs: number, endMs: number) => void;
+  endLease: (id: string) => ReturnType<typeof api.playbackEnd>;
   refreshMediaGrant: () => Promise<MediaGrant>;
 }) {
   const { title, channelId, live = false, tvgId, hasGuide } = request;
@@ -231,6 +243,18 @@ function LeasedPlayerSurface({
   const sourceKey = mediaSourceIdentity(lease.streamUrl ?? lease.remuxStartUrl);
   const leaseRef = useRef(lease);
   leaseRef.current = lease;
+
+  const episodeSwitch = useRef<AbortController | null>(null);
+  useEffect(() => () => episodeSwitch.current?.abort(), []);
+  const switchEpisode = (episode: EpisodeNeighbor) => {
+    if (!onPlayEpisode || episodeSwitch.current) return;
+    const transition = new AbortController();
+    episodeSwitch.current = transition;
+    videoRef.current?.pause();
+    void endLease(lease.id).then(() => {
+      if (!transition.signal.aborted) onPlayEpisode(episode.contentId);
+    });
+  };
 
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -260,6 +284,7 @@ function LeasedPlayerSurface({
   useEffect(() => { chosenTracks.current = { audio: -1, subs: null }; }, [sourceKey]);
 
   const finishPlayback = useCallback((httpStatus: number) => {
+    if (episodeSwitch.current) return;
     toast(httpStatus === 403 ? t('player.forbidden') : t('player.revoked'), { tone: 'error' });
     if (httpStatus === 401) browserApiHttp.notifyUnauthorized();
     onClose();
@@ -425,6 +450,7 @@ function LeasedPlayerSurface({
     activeSourceKey,
     sourceKey,
     videoRef,
+    externalFullscreenHost: fullscreenHost != null,
     remux,
     chosenTracks,
     actions,
@@ -516,8 +542,8 @@ function LeasedPlayerSurface({
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else rootRef.current?.requestFullscreen().catch(() => {});
-  }, []);
+    else (fullscreenHost?.current ?? rootRef.current)?.requestFullscreen().catch(() => {});
+  }, [fullscreenHost]);
 
   // Rotation lock only meaningful on touch devices.
   const canRotate = useMemo(
@@ -527,12 +553,12 @@ function LeasedPlayerSurface({
   );
   const rotateScreen = useCallback(async () => {
     try {
-      if (!document.fullscreenElement) await rootRef.current?.requestFullscreen();
+      if (!document.fullscreenElement) await (fullscreenHost?.current ?? rootRef.current)?.requestFullscreen();
       const landscape = screen.orientation.type.startsWith('landscape');
       await (screen.orientation as unknown as { lock: (o: string) => Promise<void> })
         .lock(landscape ? 'portrait' : 'landscape');
     } catch { /* not supported here */ }
-  }, []);
+  }, [fullscreenHost]);
 
   usePlayerShortcuts({
     title, live, menu, guideOpen: !!guideChannel, watchTogetherOpen: wtMenu || wt.choosing, videoRef,
@@ -640,6 +666,9 @@ function LeasedPlayerSurface({
           position={pendingSeek ?? status.time.position}
           bufferedEnd={status.bufferedEnd}
           canRotate={canRotate}
+          previousEpisode={wt.inRoom ? null : episodeNeighbors?.previous}
+          nextEpisode={wt.inRoom ? null : episodeNeighbors?.next}
+          onPlayEpisode={switchEpisode}
           onTogglePlay={togglePlay}
           onSeekBy={seekBy}
           onSeekTo={seekTo}

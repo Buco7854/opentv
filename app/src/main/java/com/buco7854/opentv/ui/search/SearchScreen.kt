@@ -79,6 +79,7 @@ import com.buco7854.opentv.source.ContentRef
 import com.buco7854.opentv.source.DEFAULT_CATALOG_PAGE_SIZE
 import com.buco7854.opentv.source.SourceId
 import com.buco7854.opentv.source.encode
+import com.buco7854.opentv.ui.components.catalogWatchProgress
 import com.buco7854.opentv.ui.components.ChannelLogo
 import com.buco7854.opentv.ui.components.DownloadStateIcon
 import com.buco7854.opentv.ui.components.FavoriteIcon
@@ -356,6 +357,7 @@ fun SearchScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val results = state.results
+    val progress = if (results.movies.isNotEmpty()) catalogWatchProgress(sourceId) else null
     val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()
     val downloadsByUrl by viewModel.downloadsByUrl.collectAsStateWithLifecycle()
     val guideIds by viewModel.guideIds.collectAsStateWithLifecycle()
@@ -492,6 +494,7 @@ fun SearchScreen(
                                     logo = channel.imageUrl,
                                     fallbackKind = channel.kind,
                                     titleTags = mediaTags(channel.title, 1),
+                                    watchProgress = progress?.progressFor(channel),
                                     onClick = { onOpenMovie(channel.ref) },
                                     isFavorite = favoriteKey(channel) in favoriteKeys,
                                     onToggleFavorite = { viewModel.toggleFavorite(channel) },

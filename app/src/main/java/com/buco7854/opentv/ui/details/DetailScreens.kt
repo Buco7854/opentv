@@ -93,6 +93,7 @@ import com.buco7854.opentv.ui.components.OtvMenuDefaults
 import com.buco7854.opentv.ui.components.OtvProgressBar
 import com.buco7854.opentv.ui.components.Pill
 import com.buco7854.opentv.ui.components.WatchProgressBar
+import com.buco7854.opentv.ui.components.WatchedBadge
 import com.buco7854.opentv.ui.components.SourceLoadFailed
 import com.buco7854.opentv.ui.components.SourceSignedOut
 import com.buco7854.opentv.ui.components.SourceUnreachable
@@ -294,6 +295,7 @@ fun MovieDetailScreen(
                     val playFocus = remember { FocusRequester() }
                     RequestInitialFocusOnTv(playFocus, movie.ref)
                     val progress = progressState.progressFor(movie)
+                    if (progress == 1f) WatchedBadge(Modifier.padding(bottom = 8.dp))
                     if (progress != null && progress < 1f) {
                         WatchProgressBar(progress, Modifier.fillMaxWidth())
                         Spacer(Modifier.height(6.dp))
@@ -660,15 +662,11 @@ private fun EpisodeThumb(image: String?, progress: Float? = null, modifier: Modi
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // "Continue watching" bar across the bottom of the still.
-        if (progress != null && progress < 1f) {
-            WatchProgressBar(
+        when {
+            progress == 1f -> WatchedBadge(Modifier.align(Alignment.BottomStart).padding(5.dp))
+            progress != null -> WatchProgressBar(
                 progress,
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 5.dp)
-                    .padding(bottom = 5.dp),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(5.dp),
                 height = 3.dp,
             )
         }
@@ -703,7 +701,6 @@ internal fun EpisodeRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val metaLine = listOfNotNull(
-                    if (progress == 1f) stringResource(R.string.details_watched_status) else null,
                     episode.durationSecs?.let { formatDuration(it) },
                     episode.airDate,
                 ).joinToString(" · ")
@@ -839,6 +836,7 @@ fun EpisodeDetailScreen(
                 val playFocus = remember { FocusRequester() }
                 RequestInitialFocusOnTv(playFocus, ep.ref)
                 val progress = progressState.progressFor(ep)
+                if (progress == 1f) WatchedBadge(Modifier.padding(bottom = 8.dp))
                 if (progress != null && progress < 1f) {
                     WatchProgressBar(progress, Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))

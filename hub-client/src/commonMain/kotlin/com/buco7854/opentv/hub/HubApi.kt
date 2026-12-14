@@ -14,6 +14,7 @@ import com.buco7854.opentv.contract.DeviceLinkStartRequestDto
 import com.buco7854.opentv.contract.DeviceLinkStatusDto
 import com.buco7854.opentv.contract.DownloadDto
 import com.buco7854.opentv.contract.EnqueueDownloadRequest
+import com.buco7854.opentv.contract.EpisodeNeighborsDto
 import com.buco7854.opentv.contract.EpisodePageDto
 import com.buco7854.opentv.contract.FavoriteDto
 import com.buco7854.opentv.contract.FavoriteRequest
@@ -312,6 +313,9 @@ class HubApi(
 
     suspend fun content(c: HubCredentials, contentId: String): ChannelDto =
         get(c, HubEndpoints.content(c.baseUrl, contentId), ChannelDto.serializer())
+
+    suspend fun episodeNeighbors(c: HubCredentials, contentId: String): EpisodeNeighborsDto =
+        get(c, HubEndpoints.episodeNeighbors(c.baseUrl, contentId), EpisodeNeighborsDto.serializer())
 
     suspend fun contentGuide(c: HubCredentials, contentId: String): List<GuideEntryDto> =
         getList(c, HubEndpoints.contentGuide(c.baseUrl, contentId), GuideEntryDto.serializer())

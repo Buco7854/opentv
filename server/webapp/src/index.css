@@ -581,6 +581,14 @@
     animation: spin 0.8s linear infinite;
   }
 
+  .watched-badge {
+    @apply mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1;
+    background: var(--c-fg); color: var(--c-bg); font: var(--type-label-medium);
+  }
+  .watched-badge .icon { width: 14px; height: 14px; }
+  .poster-card .img > :is(.watched-badge, .progress-track),
+  .episode-row .thumb > :is(.watched-badge, .progress-track) { position: absolute; bottom: 5px; left: 5px; }
+  .poster-card .img > .progress-track { right: 5px; }
   .progress-track { @apply mt-1 h-1 overflow-hidden rounded-full; background: var(--c-input); }
   .progress-fill { @apply h-full rounded-full; width: calc(var(--fill, 0) * 100%); background: var(--c-fg); }
   .progress-fill.mint { background: var(--c-good); }
@@ -957,6 +965,9 @@
     .player-ui .big-btn .icon { @apply size-8; }
     .player-ui .bottom { @apply px-2.5 pb-2; }
   }
+
+  .player-ui .middle.with-episodes { @apply gap-2; }
+  .player-ui .middle .episode-skip { @apply size-12 flex-none; }
 
   .seek-row { @apply flex w-full items-center gap-2.5; }
   .seek-row .time-label { @apply text-white/85 tabular-nums; font: var(--type-body-small); }

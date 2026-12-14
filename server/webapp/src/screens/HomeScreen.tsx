@@ -14,6 +14,7 @@ import { fmtDuration } from '../lib/format';
 import { prefs } from '../preferences';
 import { useAuth } from '../auth/AuthProvider';
 import { resumeFraction } from '../watchProgress';
+import { isWatchedInList } from '../components/WatchProgress';
 import './library-screens.css';
 
 export function HomeScreen() {
@@ -55,7 +56,7 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
   // Content reads resolve the local catalog only. Opening Home never refreshes a provider.
   const recent = useAsync(async () => {
     const points = (await api.resumeAll())
-      .filter((point) => point.positionMs > 0 && resumeFraction(point) !== 1)
+      .filter((point) => point.positionMs > 0 && !isWatchedInList(resumeFraction(point)))
       .sort((left, right) => right.updatedMs - left.updatedMs)
       .slice(0, 6);
     const rows = await Promise.allSettled(points.map(async (point) => ({

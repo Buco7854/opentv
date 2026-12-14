@@ -27,6 +27,7 @@ sealed interface PlayerTarget {
         val contentId: String,
         override val title: String,
         override val live: Boolean,
+        val episode: Boolean = false,
     ) : PlayerTarget {
         override val contentRef: ContentRef = ContentRef.HubContent(contentId)
     }
@@ -63,6 +64,7 @@ fun PlayerTarget.encode(): String = when (this) {
         contentRef.encode(),
         title,
         live.toString(),
+        *if (episode) arrayOf("episode") else emptyArray(),
     )
     is PlayerTarget.HubCatchUp -> fields(
         "1",
@@ -92,7 +94,7 @@ fun PlayerTarget.Companion.decode(raw: String): PlayerTarget? {
             )
         }
         "hub" -> {
-            if (values.size != 6) return null
+            if (values.size !in 6..7 || (values.size == 7 && values[6] != "episode")) return null
             val source = SourceId.decode(values[2]) as? SourceId.Hub ?: return null
             val ref = ContentRef.decode(values[3]) as? ContentRef.HubContent ?: return null
             PlayerTarget.HubContent(
@@ -101,6 +103,7 @@ fun PlayerTarget.Companion.decode(raw: String): PlayerTarget? {
                 contentId = ref.contentId,
                 title = values[4],
                 live = values[5].strictBoolean() ?: return null,
+                episode = values.size == 7,
             )
         }
         "catchup" -> {

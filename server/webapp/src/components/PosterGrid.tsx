@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { imgUrl } from '../api';
+import { ListWatchProgress } from './WatchProgress';
 import { QualityBadge } from './Badges';
 import { Icon, kindIconName } from './Icons';
 
@@ -11,6 +12,7 @@ export interface PosterItem {
   title: string;
   subtitle?: string | null;
   tag?: string;
+  watchProgress?: number;
 }
 
 export function PosterCard({ item, kind, onClick }: { item: PosterItem; kind: number; onClick: () => void }) {
@@ -23,6 +25,7 @@ export function PosterCard({ item, kind, onClick }: { item: PosterItem; kind: nu
           ? <img loading="lazy" decoding="async" src={imgUrl(item.image)} data-src={item.image} alt="" onError={(e) => setFailedSrc(e.currentTarget.getAttribute("data-src"))} />
           : <Icon name={kindIconName(kind)} />}
         {item.tag && <QualityBadge tag={item.tag} />}
+        <ListWatchProgress fraction={item.watchProgress} />
       </div>
       <div className="meta">
         <div className="title">{item.title}</div>

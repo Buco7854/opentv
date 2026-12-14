@@ -44,6 +44,7 @@ class PosterItem(
     val subtitle: String?,
     /** Quality tags rendered as a badge over the poster (e.g. "4K"). */
     val tags: List<String> = emptyList(),
+    val watchProgress: Float? = null,
 )
 
 /** Portrait-card grid: the alternative to row lists for movies and series. */
@@ -136,6 +137,7 @@ fun PosterCard(
                                 QualityBadge(tag)
                             }
                         }
+                        ListWatchProgress(item.watchProgress, Modifier.align(Alignment.BottomStart).padding(6.dp))
                         if (selected != null) {
                             Box(Modifier.align(Alignment.TopStart).padding(6.dp)) {
                                 SelectCheck(selected)

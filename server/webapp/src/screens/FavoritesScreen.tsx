@@ -13,7 +13,7 @@ import {
   ConfirmDialog, IconBtn, Pager, ScreenHeader, SearchField, Segmented, toast,
 } from '../components/Primitives';
 import { GENERIC, reportError } from '../errors';
-import { useAsync, useDownloads, usePaged } from '../hooks';
+import { useAsync, useDownloads, usePaged, useWatchProgress } from '../hooks';
 import { t } from '../i18n';
 import { useLibrary } from '../library';
 import { usePlayer } from '../player/PlayerNavigation';
@@ -36,6 +36,7 @@ export function FavoritesScreen() {
   const favorites = useAsync(api.userFavoritesResolved, []);
   const { data: resolved, reload } = favorites;
   const downloads = useDownloads();
+  const watchProgress = useWatchProgress();
   const [filter, setFilter] = useState<PlaylistFilter>(ALL_PLAYLISTS);
   const [kind, setKind] = useState<'all' | 'live' | 'movies' | 'series'>('all');
   const [query, setQuery] = useState('');
@@ -308,6 +309,7 @@ export function FavoritesScreen() {
                 <MediaListRow
                   key={selectionKey} title={channel.name} subtitle={channel.groupTitle}
                   logo={channel.logo} kind={channel.kind} tags={mediaTags(channel.name, 1)}
+                  watchProgress={watchProgress.get(channel.contentId)}
                   isFavorite onToggleFavorite={() => remove(favorite)}
                   downloadSlot={
                     <DownloadStateIcon state={downloads.byContentId.get(channel.contentId)}

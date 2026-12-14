@@ -203,7 +203,7 @@
     <string name="details_cast">Distribution</string>
     <string name="details_watched_status">Vu</string>
     <string name="details_mark_watched">Marquer comme vu</string>
-    <string name="details_mark_unwatched">Vu · Marquer comme non vu</string>
+    <string name="details_mark_unwatched">Marquer comme non vu</string>
     <string name="details_watch_update_failed">Impossible de modifier le statut de visionnage.</string>
     <string name="details_percent_watched">%1$d%% visionné</string>
     <string name="details_season">Saison</string>
@@ -294,6 +294,8 @@
 
     <!-- Player -->
     <string name="player_stop">Arrêter la lecture</string>
+    <string name="player_previous_episode">Épisode précédent</string>
+    <string name="player_next_episode">Épisode suivant</string>
     <string name="player_rewind">Reculer</string>
     <string name="player_forward">Avancer</string>
     <string name="player_audio_track">Piste audio</string>

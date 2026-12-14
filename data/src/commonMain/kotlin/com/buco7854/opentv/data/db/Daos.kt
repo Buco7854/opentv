@@ -159,13 +159,13 @@ interface ChannelDao {
 
     @Query(
         "SELECT * FROM channels WHERE playlistId = :playlistId AND kind = 2 AND seriesKey = :seriesKey " +
-            "ORDER BY season, episode, position"
+            "ORDER BY season, episode, position, id"
     )
     fun observeEpisodes(playlistId: Long, seriesKey: String): Flow<List<ChannelRow>>
 
     @Query(
         "SELECT * FROM channels WHERE playlistId = :playlistId AND kind = 2 AND seriesKey = :seriesKey " +
-            "ORDER BY season, episode, position"
+            "ORDER BY season, episode, position, id"
     )
     suspend fun episodes(playlistId: Long, seriesKey: String): List<ChannelRow>
 

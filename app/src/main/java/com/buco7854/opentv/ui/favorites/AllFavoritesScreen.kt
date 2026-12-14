@@ -457,6 +457,7 @@ fun AllFavoritesScreen(
                                                     )
                                                 } ?: item.group,
                                                 tags = mediaTags(item.title, 1),
+                                                watchProgress = item.progress.takeIf { item.kind == ChannelKind.MOVIE },
                                             ),
                                             fallback = kindIcon(item.kind),
                                             onClick = {
@@ -490,6 +491,7 @@ fun AllFavoritesScreen(
                                             titleTags = mediaTags(item.title, 1),
                                             nowAiringTitle = airing?.title,
                                             nowAiringProgress = airingProgress,
+                                            watchProgress = item.progress.takeIf { item.kind == ChannelKind.MOVIE },
                                             onClick = {
                                                 if (selectMode) toggleSelect()
                                                 else onOpen(source, item)

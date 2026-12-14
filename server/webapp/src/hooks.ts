@@ -396,9 +396,10 @@ export function useFavorites(playlistId: number | null) {
 }
 
 /** Stable content id -> watched fraction, from the current user's resume points. */
-export function useWatchProgress(): Map<string, number> {
+export function useWatchProgress(enabled = true): Map<string, number> {
   const map = useSyncExternalStore(watchProgressStore.subscribe, watchProgressStore.getSnapshot);
   useEffect(() => {
+    if (!enabled) return;
     const load = () => { void watchProgressStore.refresh().catch(() => {}); };
     const onVisible = () => { if (document.visibilityState === 'visible') load(); };
     load();
@@ -406,6 +407,6 @@ export function useWatchProgress(): Map<string, number> {
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [enabled]);
   return map;
 }

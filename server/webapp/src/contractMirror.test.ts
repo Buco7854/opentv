@@ -43,6 +43,8 @@ const MIRRORS: ReadonlyArray<readonly [string, string]> = [
   ['SeriesGroupPageDto', 'ListingPage'],
   ['XtreamSeriesPageDto', 'ListingPage'],
   ['EpisodePageDto', 'EpisodePage'],
+  ['EpisodeNeighborDto', 'EpisodeNeighbor'],
+  ['EpisodeNeighborsDto', 'EpisodeNeighbors'],
   ['SeriesHitDto', 'SeriesHit'],
   ['SearchResultsDto', 'SearchResults'],
   ['XtreamSeriesDetailDto', 'XtreamSeriesDetail'],

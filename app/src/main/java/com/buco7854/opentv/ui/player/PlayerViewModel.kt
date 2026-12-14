@@ -14,6 +14,7 @@ import com.buco7854.opentv.contract.ResumePointDto
 import com.buco7854.opentv.core.model.Channel
 import com.buco7854.opentv.core.repo.GuideEntry
 import com.buco7854.opentv.core.repo.ResumeRepository
+import com.buco7854.opentv.core.repo.episodeNeighbors
 import com.buco7854.opentv.data.prefs.PlayerSettings
 import com.buco7854.opentv.data.prefs.SubtitleStyle
 import com.buco7854.opentv.hub.HubApi
@@ -69,10 +70,13 @@ internal data class HubAudioTracks(
     val selectedIndex: Int,
 )
 
+internal data class EpisodeTargets(val previous: PlayerTarget? = null, val next: PlayerTarget? = null)
+
 internal interface PlayerDataSource {
     val settings: Flow<PlayerSettings>
 
     suspend fun channelFor(target: PlayerTarget): Channel?
+    suspend fun episodeTargets(target: PlayerTarget): EpisodeTargets = EpisodeTargets()
     suspend fun upcoming(target: PlayerTarget): NowNextProgramme?
     suspend fun guideFor(target: PlayerTarget): List<GuideEntry>
     suspend fun catchupTargetFor(target: PlayerTarget, entry: GuideEntry): PlayerTarget?
@@ -129,6 +133,15 @@ private class LocalPlayerDataSource(
     override suspend fun channelFor(target: PlayerTarget): Channel? {
         val local = target as? PlayerTarget.LocalUrl ?: return null
         return graph.storage.channels.getByUrl(local.playlistId, local.url)
+    }
+
+    override suspend fun episodeTargets(target: PlayerTarget): EpisodeTargets {
+        val local = target as? PlayerTarget.LocalUrl ?: return EpisodeTargets()
+        if (local.live || local.playlistId <= 0) return EpisodeTargets()
+        val channel = channelFor(local) ?: return EpisodeTargets()
+        val (previous, next) = graph.storage.channels.episodeNeighbors(channel)
+        fun Channel.toTarget() = local.copy(url = url, title = name, tvgId = tvgId)
+        return EpisodeTargets(previous?.toTarget(), next?.toTarget())
     }
 
     override suspend fun upcoming(target: PlayerTarget): NowNextProgramme? {
@@ -206,6 +219,17 @@ private class HubPlayerDataSource(
     override val settings: Flow<PlayerSettings> = graph.playerPrefs.settings
 
     override suspend fun channelFor(target: PlayerTarget): Channel? = null
+
+    override suspend fun episodeTargets(target: PlayerTarget): EpisodeTargets {
+        val episode = target as? PlayerTarget.HubContent ?: return EpisodeTargets()
+        if (!episode.episode) return EpisodeTargets()
+        val client = graph.hubs.clientFor(source.hubId) ?: return EpisodeTargets()
+        val neighbors = client.call { episodeNeighbors(it, episode.contentId) }
+        return EpisodeTargets(
+            neighbors.previous?.let { episode.copy(contentId = it.contentId, title = it.title) },
+            neighbors.next?.let { episode.copy(contentId = it.contentId, title = it.title) },
+        )
+    }
 
     override suspend fun upcoming(target: PlayerTarget): NowNextProgramme? = null
 
@@ -668,6 +692,14 @@ internal class PlayerViewModel(
 
     fun dismissWatchTogetherNotice(id: Long) {
         watchTogether?.dismissNotice(id)
+    }
+
+    suspend fun episodeTargets(): EpisodeTargets = try {
+        source.episodeTargets(target)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        EpisodeTargets()
     }
 
     fun currentGrant(): String? = hubPlayback?.currentGrant()
