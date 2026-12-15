@@ -58,10 +58,6 @@ internal class PlayerSystemController(
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
-    fun resetOrientation() {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-
     private fun pictureInPictureParams(): PictureInPictureParams =
         PictureInPictureParams.Builder()
             .apply {
@@ -101,7 +97,6 @@ internal fun PlayerSystemEffects(
     onHostStarted: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(session, lifecycleOwner, onHostStopped, onHostStarted) {
@@ -166,9 +161,14 @@ internal fun PlayerSystemEffects(
             runCatching { context.unregisterReceiver(receiver) }
         }
     }
+}
 
-    DisposableEffect(controller) {
-        val activity = context as? Activity
+/** Window settings belong to the playback destination, across individual episode sessions. */
+@Composable
+internal fun PlayerWindowEffects() {
+    val activity = LocalContext.current as? Activity
+    val view = LocalView.current
+    DisposableEffect(activity, view) {
         val window = activity?.window
         val insetsController = window?.let { WindowInsetsControllerCompat(it, view) }
         val previousCutoutMode = if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -185,7 +185,7 @@ internal fun PlayerSystemEffects(
             ) {
                 replaceDisplayCutoutMode(window, previousCutoutMode)
             }
-            controller.resetOrientation()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 }

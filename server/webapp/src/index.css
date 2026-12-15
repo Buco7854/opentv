@@ -895,7 +895,8 @@
   /* 5. PLAYER: fullscreen overlay                                    */
   /* ================================================================ */
 
-  .player-frame { @apply fixed inset-0 z-60 overflow-hidden bg-black; }
+  .player-host, .player-frame { @apply fixed inset-0 z-60 overflow-hidden bg-black; }
+  .player-host > .player-frame { position: absolute; }
   /* The player is a dark, over-video surface in BOTH themes: pin the
      floating-surface tokens to their dark values so sheets/menus opened
      here never render as a bright card (with an out-of-place drop shadow)

@@ -93,6 +93,7 @@ import com.buco7854.opentv.ui.components.OtvMenuDefaults
 import com.buco7854.opentv.ui.components.OtvProgressBar
 import com.buco7854.opentv.ui.components.Pill
 import com.buco7854.opentv.ui.components.WatchProgressBar
+import com.buco7854.opentv.ui.components.ListWatchProgress
 import com.buco7854.opentv.ui.components.WatchedBadge
 import com.buco7854.opentv.ui.components.SourceLoadFailed
 import com.buco7854.opentv.ui.components.SourceSignedOut
@@ -662,14 +663,7 @@ private fun EpisodeThumb(image: String?, progress: Float? = null, modifier: Modi
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        when {
-            progress == 1f -> WatchedBadge(Modifier.align(Alignment.BottomStart).padding(5.dp))
-            progress != null -> WatchProgressBar(
-                progress,
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(5.dp),
-                height = 3.dp,
-            )
-        }
+        ListWatchProgress(progress, Modifier.align(Alignment.BottomStart).padding(5.dp), barHeight = 3.dp)
     }
 }
 

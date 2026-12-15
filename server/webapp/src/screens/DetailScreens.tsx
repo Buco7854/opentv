@@ -14,7 +14,7 @@ import { Icon, kindIconName } from '../components/Icons';
 import { Pager, SelectField, Spinner, ScreenHeader } from '../components/Primitives';
 import { watchProgressStore } from '../watchProgress';
 import { reportError } from '../errors';
-import { WatchedBadge, WatchProgressBar } from '../components/WatchProgress';
+import { isWatchedInList, ListWatchProgress, WatchedBadge, WatchProgressBar } from '../components/WatchProgress';
 import {
   useAsync, useDownloads, useFavorites, usePaged, useServerPaged, useWatchProgress,
 } from '../hooks';
@@ -244,13 +244,12 @@ function EpisodeRow({ episode, progress, downloads, onOpen }: {
   ].filter(Boolean).join(' · ');
   return (
     <div className="card interactive-card episode-row">
-      <button type="button" className="episode-open" aria-label={progress === 1 ? `${episode.name} · ${t('detail.watchedStatus')}` : episode.name} onClick={onOpen}>
+      <button type="button" className="episode-open" aria-label={isWatchedInList(progress) ? `${episode.name} · ${t('detail.watchedStatus')}` : episode.name} onClick={onOpen}>
         <div className="thumb">
           {episode.logo && !failed
             ? <img loading="lazy" src={imgUrl(episode.logo)} data-src={episode.logo} alt="" onError={(e) => setFailedSrc(e.currentTarget.getAttribute("data-src"))} />
             : <Icon name="videoLib" />}
-          {progress === 1 && <WatchedBadge />}
-          {progress != null && progress < 1 && <WatchProgressBar fraction={progress} />}
+          <ListWatchProgress fraction={progress} />
         </div>
         <div className="body">
           {episodeTag(episode) && <div className="tag">{episodeTag(episode)}</div>}

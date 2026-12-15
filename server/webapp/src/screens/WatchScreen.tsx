@@ -84,7 +84,7 @@ export function WatchChannelScreen() {
   const channelId = useParams().channelId ?? '';
   // Keep the fullscreen element mounted while one episode's player replaces another.
   const fullscreenHost = useRef<HTMLDivElement>(null);
-  return <div ref={fullscreenHost}>
+  return <div ref={fullscreenHost} className="player-host">
     <WatchChannelContent key={channelId} channelId={channelId} fullscreenHost={fullscreenHost} />
   </div>;
 }

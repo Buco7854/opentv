@@ -49,19 +49,22 @@ function RouteFallback() {
 const scrollOffsets = new Map<string, number>();
 
 function useScreenTransition() {
-  const { key } = useLocation();
+  const { key, pathname, state } = useLocation();
+  const episodeSwitch = /^\/watch\/[^/]+$/.test(pathname) && typeof state?.episodePlaybackKey === 'string';
   const navigationType = useNavigationType();
   const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    window.scrollTo({ top: navigationType === 'POP' ? scrollOffsets.get(key) ?? 0 : 0 });
-    mainRef.current?.focus({ preventScroll: true });
+    if (!episodeSwitch) {
+      window.scrollTo({ top: navigationType === 'POP' ? scrollOffsets.get(key) ?? 0 : 0 });
+      mainRef.current?.focus({ preventScroll: true });
+    }
     const remember = () => scrollOffsets.set(key, window.scrollY);
     window.addEventListener('scroll', remember, { passive: true });
     return () => {
       remember();
       window.removeEventListener('scroll', remember);
     };
-  }, [key, navigationType]);
+  }, [key, navigationType, episodeSwitch]);
   return mainRef;
 }
 

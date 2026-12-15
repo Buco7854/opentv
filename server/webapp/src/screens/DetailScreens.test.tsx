@@ -32,6 +32,22 @@ describe('episode rows', () => {
     vi.spyOn(api, 'resumeAll').mockResolvedValue([]);
   });
 
+  it('shows a watched badge on the series page for saved episode progress above 90%', async () => {
+    vi.mocked(api.resumeAll).mockResolvedValue([{
+      contentId: episode.contentId,
+      positionMs: 1_104_000,
+      durationMs: 1_200_000,
+      updatedMs: 1,
+      watched: false,
+    }]);
+
+    render(<MemoryRouter><EpisodeList episodes={[episode]} /></MemoryRouter>);
+
+    const row = await screen.findByRole('button', { name: 'Episode seven · Watched' });
+    expect(row.querySelector('.watched-badge')).not.toBeNull();
+    expect(row.querySelector('.progress-track')).toBeNull();
+  });
+
   it('keeps the download action outside the episode navigation control', () => {
     render(<MemoryRouter><EpisodeList episodes={[episode]} /></MemoryRouter>);
 

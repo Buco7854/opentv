@@ -10,11 +10,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +62,7 @@ import com.buco7854.opentv.ui.hub.HubSettingsScreen
 import com.buco7854.opentv.ui.hub.HubSignInScreen
 import com.buco7854.opentv.ui.player.PipController
 import com.buco7854.opentv.ui.player.PlayerScreen
+import com.buco7854.opentv.ui.player.PlayerWindowEffects
 import com.buco7854.opentv.ui.player.PlayerTarget
 import com.buco7854.opentv.ui.player.decode
 import com.buco7854.opentv.ui.player.encode
@@ -291,7 +294,9 @@ fun AppShell(
             viewModel.setActivePlaylist(availability.localPlaylistIds.firstOrNull() ?: -1L)
         }
     }
-    val dockHidden = route?.startsWith("player") == true || route?.startsWith(Routes.HUB_SIGN_IN) == true
+    val playing = route?.startsWith("player?") == true
+    if (playing) PlayerWindowEffects()
+    val dockHidden = playing || route?.startsWith(Routes.HUB_SIGN_IN) == true
 
     val activeSection = when {
         route == Routes.HOME -> DockSection.HOME
@@ -312,6 +317,7 @@ fun AppShell(
     }
 
     Scaffold(
+        contentWindowInsets = if (playing) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             if (!dockHidden) {
                 OpenTvMasthead(
