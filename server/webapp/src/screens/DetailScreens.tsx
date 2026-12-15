@@ -14,7 +14,7 @@ import { Icon, kindIconName } from '../components/Icons';
 import { Pager, SelectField, Spinner, ScreenHeader } from '../components/Primitives';
 import { watchProgressStore } from '../watchProgress';
 import { reportError } from '../errors';
-import { isWatchedInList, ListWatchProgress, WatchedBadge, WatchProgressBar } from '../components/WatchProgress';
+import { isWatched, ListWatchProgress, WatchedBadge, WatchProgressBar } from '../components/WatchProgress';
 import {
   useAsync, useDownloads, useFavorites, usePaged, useServerPaged, useWatchProgress,
 } from '../hooks';
@@ -66,11 +66,13 @@ function MetadataBlock({ meta }: { meta: Metadata | null }) {
 
 function WatchedBlock({ fraction }: { fraction: number | undefined }) {
   if (fraction == null) return null;
-  if (fraction === 1) return <div className="mt-4" role="status"><WatchedBadge /></div>;
   return (
     <div className="mt-6">
-      <WatchProgressBar fraction={fraction} className="h-[5px]" />
-      <p className="watch-label">{t('detail.watched', { percent: Math.round(fraction * 100) })}</p>
+      {isWatched(fraction) && <div role="status"><WatchedBadge /></div>}
+      {fraction < 1 && <>
+        <WatchProgressBar fraction={fraction} className="h-[5px]" />
+        <p className="watch-label">{t('detail.watched', { percent: Math.round(fraction * 100) })}</p>
+      </>}
     </div>
   );
 }
@@ -172,7 +174,7 @@ export function MovieDetailScreen() {
           <WatchedBlock fraction={fraction} />
           <div className="action-row">
             <PlayButton resumed={fraction != null && fraction < 1} onClick={() => playChannel(movie.contentId)} />
-            <WatchedAction key={movie.contentId} contentId={movie.contentId} watched={fraction === 1} />
+            <WatchedAction key={movie.contentId} contentId={movie.contentId} watched={isWatched(fraction)} />
             <DownloadButton channel={movie} />
           </div>
           <MetadataBlock meta={meta} />
@@ -244,7 +246,7 @@ function EpisodeRow({ episode, progress, downloads, onOpen }: {
   ].filter(Boolean).join(' · ');
   return (
     <div className="card interactive-card episode-row">
-      <button type="button" className="episode-open" aria-label={isWatchedInList(progress) ? `${episode.name} · ${t('detail.watchedStatus')}` : episode.name} onClick={onOpen}>
+      <button type="button" className="episode-open" aria-label={isWatched(progress) ? `${episode.name} · ${t('detail.watchedStatus')}` : episode.name} onClick={onOpen}>
         <div className="thumb">
           {episode.logo && !failed
             ? <img loading="lazy" src={imgUrl(episode.logo)} data-src={episode.logo} alt="" onError={(e) => setFailedSrc(e.currentTarget.getAttribute("data-src"))} />
@@ -385,7 +387,7 @@ export function EpisodeDetailScreen() {
       <div className="action-row">
         <PlayButton resumed={fraction != null && fraction < 1}
                     onClick={() => playChannel(ep.contentId)} />
-        <WatchedAction key={ep.contentId} contentId={ep.contentId} watched={fraction === 1} />
+        <WatchedAction key={ep.contentId} contentId={ep.contentId} watched={isWatched(fraction)} />
         <DownloadButton channel={ep} />
       </div>
     </DetailShell>

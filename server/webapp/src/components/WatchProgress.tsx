@@ -18,7 +18,7 @@ export function WatchProgressBar({ fraction, mint, over, className = '' }: {
   );
 }
 
-export function isWatchedInList(fraction: number | undefined): boolean {
+export function isWatched(fraction: number | undefined): boolean {
   return fraction != null && fraction >= 0.9;
 }
 
@@ -28,5 +28,5 @@ export function WatchedBadge() {
 
 export function ListWatchProgress({ fraction }: { fraction?: number }) {
   if (fraction == null) return null;
-  return isWatchedInList(fraction) ? <WatchedBadge /> : <WatchProgressBar fraction={fraction} />;
+  return isWatched(fraction) ? <WatchedBadge /> : <WatchProgressBar fraction={fraction} />;
 }

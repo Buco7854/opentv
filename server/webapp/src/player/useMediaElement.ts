@@ -22,6 +22,7 @@ export function useMediaElement(opts: {
   remuxRef: MutableRefObject<RemuxSession | null>;
   /** Cue scanning restarts when the mounted source changes. */
   activeUrl: string;
+  chosenTracks?: MutableRefObject<{ audio: number; subs: number | null }>;
   actions: PlaybackStatusActions;
   onEnded: () => void;
   /** The remux is playing: clear any "preparing" state. */
@@ -32,7 +33,7 @@ export function useMediaElement(opts: {
   onNativeError: () => void;
 }): MutableRefObject<NativeTracks> {
   const {
-    videoRef, hlsRef, mpegtsRef, remuxRef, activeUrl, actions,
+    videoRef, hlsRef, mpegtsRef, remuxRef, activeUrl, chosenTracks, actions,
     onEnded, onPlaying, onRemuxDied, onNativeError,
   } = opts;
   const {
@@ -84,6 +85,17 @@ export function useMediaElement(opts: {
       const audioList = (video as HTMLVideoElement & { audioTracks?: ArrayLike<NativeAudioTrack> }).audioTracks;
       const audio = audioList ? Array.from(audioList) : [];
       nativeTracks.current = { text, audio };
+      const selectedAudio = chosenTracks?.current.audio ?? -1;
+      if (selectedAudio >= 0 && selectedAudio < audio.length) {
+        audio.forEach((track, i) => { if (track.enabled !== (i === selectedAudio)) track.enabled = i === selectedAudio; });
+      }
+      const selectedSubtitle = chosenTracks?.current.subs;
+      if (selectedSubtitle != null && selectedSubtitle < text.length) {
+        text.forEach((track, i) => {
+          const mode = i === selectedSubtitle ? 'hidden' : 'disabled';
+          if (track.mode !== mode) track.mode = mode;
+        });
+      }
       setTracks({
         audio: {
           names: audio.map((track, i) => track.label || track.language || t('player.audioN', { n: i + 1 })),
@@ -131,7 +143,7 @@ export function useMediaElement(opts: {
       audioTrackList?.removeEventListener?.('change', readNativeTracks);
     };
   }, [
-    videoRef, hlsRef, mpegtsRef, remuxRef, onEnded, onPlaying, onRemuxDied, onNativeError,
+    videoRef, hlsRef, mpegtsRef, remuxRef, chosenTracks, onEnded, onPlaying, onRemuxDied, onNativeError,
     setPaused, setBuffering, setBufferedEnd, setTime, setTracks,
   ]);
 

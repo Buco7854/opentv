@@ -8,6 +8,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -18,6 +20,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.buco7854.opentv.data.net.Http
+import com.buco7854.opentv.data.prefs.PlaybackChoices
+import com.buco7854.opentv.data.prefs.SavedTrack
 import com.buco7854.opentv.data.prefs.PlayerSettings
 import com.buco7854.opentv.diag.ErrorLog
 import com.buco7854.opentv.playback.PlaybackMonitor
@@ -62,6 +66,8 @@ internal class PlayerSession(
     private val resumeTargetMs: Long,
     private val saveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     private val markWatched: () -> Unit,
+    choices: PlaybackChoices = PlaybackChoices(),
+    private val saveChoices: (PlaybackChoices.() -> PlaybackChoices) -> Unit = {},
     dataSourceFactory: DataSource.Factory? = null,
     private val onMediaRequestFailed: (statusCode: Int) -> Boolean = { false },
 ) : AutoCloseable, WatchTogetherPlayer {
@@ -73,6 +79,8 @@ internal class PlayerSession(
     private var resumeAfterStart = false
     private var currentUrl = url
     private var progressEnabled = !initialLive
+    private var selectedAudio = choices.audio
+    private var selectedSubtitle = choices.subtitle
 
     private val _state = MutableStateFlow(PlaybackUiState(isLive = initialLive))
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -94,6 +102,11 @@ internal class PlayerSession(
         }
 
     private val listener = object : Player.Listener {
+        override fun onTracksChanged(tracks: Tracks) {
+            restoreTrack(tracks, C.TRACK_TYPE_AUDIO, selectedAudio)
+            restoreTrack(tracks, C.TRACK_TYPE_TEXT, selectedSubtitle)
+        }
+
         override fun onPlayerError(playbackError: PlaybackException) {
             val responseCode = playbackError.responseCode()
             if (responseCode != null && onMediaRequestFailed(responseCode)) {
@@ -157,6 +170,8 @@ internal class PlayerSession(
 
     init {
         player.addListener(listener)
+        player.setPlaybackSpeed(choices.speed)
+        restoreTrack(player.currentTracks, C.TRACK_TYPE_TEXT, selectedSubtitle)
         updatePlaybackMonitor(url)
         scope.launch {
             while (true) {
@@ -271,6 +286,66 @@ internal class PlayerSession(
         player.prepare()
         player.play()
     }
+
+    fun selectTrack(group: Tracks.Group, index: Int) {
+        val tracks = supportedTracks(player.currentTracks, group.type)
+        val ordinal = tracks.indexOfFirst { it.group == group && it.index == index }
+        if (ordinal < 0) return
+        val choice = SavedTrack(ordinal, tracks[ordinal].signature)
+        if (group.type == C.TRACK_TYPE_AUDIO) {
+            selectedAudio = choice
+            saveChoices { copy(audio = choice) }
+        } else {
+            selectedSubtitle = choice
+            saveChoices { copy(subtitle = choice) }
+        }
+        applyTrack(group.type, tracks[ordinal])
+    }
+
+    fun disableSubtitles() {
+        selectedSubtitle = SavedTrack.Off
+        saveChoices { copy(subtitle = SavedTrack.Off) }
+        applyTrack(C.TRACK_TYPE_TEXT, null)
+    }
+
+    fun pickSpeed(speed: Float) {
+        player.setPlaybackSpeed(speed)
+        saveChoices { copy(speed = speed) }
+    }
+
+    private fun restoreTrack(tracks: Tracks, type: Int, choice: SavedTrack?) {
+        if (choice == null) return
+        if (choice == SavedTrack.Off) {
+            applyTrack(type, null)
+            return
+        }
+        val supported = supportedTracks(tracks, type)
+        val track = supported.getOrNull(choice.index)?.takeIf { it.signature == choice.signature }
+            ?: supported.firstOrNull { it.signature == choice.signature }
+        if (track != null) applyTrack(type, track)
+    }
+
+    private fun applyTrack(type: Int, track: SupportedTrack?) {
+        val next = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(type)
+            .setTrackTypeDisabled(type, track == null)
+            .apply {
+                if (track != null) setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, track.index))
+            }
+            .build()
+        if (next != player.trackSelectionParameters) player.trackSelectionParameters = next
+    }
+
+    private data class SupportedTrack(val group: Tracks.Group, val index: Int) {
+        val signature: String get() = group.getTrackFormat(index).let {
+            listOf(it.language.orEmpty(), it.label.orEmpty(), it.roleFlags.toString()).joinToString("|")
+        }
+    }
+
+    private fun supportedTracks(tracks: Tracks, type: Int): List<SupportedTrack> =
+        tracks.groups.filter { it.type == type }.flatMap { group ->
+            (0 until group.length).filter(group::isTrackSupported).map { SupportedTrack(group, it) }
+        }
 
     fun onHostStopped() {
         if (closed.get()) return

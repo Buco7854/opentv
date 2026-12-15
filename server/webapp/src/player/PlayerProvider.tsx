@@ -28,6 +28,7 @@ import { playbackSource, sourceKind } from './mediaSource';
 import { isTerminalPlaybackStatus, mediaSourceIdentity, replaceMediaGrant } from './mediaGrant';
 import { usePlaybackStatus } from './playbackStatus';
 import { useRemuxSession } from './useRemuxSession';
+import { readPlaybackChoices, savePlaybackChoices } from './playbackChoices';
 import { usePlaybackEngine } from './usePlaybackEngine';
 import { useMediaElement } from './useMediaElement';
 import { usePlayerShortcuts } from './usePlayerShortcuts';
@@ -221,6 +222,7 @@ export function PlayerSurface(props: PlayerSurfaceProps) {
   }
   return (
     <LeasedPlayerSurface
+      key={lease.id}
       {...props}
       lease={lease}
       refreshMediaGrant={refreshCurrentMediaGrant}
@@ -278,10 +280,15 @@ function LeasedPlayerSurface({
   const pendingSeekRef = useRef(pendingSeek);
   pendingSeekRef.current = pendingSeek;
 
-  // Explicit track picks, kept across engine restarts (seek re-anchors rebuild hls.js).
+  const choiceKey = live || catchup ? null : request.contentId;
+  const [initialChoices] = useState(() => readPlaybackChoices(choiceKey));
   // audio -1 = untouched; subs null = untouched, -1 = explicitly off.
-  const chosenTracks = useRef<{ audio: number; subs: number | null }>({ audio: -1, subs: null });
-  useEffect(() => { chosenTracks.current = { audio: -1, subs: null }; }, [sourceKey]);
+  const chosenTracks = useRef({ audio: initialChoices.audio, subs: initialChoices.subs });
+  useEffect(() => {
+    const video = videoRef.current!;
+    video.defaultPlaybackRate = initialChoices.speed;
+    video.playbackRate = initialChoices.speed;
+  }, [initialChoices]);
 
   const finishPlayback = useCallback((httpStatus: number) => {
     if (episodeSwitch.current) return;
@@ -464,6 +471,7 @@ function LeasedPlayerSurface({
     mpegtsRef,
     remuxRef: remux.ref,
     activeUrl,
+    chosenTracks,
     actions,
     onEnded: onClose,
     onPlaying: remux.markPlaying,
@@ -481,6 +489,7 @@ function LeasedPlayerSurface({
       return;
     }
     chosenTracks.current.audio = index;
+    savePlaybackChoices(choiceKey, { audio: index });
     setTracks((old) => ({ ...old, audio: { ...old.audio, current: index } }));
     if (remux.ref.current) {
       // Switching audio re-requests the playlist muxed with that track, reopened at
@@ -490,10 +499,11 @@ function LeasedPlayerSurface({
     }
     if (hlsRef.current) { hlsRef.current.audioTrack = index; return; }
     nativeTracks.current.audio.forEach((track, i) => { track.enabled = i === index; });
-  }, [lease.id, remux.ref, remux.start, hlsRef, nativeTracks, setTracks]);
+  }, [lease.id, remux.ref, remux.start, hlsRef, nativeTracks, setTracks, choiceKey]);
 
   const pickSubtitle = useCallback((index: number) => {
     chosenTracks.current.subs = index;
+    savePlaybackChoices(choiceKey, { subs: index });
     setTracks((old) => ({ ...old, subs: { ...old.subs, current: index } }));
     if (index < 0) setCueText('');
     // hls.js aligns the cues to the video's timeline. Switching straight to another track
@@ -507,7 +517,7 @@ function LeasedPlayerSurface({
     }
     // 'hidden' not 'showing': cues fire for our overlay without browser rendering.
     nativeTracks.current.text.forEach((track, i) => { track.mode = i === index ? 'hidden' : 'disabled'; });
-  }, [hlsRef, nativeTracks, setCueText, setTracks]);
+  }, [hlsRef, nativeTracks, setCueText, setTracks, choiceKey]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current!;
@@ -686,7 +696,13 @@ function LeasedPlayerSurface({
       {menu === 'speed' && (
         <MenuSheet title={t('player.speed')} options={SPEEDS.map((s) => `${s}×`)}
                    selected={SPEEDS.indexOf(videoRef.current?.playbackRate ?? 1)}
-                   onPick={(i) => { videoRef.current!.playbackRate = SPEEDS[i] ?? 1; }}
+                   onPick={(i) => {
+                     const speed = SPEEDS[i] ?? 1;
+                     const video = videoRef.current!;
+                     video.defaultPlaybackRate = speed;
+                     video.playbackRate = speed;
+                     savePlaybackChoices(choiceKey, { speed });
+                   }}
                    onDismiss={() => setMenu(null)} container={rootRef.current} />
       )}
       {menu === 'scale' && (

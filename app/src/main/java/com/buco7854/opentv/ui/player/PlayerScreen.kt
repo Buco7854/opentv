@@ -200,6 +200,8 @@ fun PlayerScreen(
             resumeTargetMs = viewModel.resumePositionForSession(initial.resumePositionMs),
             saveProgress = viewModel::saveProgress,
             markWatched = viewModel::markWatched,
+            choices = viewModel.playbackChoices,
+            saveChoices = viewModel::savePlaybackChoices,
             dataSourceFactory = dataSourceFactory,
             onMediaRequestFailed = viewModel::onMediaRequestFailed,
         )
@@ -569,6 +571,8 @@ fun PlayerScreen(
             player = session.player,
             style = settings.subtitleStyle,
             onStyleChange = viewModel::saveSubtitleStyle,
+            onSelect = session::selectTrack,
+            onDisable = session::disableSubtitles,
             onDismiss = { showSubtitleTracks = false },
         )
     }
@@ -580,7 +584,7 @@ fun PlayerScreen(
                 trackType = C.TRACK_TYPE_AUDIO,
                 heading = stringResource(R.string.player_audio),
                 emptyText = stringResource(R.string.player_no_audio_tracks),
-                allowOff = false,
+                onSelect = session::selectTrack,
                 onDismiss = { showAudioTracks = false },
             )
         } else {
@@ -597,7 +601,7 @@ fun PlayerScreen(
         }
     }
     if (showSpeed) {
-        SpeedSheet(player = session.player, onDismiss = { showSpeed = false })
+        SpeedSheet(player = session.player, onPick = session::pickSpeed, onDismiss = { showSpeed = false })
     }
     if (showWatchTogether) {
         WatchTogetherSheet(

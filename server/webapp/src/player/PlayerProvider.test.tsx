@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, PlaybackLease } from '../api';
 import { ApiError } from '../api/http';
 import { PlayerSurface, PlayRequest } from './PlayerProvider';
+import { savePlaybackChoices } from './playbackChoices';
+import { storage } from '../preferences';
 
 class SilentSocket {
   static OPEN = 1;
@@ -48,6 +50,7 @@ describe('playback lease ownership', () => {
   });
 
   afterEach(() => {
+    storage.remove('playbackChoices');
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -99,6 +102,26 @@ describe('playback lease ownership', () => {
     expect(playEpisode).toHaveBeenCalledExactlyOnceWith('season-2');
     view.unmount();
     expect(endedLeases()).toEqual(['lease-1']);
+  });
+
+  it('restores audio, subtitle off and speed in a newly opened VOD player', async () => {
+    savePlaybackChoices(request.contentId, { audio: 1, subs: -1, speed: 1.5 });
+    const view = render(<PlayerSurface
+      request={{ ...request, live: false }} onClose={vi.fn()} onPlayCatchup={vi.fn()}
+    />);
+    await waitFor(() => expect(view.container.querySelector('video')).not.toBeNull());
+    const video = view.container.querySelector('video')!;
+    const audio = [{ enabled: true }, { enabled: false }];
+    const subtitle = { kind: 'subtitles', mode: 'hidden' };
+    Object.defineProperty(video, 'audioTracks', { value: audio });
+    Object.defineProperty(video, 'textTracks', { value: [subtitle] });
+
+    act(() => video.dispatchEvent(new Event('loadedmetadata')));
+
+    expect(audio.map(({ enabled }) => enabled)).toEqual([false, true]);
+    expect(subtitle.mode).toBe('disabled');
+    expect(video.playbackRate).toBe(1.5);
+    view.unmount();
   });
 
   it('announces lease acquisition instead of exposing a silent empty player', () => {

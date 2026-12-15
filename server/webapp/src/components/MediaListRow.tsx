@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { BadgeRow } from './Badges';
 import { ChannelLogo, FavoriteIcon } from './Common';
 import { Icon } from './Icons';
-import { isWatchedInList, ListWatchProgress, WatchProgressBar } from './WatchProgress';
+import { isWatched, ListWatchProgress, WatchProgressBar } from './WatchProgress';
 
 export function MediaListRow({
   title, subtitle, logo, kind, tags = [], airing, airingProgress, watchProgress,
@@ -56,7 +56,7 @@ export function MediaListRow({
         <button
           type="button"
           className="row-open"
-          aria-label={isWatchedInList(watchProgress) ? `${title} · ${t('detail.watchedStatus')}` : title}
+          aria-label={isWatched(watchProgress) ? `${title} · ${t('detail.watchedStatus')}` : title}
           aria-pressed={selectable ? !!selected : undefined}
           onClick={handleClick}
           onPointerDown={onLongPress ? onDown : undefined}

@@ -8,7 +8,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.security.MessageDigest
+import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.playerDataStore by preferencesDataStore(name = "player_prefs")
@@ -74,6 +77,7 @@ class PlayerPrefs(private val context: Context) {
         val GRID_BROWSE = booleanPreferencesKey("grid_browse")
         val USER_AGENT = stringPreferencesKey("user_agent")
         val THEME_MODE = intPreferencesKey("theme_mode")
+        val PLAYBACK_CHOICES = stringPreferencesKey("playback_choices")
         val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
     }
 
@@ -98,6 +102,29 @@ class PlayerPrefs(private val context: Context) {
             activePlaylistId = prefs[Keys.ACTIVE_PLAYLIST] ?: -1L,
         )
     }
+
+    internal suspend fun playbackChoices(identity: String): PlaybackChoices {
+        val saved = parsePlaybackChoices(context.playerDataStore.data.first()[Keys.PLAYBACK_CHOICES])
+        return PlaybackChoices.fromJson(saved.optJSONObject(playbackKey(identity)))
+    }
+
+    internal suspend fun savePlaybackChoices(identity: String, choices: PlaybackChoices) {
+        val key = playbackKey(identity)
+        context.playerDataStore.edit { prefs ->
+            val saved = parsePlaybackChoices(prefs[Keys.PLAYBACK_CHOICES])
+            saved.remove(key)
+            saved.put(key, choices.toJson())
+            while (saved.length() > 128) saved.remove(saved.keys().next())
+            prefs[Keys.PLAYBACK_CHOICES] = saved.toString()
+        }
+    }
+
+    private fun parsePlaybackChoices(value: String?): JSONObject =
+        value?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+
+    // A provider URL can contain credentials. Only the digest enters DataStore.
+    private fun playbackKey(identity: String): String =
+        MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
 
     suspend fun save(settings: PlayerSettings) {
         context.playerDataStore.edit { prefs ->

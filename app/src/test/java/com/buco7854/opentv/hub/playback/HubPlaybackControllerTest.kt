@@ -51,6 +51,15 @@ class HubPlaybackControllerTest {
     }
 
     @Test
+    fun firstMediaRequestUsesRestoredAudio() = runTest {
+        val api = FakePlaybackApi()
+        val controller = controller(api)
+        controller.start("content-1", CAPABILITIES)
+        controller.startMedia(audioTrackIndex = 2)
+        assertEquals(listOf(2), api.remuxAudioRequests)
+    }
+
+    @Test
     fun noExtraTracksIsSuccessfulDirectPlayback() = runTest {
         val api = FakePlaybackApi()
         val controller = controller(api)

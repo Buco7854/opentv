@@ -146,11 +146,11 @@ class HubPlaybackController(
      * Supplying room membership on the first call keeps direct live playback
      * from briefly opening a solo stream before switching to shared HLS or the TS relay.
      */
-    suspend fun startMedia(inRoom: Boolean = false) {
+    suspend fun startMedia(inRoom: Boolean = false, audioTrackIndex: Int = 0) {
         if (lease == null || isTerminalOrStopped()) return
         if (!mediaStarted.compareAndSet(false, true)) return
         liveRoom = inRoom
-        requestRemux(0)
+        requestRemux(audioTrackIndex)
     }
 
     suspend fun requestRemux(audioTrackIndex: Int): RemuxStartDto? {

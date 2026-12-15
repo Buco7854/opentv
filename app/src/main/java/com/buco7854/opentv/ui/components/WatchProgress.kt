@@ -37,12 +37,14 @@ fun WatchProgressBar(fraction: Float, modifier: Modifier = Modifier, height: Dp 
     OtvProgressBar(progress = { f }, modifier = modifier.height(height))
 }
 
+internal fun isWatched(fraction: Float?): Boolean = fraction != null && fraction >= 0.9f
+
 /** Catalog lists collapse the last 10% into the same badge as a manually watched title. */
 @Composable
 fun ListWatchProgress(fraction: Float?, modifier: Modifier = Modifier, barHeight: Dp = 4.dp) {
     when {
         fraction == null -> Unit
-        fraction >= 0.9f -> WatchedBadge(modifier)
+        isWatched(fraction) -> WatchedBadge(modifier)
         else -> WatchProgressBar(fraction, modifier.fillMaxWidth(), barHeight)
     }
 }

@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
@@ -87,7 +86,8 @@ internal fun TrackSheet(
     trackType: Int,
     heading: String,
     emptyText: String,
-    allowOff: Boolean,
+    onSelect: (Tracks.Group, Int) -> Unit,
+    onDisable: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     extraContent: (@Composable () -> Unit)? = null,
 ) {
@@ -104,7 +104,7 @@ internal fun TrackSheet(
 
     val groups = tracks.groups.filter { it.type == trackType }
     val initialFocusRequester = remember { FocusRequester() }
-    val hasOption = allowOff || groups.any { group ->
+    val hasOption = onDisable != null || groups.any { group ->
         (0 until group.length).any(group::isTrackSupported)
     }
     if (hasOption) RequestInitialFocusOnTv(initialFocusRequester, trackType)
@@ -125,14 +125,14 @@ internal fun TrackSheet(
                 .padding(bottom = 28.dp),
         ) {
             SheetHeading(heading)
-            if (allowOff) {
+            if (onDisable != null) {
                 val anySelected = groups.any { it.isSelected }
                 TrackOption(
                     label = stringResource(R.string.player_track_off),
                     selected = !anySelected,
                     modifier = nextTrackModifier(),
                 ) {
-                    disableSubtitles(player)
+                    onDisable()
                 }
             }
             if (groups.isEmpty()) {
@@ -151,7 +151,7 @@ internal fun TrackSheet(
                         selected = group.isTrackSelected(trackIndex),
                         modifier = nextTrackModifier(),
                     ) {
-                        selectTrack(player, group, trackIndex)
+                        onSelect(group, trackIndex)
                     }
                 }
             }
@@ -213,6 +213,8 @@ internal fun SubtitleTrackSheet(
     player: Player,
     style: SubtitleStyle,
     onStyleChange: (SubtitleStyle) -> Unit,
+    onSelect: (Tracks.Group, Int) -> Unit,
+    onDisable: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     TrackSheet(
@@ -220,7 +222,8 @@ internal fun SubtitleTrackSheet(
         trackType = C.TRACK_TYPE_TEXT,
         heading = stringResource(R.string.player_subtitles),
         emptyText = stringResource(R.string.player_no_subtitle_tracks),
-        allowOff = true,
+        onSelect = onSelect,
+        onDisable = onDisable,
         onDismiss = onDismiss,
         extraContent = {
             HorizontalDivider(
@@ -235,7 +238,7 @@ internal fun SubtitleTrackSheet(
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SpeedSheet(player: Player, onDismiss: () -> Unit) {
+internal fun SpeedSheet(player: Player, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
     val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
     var currentSpeed by remember { mutableFloatStateOf(player.playbackParameters.speed) }
     val initialFocusRequester = remember { FocusRequester() }
@@ -252,7 +255,7 @@ internal fun SpeedSheet(player: Player, onDismiss: () -> Unit) {
                     FilterChip(
                         selected = currentSpeed == speed,
                         onClick = {
-                            player.setPlaybackSpeed(speed)
+                            onPick(speed)
                             currentSpeed = speed
                         },
                         label = { Text(if (speed == 1f) "1×" else "${speed}×") },
@@ -347,17 +350,3 @@ internal fun trackLabel(format: Format): String? {
 
 internal fun visibleTrackLabel(label: String?, language: String?): String? =
     label?.takeIf { it.isNotBlank() } ?: language
-
-private fun selectTrack(player: Player, group: Tracks.Group, trackIndex: Int) {
-    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-        .setTrackTypeDisabled(group.type, false)
-        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
-        .build()
-}
-
-private fun disableSubtitles(player: Player) {
-    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-        .build()
-}

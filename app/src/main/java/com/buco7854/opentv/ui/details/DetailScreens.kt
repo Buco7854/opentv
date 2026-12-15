@@ -99,6 +99,7 @@ import com.buco7854.opentv.ui.components.SourceLoadFailed
 import com.buco7854.opentv.ui.components.SourceSignedOut
 import com.buco7854.opentv.ui.components.SourceUnreachable
 import com.buco7854.opentv.ui.components.focusHighlight
+import com.buco7854.opentv.ui.components.isWatched
 import com.buco7854.opentv.ui.components.mediaTags
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -296,7 +297,8 @@ fun MovieDetailScreen(
                     val playFocus = remember { FocusRequester() }
                     RequestInitialFocusOnTv(playFocus, movie.ref)
                     val progress = progressState.progressFor(movie)
-                    if (progress == 1f) WatchedBadge(Modifier.padding(bottom = 8.dp))
+                    val watched = isWatched(progress)
+                    if (watched) WatchedBadge(Modifier.padding(bottom = 8.dp))
                     if (progress != null && progress < 1f) {
                         WatchProgressBar(progress, Modifier.fillMaxWidth())
                         Spacer(Modifier.height(6.dp))
@@ -336,7 +338,7 @@ fun MovieDetailScreen(
                             )
                         }
                     }
-                    WatchedAction(viewModel, movie, progress == 1f, snackbar)
+                    WatchedAction(viewModel, movie, watched, snackbar)
                 }
                 MetadataBlock(meta)
                 Spacer(Modifier.height(24.dp))
@@ -830,7 +832,8 @@ fun EpisodeDetailScreen(
                 val playFocus = remember { FocusRequester() }
                 RequestInitialFocusOnTv(playFocus, ep.ref)
                 val progress = progressState.progressFor(ep)
-                if (progress == 1f) WatchedBadge(Modifier.padding(bottom = 8.dp))
+                val watched = isWatched(progress)
+                if (watched) WatchedBadge(Modifier.padding(bottom = 8.dp))
                 if (progress != null && progress < 1f) {
                     WatchProgressBar(progress, Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
@@ -870,7 +873,7 @@ fun EpisodeDetailScreen(
                         )
                     }
                 }
-                WatchedAction(viewModel, ep, progress == 1f, snackbar)
+                WatchedAction(viewModel, ep, watched, snackbar)
                 plot?.let {
                     Spacer(Modifier.height(14.dp))
                     Text(

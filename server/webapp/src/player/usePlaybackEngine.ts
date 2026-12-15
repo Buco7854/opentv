@@ -181,10 +181,10 @@ export function usePlaybackEngine(opts: {
     setBuffering(true);
     setBufferedEnd(0);
     setAudioTranscoded(false);
-    // A new file starts at normal speed; re-attaching to the same one keeps the viewer's choice.
+    // A new file starts at the viewer's default for this title.
     if (lastSource.current !== sourceKey) {
       lastSource.current = sourceKey;
-      video.playbackRate = 1;
+      video.playbackRate = video.defaultPlaybackRate;
     }
 
     const kind = remuxRef.current ? streamKind(activeUrl) : sourceKind(leaseRef.current.streamUrl);

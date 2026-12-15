@@ -15,6 +15,8 @@ import com.buco7854.opentv.core.model.Channel
 import com.buco7854.opentv.core.repo.GuideEntry
 import com.buco7854.opentv.core.repo.ResumeRepository
 import com.buco7854.opentv.core.repo.episodeNeighbors
+import com.buco7854.opentv.data.prefs.PlaybackChoices
+import com.buco7854.opentv.data.prefs.PlayerPrefs
 import com.buco7854.opentv.data.prefs.PlayerSettings
 import com.buco7854.opentv.data.prefs.SubtitleStyle
 import com.buco7854.opentv.hub.HubApi
@@ -32,6 +34,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -327,7 +330,40 @@ internal class PlayerViewModel(
     val target: PlayerTarget,
     hubPlaybackFactory: ((CoroutineScope) -> HubPlayerPlayback)? = null,
     private val capabilityReporter: () -> ReportedCapabilities = MediaCapabilityReporter::report,
+    private val choiceStore: PlayerPrefs? = null,
+    choiceScope: CoroutineScope? = null,
 ) : ViewModel() {
+    private val choiceIdentity = when (target) {
+        is PlayerTarget.LocalUrl -> target.url.takeUnless { target.live }
+        is PlayerTarget.HubContent -> "hub:${target.hubId}:${target.contentId}".takeUnless { target.live }
+        is PlayerTarget.HubCatchUp -> null
+    }
+    private val choiceWrites = PlayerProgressWriteQueue(choiceScope ?: viewModelScope)
+    var playbackChoices = PlaybackChoices()
+        private set
+    private val initialChoices = viewModelScope.async {
+        val identity = choiceIdentity ?: return@async
+        val store = choiceStore ?: return@async
+        try {
+            playbackChoices = store.playbackChoices(identity)
+        } catch (_: java.io.IOException) {
+            // An unavailable preferences file must not prevent playback.
+        }
+    }
+
+    fun savePlaybackChoices(transform: PlaybackChoices.() -> PlaybackChoices) {
+        val identity = choiceIdentity ?: return
+        playbackChoices = playbackChoices.transform()
+        val snapshot = playbackChoices
+        choiceWrites.enqueue {
+            try {
+                choiceStore?.savePlaybackChoices(identity, snapshot)
+            } catch (_: java.io.IOException) {
+                // Keep the choices for this player even when local storage is unavailable.
+            }
+        }
+    }
+
     private val hubPlayback = if (target is PlayerTarget.LocalUrl) {
         null
     } else {
@@ -358,7 +394,10 @@ internal class PlayerViewModel(
             sharesRoomRead = {
                 !target.live || playback.sharesLiveRoomRead()
             },
-            onStartMedia = playback::startMedia,
+            onStartMedia = { inRoom ->
+                initialChoices.await()
+                playback.startMedia(inRoom, if (inRoom) 0 else playbackChoices.remuxAudio ?: 0)
+            },
             onProviderCapacity = playback::providerAtCapacity,
         )
     }
@@ -419,6 +458,7 @@ internal class PlayerViewModel(
             source.settings.collect { value ->
                 _settings.value = value
                 if (_bootstrap.value == null) {
+                    initialChoices.await()
                     _bootstrap.value = PlayerBootstrap(
                         settings = value,
                         resumePositionMs = if (shouldTrackProgress(target)) {
@@ -644,9 +684,10 @@ internal class PlayerViewModel(
         }
         pendingHubPositionMs = positionMs.coerceAtLeast(0)
         viewModelScope.launch {
-            if (playback.requestRemux(index) == null &&
-                playback.state.value !is HubPlaybackState.Playing
-            ) {
+            val result = playback.requestRemux(index)
+            if (result != null) {
+                savePlaybackChoices { copy(remuxAudio = result.audio) }
+            } else if (playback.state.value !is HubPlaybackState.Playing) {
                 pendingHubPositionMs = null
             }
         }
@@ -776,7 +817,11 @@ internal fun playerViewModel(target: PlayerTarget): PlayerViewModel = viewModel(
                     DefaultHubPlayerPlayback(graph, target.hubId, scope)
                 }
             }
-            PlayerViewModel(source, target, playbackFactory)
+            PlayerViewModel(
+                source, target, playbackFactory,
+                choiceStore = graph.playerPrefs,
+                choiceScope = graph.applicationScope,
+            )
         }
     },
 )
