@@ -17,6 +17,7 @@ sealed interface PlayerTarget {
         val playlistId: Long,
         val tvgId: String?,
         override val live: Boolean,
+        val seriesKey: String? = null,
     ) : PlayerTarget {
         override val contentRef: ContentRef = ContentRef.LocalUrl(url, 0)
     }
@@ -28,6 +29,7 @@ sealed interface PlayerTarget {
         override val title: String,
         override val live: Boolean,
         val episode: Boolean = false,
+        val seriesKey: String? = null,
     ) : PlayerTarget {
         override val contentRef: ContentRef = ContentRef.HubContent(contentId)
     }
@@ -56,6 +58,7 @@ fun PlayerTarget.encode(): String = when (this) {
         title,
         tvgId.orEmpty(),
         live.toString(),
+        *(seriesKey?.let { arrayOf(it) } ?: emptyArray()),
     )
     is PlayerTarget.HubContent -> fields(
         "1",
@@ -64,7 +67,7 @@ fun PlayerTarget.encode(): String = when (this) {
         contentRef.encode(),
         title,
         live.toString(),
-        *if (episode) arrayOf("episode") else emptyArray(),
+        *if (episode) listOfNotNull("episode", seriesKey).toTypedArray() else emptyArray(),
     )
     is PlayerTarget.HubCatchUp -> fields(
         "1",
@@ -82,7 +85,7 @@ fun PlayerTarget.Companion.decode(raw: String): PlayerTarget? {
     if (values.firstOrNull() != "1") return null
     return when (values.getOrNull(1)) {
         "local" -> {
-            if (values.size != 7) return null
+            if (values.size !in 7..8) return null
             val source = SourceId.decode(values[2]) as? SourceId.LocalPlaylist ?: return null
             val ref = ContentRef.decode(values[3]) as? ContentRef.LocalUrl ?: return null
             PlayerTarget.LocalUrl(
@@ -91,10 +94,11 @@ fun PlayerTarget.Companion.decode(raw: String): PlayerTarget? {
                 playlistId = source.playlistId,
                 tvgId = values[5].ifEmpty { null },
                 live = values[6].strictBoolean() ?: return null,
+                seriesKey = values.getOrNull(7),
             )
         }
         "hub" -> {
-            if (values.size !in 6..7 || (values.size == 7 && values[6] != "episode")) return null
+            if (values.size !in 6..8 || (values.size >= 7 && values[6] != "episode")) return null
             val source = SourceId.decode(values[2]) as? SourceId.Hub ?: return null
             val ref = ContentRef.decode(values[3]) as? ContentRef.HubContent ?: return null
             PlayerTarget.HubContent(
@@ -103,7 +107,8 @@ fun PlayerTarget.Companion.decode(raw: String): PlayerTarget? {
                 contentId = ref.contentId,
                 title = values[4],
                 live = values[5].strictBoolean() ?: return null,
-                episode = values.size == 7,
+                episode = values.size >= 7,
+                seriesKey = values.getOrNull(7),
             )
         }
         "catchup" -> {

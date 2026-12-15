@@ -431,6 +431,7 @@ internal fun AppNav(
             playlistId = localPlaylistId,
             tvgId = localTvgId,
             live = live,
+            seriesKey = item.seriesKey.takeIf { item.kind == ChannelKind.SERIES },
         )
         is ContentRef.HubContent -> {
             val hub = sourceId as? SourceId.Hub ?: return null
@@ -441,6 +442,7 @@ internal fun AppNav(
                 title = item.title,
                 live = live,
                 episode = item.kind == ChannelKind.SERIES,
+                seriesKey = item.seriesKey.takeIf { item.kind == ChannelKind.SERIES },
             )
         }
     }

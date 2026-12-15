@@ -75,6 +75,7 @@ interface HubPlaybackApi {
         audioTrackIndex: Int,
         timeshift: Boolean,
         mediaGrant: String,
+        audioLabel: String? = null,
     ): RemuxStartDto
 
     suspend fun stopRemux(leaseId: String, remuxId: String, mediaGrant: String)
@@ -215,9 +216,11 @@ class HubClientPlaybackApi(
         audioTrackIndex: Int,
         timeshift: Boolean,
         mediaGrant: String,
+        audioLabel: String?,
     ): RemuxStartDto {
         val url = resolve(startUrl).newBuilder()
             .setQueryParameter("audio", audioTrackIndex.coerceAtLeast(0).toString())
+            .apply { if (audioLabel != null) setQueryParameter("audioLabel", audioLabel) }
             .setQueryParameter("timeshift", if (timeshift) "1" else "0")
             .setQueryParameter("g", mediaGrant)
             .build()

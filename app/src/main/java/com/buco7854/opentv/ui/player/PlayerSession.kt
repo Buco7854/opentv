@@ -170,7 +170,7 @@ internal class PlayerSession(
 
     init {
         player.addListener(listener)
-        player.setPlaybackSpeed(choices.speed)
+        player.setPlaybackSpeed(choices.speed ?: 1f)
         restoreTrack(player.currentTracks, C.TRACK_TYPE_TEXT, selectedSubtitle)
         updatePlaybackMonitor(url)
         scope.launch {
@@ -322,6 +322,7 @@ internal class PlayerSession(
         val supported = supportedTracks(tracks, type)
         val track = supported.getOrNull(choice.index)?.takeIf { it.signature == choice.signature }
             ?: supported.firstOrNull { it.signature == choice.signature }
+            ?: supported.singleOrNull { it.matchesLanguageAndRole(choice) }
         if (track != null) applyTrack(type, track)
     }
 
@@ -337,8 +338,15 @@ internal class PlayerSession(
     }
 
     private data class SupportedTrack(val group: Tracks.Group, val index: Int) {
-        val signature: String get() = group.getTrackFormat(index).let {
-            listOf(it.language.orEmpty(), it.label.orEmpty(), it.roleFlags.toString()).joinToString("|")
+        private val format get() = group.getTrackFormat(index)
+        val signature: String get() =
+            listOf(format.language.orEmpty(), format.label.orEmpty(), format.roleFlags.toString()).joinToString("|")
+
+        fun matchesLanguageAndRole(choice: SavedTrack): Boolean {
+            val language = choice.signature.substringBefore('|')
+            return language.isNotBlank() && language != "und" &&
+                language.equals(format.language, ignoreCase = true) &&
+                choice.signature.substringAfterLast('|').toIntOrNull() == format.roleFlags
         }
     }
 

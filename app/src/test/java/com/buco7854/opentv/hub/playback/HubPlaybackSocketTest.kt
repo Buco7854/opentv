@@ -415,6 +415,7 @@ class HubPlaybackSocketTest {
             audioTrackIndex: Int,
             timeshift: Boolean,
             mediaGrant: String,
+            audioLabel: String?,
         ): RemuxStartDto = error("Not used")
 
         override suspend fun stopRemux(

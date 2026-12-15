@@ -13,6 +13,7 @@ class PlayerTargetTest {
                 title = "News | HD",
                 playlistId = 7,
                 tvgId = "news:world",
+                seriesKey = "series | season",
                 live = true,
             ),
             PlayerTarget.HubContent(
@@ -22,7 +23,7 @@ class PlayerTargetTest {
                 title = "A film: part 2",
                 live = false,
             ),
-            PlayerTarget.HubContent(9, 3, "episode|two", "Episode 2", live = false, episode = true),
+            PlayerTarget.HubContent(9, 3, "episode|two", "Episode 2", live = false, episode = true, seriesKey = "xs:123"),
             PlayerTarget.HubCatchUp(
                 hubId = 9,
                 playlistId = 3,

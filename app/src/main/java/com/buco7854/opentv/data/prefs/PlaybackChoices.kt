@@ -6,21 +6,29 @@ import org.json.JSONObject
 internal data class PlaybackChoices(
     val audio: SavedTrack? = null,
     val subtitle: SavedTrack? = null,
-    val remuxAudio: Int? = null,
-    val speed: Float = 1f,
+    val remuxAudio: SavedTrack? = null,
+    val speed: Float? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("audio", audio?.toJson())
         .put("subtitle", subtitle?.toJson())
-        .put("remuxAudio", remuxAudio)
-        .put("speed", speed.toDouble())
+        .put("remuxAudio", remuxAudio?.toJson())
+        .put("speed", speed?.toDouble())
+
+    fun withDefaults(defaults: PlaybackChoices) = PlaybackChoices(
+        audio = audio ?: defaults.audio,
+        subtitle = subtitle ?: defaults.subtitle,
+        remuxAudio = remuxAudio ?: defaults.remuxAudio,
+        speed = speed ?: defaults.speed,
+    )
 
     companion object {
         fun fromJson(value: JSONObject?): PlaybackChoices = PlaybackChoices(
             audio = value?.optJSONObject("audio")?.let(SavedTrack::fromJson),
             subtitle = value?.optJSONObject("subtitle")?.let(SavedTrack::fromJson),
-            remuxAudio = value?.optInt("remuxAudio", -1)?.takeIf { it >= 0 },
-            speed = value?.optDouble("speed", 1.0)?.toFloat()?.takeIf { it in 0.5f..2f } ?: 1f,
+            remuxAudio = value?.optJSONObject("remuxAudio")?.let(SavedTrack::fromJson)
+                ?: value?.optInt("remuxAudio", -1)?.takeIf { it >= 0 }?.let { SavedTrack(it, "") },
+            speed = value?.optDouble("speed")?.toFloat()?.takeIf { it in 0.5f..2f },
         )
     }
 }

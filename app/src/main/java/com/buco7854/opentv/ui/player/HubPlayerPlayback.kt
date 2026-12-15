@@ -41,7 +41,7 @@ internal interface HubPlayerPlayback : WatchTogetherHub {
         durationMs: Long,
         capabilities: ClientCapabilitiesDto,
     ): Boolean
-    suspend fun startMedia(inRoom: Boolean = false, audioTrackIndex: Int = 0)
+    suspend fun startMedia(inRoom: Boolean = false, audioTrackIndex: Int = 0, audioLabel: String? = null)
     suspend fun providerAtCapacity()
     suspend fun requestRemux(audioTrackIndex: Int): RemuxStartDto?
     suspend fun retry(): Boolean
@@ -118,9 +118,9 @@ internal class DefaultHubPlayerPlayback(
             startLocked(retryRequest)
         }
 
-    override suspend fun startMedia(inRoom: Boolean, audioTrackIndex: Int) {
+    override suspend fun startMedia(inRoom: Boolean, audioTrackIndex: Int, audioLabel: String?) {
         if (closed.get()) return
-        controller?.startMedia(inRoom, audioTrackIndex)
+        controller?.startMedia(inRoom, audioTrackIndex, audioLabel)
     }
 
     override suspend fun providerAtCapacity() {

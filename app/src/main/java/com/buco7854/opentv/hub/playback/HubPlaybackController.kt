@@ -146,18 +146,18 @@ class HubPlaybackController(
      * Supplying room membership on the first call keeps direct live playback
      * from briefly opening a solo stream before switching to shared HLS or the TS relay.
      */
-    suspend fun startMedia(inRoom: Boolean = false, audioTrackIndex: Int = 0) {
+    suspend fun startMedia(inRoom: Boolean = false, audioTrackIndex: Int = 0, audioLabel: String? = null) {
         if (lease == null || isTerminalOrStopped()) return
         if (!mediaStarted.compareAndSet(false, true)) return
         liveRoom = inRoom
-        requestRemux(audioTrackIndex)
+        requestRemux(audioTrackIndex, audioLabel.takeUnless { inRoom })
     }
 
-    suspend fun requestRemux(audioTrackIndex: Int): RemuxStartDto? {
-        return remuxMutex.withLock { requestRemuxLocked(audioTrackIndex) }
+    suspend fun requestRemux(audioTrackIndex: Int, audioLabel: String? = null): RemuxStartDto? {
+        return remuxMutex.withLock { requestRemuxLocked(audioTrackIndex, audioLabel) }
     }
 
-    private suspend fun requestRemuxLocked(audioTrackIndex: Int): RemuxStartDto? {
+    private suspend fun requestRemuxLocked(audioTrackIndex: Int, audioLabel: String? = null): RemuxStartDto? {
         val currentLease = lease ?: return null
         if (isTerminalOrStopped()) return null
         stateMutable.value = HubPlaybackState.Preparing
@@ -167,6 +167,7 @@ class HubPlaybackController(
                 audioTrackIndex.coerceAtLeast(0),
                 catchup,
                 currentGrant() ?: currentLease.mediaGrant,
+                audioLabel,
             )
             if (isTerminalOrStopped()) {
                 ignoreCleanupFailure {

@@ -13,6 +13,8 @@ import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.playerDataStore by preferencesDataStore(name = "player_prefs")
 
@@ -103,20 +105,47 @@ class PlayerPrefs(private val context: Context) {
         )
     }
 
-    internal suspend fun playbackChoices(identity: String): PlaybackChoices {
-        val saved = parsePlaybackChoices(context.playerDataStore.data.first()[Keys.PLAYBACK_CHOICES])
-        return PlaybackChoices.fromJson(saved.optJSONObject(playbackKey(identity)))
+    private val choicesMutex = Mutex()
+
+    internal suspend fun playbackChoices(identity: String, seriesIdentity: String? = null): PlaybackChoices =
+        choicesMutex.withLock {
+            val saved = parsePlaybackChoices(context.playerDataStore.data.first()[Keys.PLAYBACK_CHOICES])
+            val title = PlaybackChoices.fromJson(saved.optJSONObject(playbackKey(identity)))
+            if (seriesIdentity == null) return@withLock title
+            val seriesKey = playbackKey(seriesIdentity)
+            val series = PlaybackChoices.fromJson(saved.optJSONObject(seriesKey))
+            // Choices from before series preferences existed can seed missing series defaults.
+            val seeded = series.withDefaults(title)
+            if (seeded != series) editPlaybackChoices { putChoices(seriesKey, seeded) }
+            title.withDefaults(series)
+        }
+
+    internal suspend fun savePlaybackChoices(
+        identity: String,
+        seriesIdentity: String?,
+        transform: PlaybackChoices.() -> PlaybackChoices,
+    ) {
+        choicesMutex.withLock {
+            editPlaybackChoices {
+                listOfNotNull(identity, seriesIdentity).forEach {
+                    val key = playbackKey(it)
+                    putChoices(key, PlaybackChoices.fromJson(optJSONObject(key)).transform())
+                }
+            }
+        }
     }
 
-    internal suspend fun savePlaybackChoices(identity: String, choices: PlaybackChoices) {
-        val key = playbackKey(identity)
+    private suspend fun editPlaybackChoices(edit: JSONObject.() -> Unit) {
         context.playerDataStore.edit { prefs ->
-            val saved = parsePlaybackChoices(prefs[Keys.PLAYBACK_CHOICES])
-            saved.remove(key)
-            saved.put(key, choices.toJson())
+            val saved = parsePlaybackChoices(prefs[Keys.PLAYBACK_CHOICES]).apply(edit)
             while (saved.length() > 128) saved.remove(saved.keys().next())
             prefs[Keys.PLAYBACK_CHOICES] = saved.toString()
         }
+    }
+
+    private fun JSONObject.putChoices(key: String, choices: PlaybackChoices) {
+        remove(key)
+        put(key, choices.toJson())
     }
 
     private fun parsePlaybackChoices(value: String?): JSONObject =

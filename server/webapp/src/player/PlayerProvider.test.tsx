@@ -124,6 +124,34 @@ describe('playback lease ownership', () => {
     view.unmount();
   });
 
+  it('inherits track names and speed while opening the next episode in a series', async () => {
+    const seriesKey = 'series:example';
+    savePlaybackChoices('episode-one', {
+      audio: 1, audioLabel: 'French', subs: 0, subtitleLabel: 'English', speed: 1.5,
+    }, seriesKey);
+
+    const view = render(<PlayerSurface
+      request={{ ...request, contentId: 'episode-two', live: false, kind: 'series', seriesPreferenceKey: seriesKey }}
+      onClose={vi.fn()} onPlayCatchup={vi.fn()}
+    />);
+    await waitFor(() => expect(view.container.querySelector('video')).not.toBeNull());
+    const video = view.container.querySelector('video')!;
+    const audio = [{ label: 'French', enabled: false }, { label: 'English', enabled: true }];
+    const subtitles = [
+      { kind: 'subtitles', label: 'French', mode: 'hidden' },
+      { kind: 'subtitles', label: 'English', mode: 'disabled' },
+    ];
+    Object.defineProperty(video, 'audioTracks', { value: audio });
+    Object.defineProperty(video, 'textTracks', { value: subtitles });
+
+    act(() => video.dispatchEvent(new Event('loadedmetadata')));
+
+    expect(audio.map(({ enabled }) => enabled)).toEqual([true, false]);
+    expect(subtitles.map(({ mode }) => mode)).toEqual(['disabled', 'hidden']);
+    expect(video.playbackRate).toBe(1.5);
+    view.unmount();
+  });
+
   it('announces lease acquisition instead of exposing a silent empty player', () => {
     vi.mocked(api.createPlayback).mockReturnValue(new Promise(() => {}));
 

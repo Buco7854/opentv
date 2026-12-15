@@ -648,6 +648,7 @@ class HubPlaybackControllerTest {
             audioTrackIndex: Int,
             timeshift: Boolean,
             mediaGrant: String,
+            audioLabel: String?,
         ): RemuxStartDto {
             remuxAudioRequests += audioTrackIndex
             remuxTimeshiftRequests += timeshift

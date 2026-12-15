@@ -28,7 +28,7 @@ import { playbackSource, sourceKind } from './mediaSource';
 import { isTerminalPlaybackStatus, mediaSourceIdentity, replaceMediaGrant } from './mediaGrant';
 import { usePlaybackStatus } from './playbackStatus';
 import { useRemuxSession } from './useRemuxSession';
-import { readPlaybackChoices, savePlaybackChoices } from './playbackChoices';
+import { readPlaybackChoices, savePlaybackChoices, seedSeriesPlaybackChoices, TrackChoices } from './playbackChoices';
 import { usePlaybackEngine } from './usePlaybackEngine';
 import { useMediaElement } from './useMediaElement';
 import { usePlayerShortcuts } from './usePlayerShortcuts';
@@ -71,6 +71,7 @@ export interface PlayRequest {
   downloadId?: string;
   kind?: 'live' | 'movie' | 'series' | 'catchup' | 'download';
   logo?: string | null;
+  seriesPreferenceKey?: string;
 }
 
 /** Isolates a known mpegts.js teardown race while the player feature is mounted. */
@@ -281,9 +282,13 @@ function LeasedPlayerSurface({
   pendingSeekRef.current = pendingSeek;
 
   const choiceKey = live || catchup ? null : request.contentId;
-  const [initialChoices] = useState(() => readPlaybackChoices(choiceKey));
+  const seriesKey = choiceKey == null ? undefined : request.seriesPreferenceKey;
+  const [initialChoices] = useState(() => readPlaybackChoices(choiceKey, seriesKey));
   // audio -1 = untouched; subs null = untouched, -1 = explicitly off.
-  const chosenTracks = useRef({ audio: initialChoices.audio, subs: initialChoices.subs });
+  const chosenTracks = useRef<TrackChoices>({ ...initialChoices });
+  useEffect(() => {
+    if (choiceKey != null && seriesKey != null) seedSeriesPlaybackChoices(choiceKey, seriesKey);
+  }, [choiceKey, seriesKey]);
   useEffect(() => {
     const video = videoRef.current!;
     video.defaultPlaybackRate = initialChoices.speed;
@@ -488,8 +493,10 @@ function LeasedPlayerSurface({
       if (wtRef.current.canControl) api.roomAudio(lease.id, index).catch(() => {});
       return;
     }
+    const audioLabel = status.tracks.audio.names[index]?.slice(0, 256);
     chosenTracks.current.audio = index;
-    savePlaybackChoices(choiceKey, { audio: index });
+    chosenTracks.current.audioLabel = audioLabel;
+    savePlaybackChoices(choiceKey, { audio: index, audioLabel }, seriesKey);
     setTracks((old) => ({ ...old, audio: { ...old.audio, current: index } }));
     if (remux.ref.current) {
       // Switching audio re-requests the playlist muxed with that track, reopened at
@@ -499,11 +506,13 @@ function LeasedPlayerSurface({
     }
     if (hlsRef.current) { hlsRef.current.audioTrack = index; return; }
     nativeTracks.current.audio.forEach((track, i) => { track.enabled = i === index; });
-  }, [lease.id, remux.ref, remux.start, hlsRef, nativeTracks, setTracks, choiceKey]);
+  }, [lease.id, remux.ref, remux.start, hlsRef, nativeTracks, setTracks, choiceKey, seriesKey, status.tracks.audio.names]);
 
   const pickSubtitle = useCallback((index: number) => {
+    const subtitleLabel = status.tracks.subs.names[index]?.slice(0, 256);
     chosenTracks.current.subs = index;
-    savePlaybackChoices(choiceKey, { subs: index });
+    chosenTracks.current.subtitleLabel = subtitleLabel;
+    savePlaybackChoices(choiceKey, { subs: index, subtitleLabel }, seriesKey);
     setTracks((old) => ({ ...old, subs: { ...old.subs, current: index } }));
     if (index < 0) setCueText('');
     // hls.js aligns the cues to the video's timeline. Switching straight to another track
@@ -517,7 +526,7 @@ function LeasedPlayerSurface({
     }
     // 'hidden' not 'showing': cues fire for our overlay without browser rendering.
     nativeTracks.current.text.forEach((track, i) => { track.mode = i === index ? 'hidden' : 'disabled'; });
-  }, [hlsRef, nativeTracks, setCueText, setTracks, choiceKey]);
+  }, [hlsRef, nativeTracks, setCueText, setTracks, choiceKey, seriesKey, status.tracks.subs.names]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current!;
@@ -701,7 +710,7 @@ function LeasedPlayerSurface({
                      const video = videoRef.current!;
                      video.defaultPlaybackRate = speed;
                      video.playbackRate = speed;
-                     savePlaybackChoices(choiceKey, { speed });
+                     savePlaybackChoices(choiceKey, { speed }, seriesKey);
                    }}
                    onDismiss={() => setMenu(null)} container={rootRef.current} />
       )}

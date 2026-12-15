@@ -5,6 +5,7 @@
 // variant then mpegts.js; other .ts -> mpegts.js; mp4/webm/mkv -> native <video>. A remux
 // session overrides all of it: the file is re-served as a VOD HLS playlist.
 
+import { matchingTrack, type TrackChoices } from './playbackChoices';
 import type Hls from 'hls.js';
 import type mpegts from 'mpegts.js';
 import { MutableRefObject, RefObject, useCallback, useEffect, useRef } from 'react';
@@ -77,7 +78,7 @@ export function usePlaybackEngine(opts: {
   videoRef: RefObject<HTMLVideoElement | null>;
   externalFullscreenHost?: boolean;
   remux: RemuxController;
-  chosenTracks: MutableRefObject<{ audio: number; subs: number | null }>;
+  chosenTracks: MutableRefObject<TrackChoices>;
   actions: PlaybackStatusActions;
   /** A 410 may mean only the short-lived grant expired; refresh it before ending the lease. */
   recoverMediaGrant: () => Promise<boolean>;
@@ -418,12 +419,14 @@ export function usePlaybackEngine(opts: {
       // hls.js's default selection, so picks survive seek re-anchors.
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
         const chosen = chosenTracks.current;
-        if (chosen.audio >= 0 && chosen.audio < hls.audioTracks.length) hls.audioTrack = chosen.audio;
+        const audio = matchingTrack(chosen.audio, chosen.audioLabel, hls.audioTracks.map((track) => track.name || track.lang || ''));
+        if (audio != null && audio >= 0 && audio !== hls.audioTrack) hls.audioTrack = audio;
         readHlsTracks(hls);
       });
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
         const chosen = chosenTracks.current;
-        if (chosen.subs != null && chosen.subs < hls.subtitleTracks.length) hls.subtitleTrack = chosen.subs;
+        const subtitle = matchingTrack(chosen.subs, chosen.subtitleLabel, hls.subtitleTracks.map((track) => track.name || track.lang || ''));
+        if (subtitle != null && subtitle !== hls.subtitleTrack) hls.subtitleTrack = subtitle;
         readHlsTracks(hls);
       });
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => readHlsTracks(hls));

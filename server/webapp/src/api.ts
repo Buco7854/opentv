@@ -671,9 +671,10 @@ export const api = {
   metaEpisode: (series: string, season: number, episode: number) =>
     j<Metadata>(`/meta/episode?series=${encodeURIComponent(series)}&season=${season}&episode=${episode}`),
   remuxAvailable: () => j<RemuxAvailable>('/remux/available'),
-  remuxStart: (startUrl: string, audio = 0, timeshift = false) => {
+  remuxStart: (startUrl: string, audio = 0, timeshift = false, audioLabel?: string) => {
     const url = new URL(startUrl, window.location.origin);
     url.searchParams.set('audio', String(audio));
+    if (audioLabel) url.searchParams.set('audioLabel', audioLabel);
     if (timeshift) url.searchParams.set('timeshift', '1'); else url.searchParams.delete('timeshift');
     const path = url.pathname.startsWith(API_PREFIX)
       ? url.pathname.slice(API_PREFIX.length) : url.pathname;

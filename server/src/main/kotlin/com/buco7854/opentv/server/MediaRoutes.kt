@@ -122,7 +122,10 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
         val timeshift = call.request.queryParameters["timeshift"] == "1"
         val rawGrant = call.request.queryParameters["g"]
         val group = media.sessions.shareGroup(sessionId)
-        val audio = media.sessions.roomAudio(sessionId) ?: requestedAudio
+        val roomAudio = media.sessions.roomAudio(sessionId)
+        val audio = roomAudio ?: requestedAudio
+        val audioLabel = call.request.queryParameters["audioLabel"]
+            ?.takeIf { roomAudio == null && it.isNotBlank() && it.length <= 256 }
         val capabilities = media.sessions.roomCapabilities(sessionId)
         val supersededGroups = media.sessions.roomMembers(sessionId) + sessionId + group
         try {
@@ -141,6 +144,7 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
                         supersededGroups,
                         startupStartedNs,
                         connectionLimitMs,
+                        audioLabel,
                     )
                 }
                 try {
@@ -162,7 +166,7 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
                     result.audioTracks,
                     result.subtitleTracks,
                     result.nativeVideoCopy,
-                    audio,
+                    result.audioIndex,
                 )
             )
         } catch (e: RemuxService.NoExtraTracksException) {

@@ -82,6 +82,7 @@ class RemuxService(
         val id: String,
         val playlistUrl: String,
         val durationSec: Double?,
+        val audioIndex: Int,
         val audioTracks: List<String>,
         val subtitleTracks: List<String>,
         /** Non-H.264 video that will be copied (not transcoded). */
@@ -264,10 +265,11 @@ class RemuxService(
         supersede: Set<String>,
         startupStartedNs: Long = System.nanoTime(),
         connectionLimitMs: Long = 0,
+        audioLabel: String? = null,
     ): StartResult {
         val cap = connectionLimit.coerceAtLeast(1)
-        val id = remuxSessionId(url, capabilities, audioIndex, group, timeshift)
-        prepared(id, cap)?.let { return it }
+        val requestedId = remuxSessionId(url, capabilities, audioIndex, group, timeshift)
+        if (audioLabel == null) prepared(requestedId, cap)?.let { return it }
 
         // Refuse a new stream when the provider's other streams (live or other VOD) already
         // fill its connection allowance, so the viewer sees a clear message instead of bumping
@@ -281,7 +283,7 @@ class RemuxService(
         }
 
         val probeStartedNs = System.nanoTime()
-        val probed = mediaProbe.inspect(url) { reserveProbeConnection(id, url, providerKey, connectionLimit) }
+        val probed = mediaProbe.inspect(url) { reserveProbeConnection(requestedId, url, providerKey, connectionLimit) }
         val probeFinishedNs = System.nanoTime()
         val ffprobeMs = elapsedMs(probeStartedNs, probeFinishedNs)
         val audios = probed.streams.filter { it.type == "audio" }
@@ -306,6 +308,20 @@ class RemuxService(
         val duration = probed.durationSec?.takeIf { it.isFinite() && it > 0 }
             ?: throw IllegalStateException("The source has no known duration")
 
+        val audioLabels = MediaTrackLabels.audio(audios)
+        val selectedAudio = if (audioLabel == null) {
+            audioIndex.takeIf { it in audios.indices } ?: 0
+        } else {
+            val exact = audioLabels.indexOfFirst { it.equals(audioLabel, ignoreCase = true) }
+            val baseLabel = audioLabel.substringBefore(" · ")
+            val sameLanguage = audioLabels.indices.singleOrNull {
+                audioLabels[it].substringBefore(" · ").equals(baseLabel, ignoreCase = true)
+            }
+            if (exact >= 0) exact else sameLanguage ?: 0
+        }
+        val id = remuxSessionId(url, capabilities, selectedAudio, group, timeshift)
+        prepared(id, cap)?.let { return it }
+
         // Copy any video the client reported as decodable; transcode the rest unless disabled.
         val transcode = !decodableVideo && !videoTranscodeOff
         val nativeVideoCopy = !video.codec.equals("h264", ignoreCase = true) && !transcode
@@ -321,13 +337,13 @@ class RemuxService(
             segLen,
             duration,
         )
-        val audio = audios.getOrElse(audioIndex) { audios.first() }
+        val audio = audios.getOrElse(selectedAudio) { audios.first() }
         val dir = Files.createDirectories(root.resolve(id))
 
         val session = RemuxSession(
-            id, dir, url, providerKey, group, cap, audioIndex,
+            id, dir, url, providerKey, group, cap, selectedAudio,
             duration, segLen, starts, timeshift, transcode, video.codec, audio, subs,
-            MediaTrackLabels.audio(audios), MediaTrackLabels.subtitles(subs), nativeVideoCopy,
+            audioLabels, MediaTrackLabels.subtitles(subs), nativeVideoCopy,
             System.currentTimeMillis(),
             startupStartedNs,
             connectionLimitMs,
@@ -349,7 +365,7 @@ class RemuxService(
             log.debug("remux {}: prepared ({}s, {} segs, video {} [{}], {} audio, {} subs)",
                 id, duration, starts.size, video.codec,
                 if (transcode) "->h264/$videoEncoder" else "copy", audios.size, subs.size)
-            StartResult(id, playlistUrl(id, subs.isNotEmpty()), duration, session.audioLabels,
+            StartResult(id, playlistUrl(id, subs.isNotEmpty()), duration, session.audioIndex, session.audioLabels,
                 session.subLabels, nativeVideoCopy)
         }
     }
@@ -378,6 +394,7 @@ class RemuxService(
                 id,
                 playlistUrl(id, session.subLabels.isNotEmpty()),
                 session.durationSec.takeIf { duration -> duration > 0 },
+                session.audioIndex,
                 session.audioLabels,
                 session.subLabels,
                 session.nativeVideoCopy,

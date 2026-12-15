@@ -4,6 +4,7 @@
 import type Hls from 'hls.js';
 import type mpegts from 'mpegts.js';
 import { MutableRefObject, RefObject, useEffect, useRef } from 'react';
+import { matchingTrack, type TrackChoices } from './playbackChoices';
 import { t } from '../i18n';
 import { prefs } from '../preferences';
 import { PlaybackStatusActions } from './playbackStatus';
@@ -22,7 +23,7 @@ export function useMediaElement(opts: {
   remuxRef: MutableRefObject<RemuxSession | null>;
   /** Cue scanning restarts when the mounted source changes. */
   activeUrl: string;
-  chosenTracks?: MutableRefObject<{ audio: number; subs: number | null }>;
+  chosenTracks?: MutableRefObject<TrackChoices>;
   actions: PlaybackStatusActions;
   onEnded: () => void;
   /** The remux is playing: clear any "preparing" state. */
@@ -85,12 +86,15 @@ export function useMediaElement(opts: {
       const audioList = (video as HTMLVideoElement & { audioTracks?: ArrayLike<NativeAudioTrack> }).audioTracks;
       const audio = audioList ? Array.from(audioList) : [];
       nativeTracks.current = { text, audio };
-      const selectedAudio = chosenTracks?.current.audio ?? -1;
-      if (selectedAudio >= 0 && selectedAudio < audio.length) {
+      const audioNames = audio.map((track, i) => track.label || track.language || t('player.audioN', { n: i + 1 }));
+      const subtitleNames = text.map((track, i) => track.label || track.language || t('player.subtitlesN', { n: i + 1 }));
+      const chosen = chosenTracks?.current;
+      const selectedAudio = matchingTrack(chosen?.audio ?? null, chosen?.audioLabel, audioNames);
+      if (selectedAudio != null && selectedAudio >= 0) {
         audio.forEach((track, i) => { if (track.enabled !== (i === selectedAudio)) track.enabled = i === selectedAudio; });
       }
-      const selectedSubtitle = chosenTracks?.current.subs;
-      if (selectedSubtitle != null && selectedSubtitle < text.length) {
+      const selectedSubtitle = matchingTrack(chosen?.subs ?? null, chosen?.subtitleLabel, subtitleNames);
+      if (selectedSubtitle != null) {
         text.forEach((track, i) => {
           const mode = i === selectedSubtitle ? 'hidden' : 'disabled';
           if (track.mode !== mode) track.mode = mode;
@@ -98,11 +102,11 @@ export function useMediaElement(opts: {
       }
       setTracks({
         audio: {
-          names: audio.map((track, i) => track.label || track.language || t('player.audioN', { n: i + 1 })),
+          names: audioNames,
           current: audio.findIndex((track) => track.enabled),
         },
         subs: {
-          names: text.map((track, i) => track.label || track.language || t('player.subtitlesN', { n: i + 1 })),
+          names: subtitleNames,
           // Tracks are deliberately hidden so cues reach our styled overlay without the
           // browser painting a second copy. Hidden therefore means selected, not off.
           current: text.findIndex((track) => track.mode !== 'disabled'),

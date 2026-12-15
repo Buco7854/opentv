@@ -11,6 +11,7 @@ import { api, ApiError, PlaybackLease, ResumePoint } from '../api';
 import { reportError } from '../errors';
 import { t } from '../i18n';
 import { isTerminalPlaybackStatus } from './mediaGrant';
+import { matchingTrack, type TrackChoices } from './playbackChoices';
 import { PlaybackStatusActions } from './playbackStatus';
 
 /** Automatic retries after a failed prepare, then one more per track-menu opening. */
@@ -63,7 +64,7 @@ export function useRemuxSession(opts: {
   /** An open track menu earns one extra retry after the automatic ones are used up. */
   trackMenuOpen: boolean;
   videoRef: RefObject<HTMLVideoElement | null>;
-  chosenTracks: MutableRefObject<{ audio: number; subs: number | null }>;
+  chosenTracks: MutableRefObject<TrackChoices>;
   actions: PlaybackStatusActions;
   recoverMediaGrant: () => Promise<boolean>;
   onTerminate: (status: number) => void;
@@ -121,7 +122,7 @@ export function useRemuxSession(opts: {
     if (current) release(current.id);
   }, [release]);
 
-  const startRemux = useCallback(async (audio: number, startAt: number) => {
+  const startRemux = useCallback(async (audio: number, startAt: number, audioLabel?: string) => {
     const request = ++requestSequence.current;
     const audioIndex = Math.max(0, audio);
     const previousId = ref.current?.id;
@@ -131,7 +132,9 @@ export function useRemuxSession(opts: {
     try {
       // The tab id lets the server group this read: alone it's ours, in a room it's shared, and
       // there the room's audio track overrides what we asked - result.audio is what it used.
-      const result = await api.remuxStart(requestLease.remuxStartUrl, audioIndex, catchup);
+      const result = await (audioLabel == null
+        ? api.remuxStart(requestLease.remuxStartUrl, audioIndex, catchup)
+        : api.remuxStart(requestLease.remuxStartUrl, audioIndex, catchup, audioLabel));
       const currentLease = leaseRef.current;
       if (request !== requestSequence.current || currentLease.id !== requestLease.id) {
         if (ref.current?.id !== result.id) {
@@ -161,16 +164,18 @@ export function useRemuxSession(opts: {
       };
       ref.current = next;
       setSession(next);
+      const subtitles = result.subtitleTracks ?? [];
+      const chosen = chosenTracks.current;
       setTracks({
         audio: { names: result.audioTracks, current: result.audio },
-        subs: { names: result.subtitleTracks ?? [], current: chosenTracks.current.subs ?? -1 },
+        subs: { names: subtitles, current: matchingTrack(chosen.subs, chosen.subtitleLabel, subtitles) ?? -1 },
       });
     } catch (cause) {
       if (request !== requestSequence.current) return;
       if (cause instanceof ApiError && cause.status === 410) {
         const recovered = await recoverMediaGrant();
         if (recovered && request === requestSequence.current) {
-          void startRemux(audio, startAt);
+          void startRemux(audio, startAt, audioLabel);
         }
         return;
       }
@@ -214,12 +219,13 @@ export function useRemuxSession(opts: {
       const points = catchup ? [] : await api.resumeAll().catch(() => [] as ResumePoint[]);
       if (cancelled) return;
       const saved = Math.floor(resumePosition(points.find((point) => point.contentId === contentId)) / 1000);
-      void startRemux(Math.max(0, chosenTracks.current.audio), reopenAt() || saved);
+      const chosen = chosenTracks.current;
+      void startRemux(chosen.audio, reopenAt() || saved, inRoom ? undefined : chosen.audioLabel);
     })();
     return () => { cancelled = true; };
   }, [
     eligible, available, session, state, sourceKey, catchup,
-    startRemux, reopenAt, checking, blocked, contentId, chosenTracks,
+    startRemux, reopenAt, checking, blocked, contentId, chosenTracks, inRoom,
   ]);
 
   // Joining or leaving a room changes the share group, so the server keys the remux to a
@@ -259,11 +265,11 @@ export function useRemuxSession(opts: {
     if (retries.current >= MAX_AUTOMATIC_RETRIES) return;
     retries.current += 1;
     const timer = setTimeout(
-      () => void startRemux(Math.max(0, chosenTracks.current.audio), reopenAt()),
+      () => void startRemux(chosenTracks.current.audio, reopenAt(), ref.current || inRoom ? undefined : chosenTracks.current.audioLabel),
       1500 * retries.current,
     );
     return () => clearTimeout(timer);
-  }, [state, eligible, available, startRemux, reopenAt, chosenTracks]);
+  }, [state, eligible, available, startRemux, reopenAt, chosenTracks, inRoom]);
 
   // One extra retry per track-menu opening, after the automatic ones are used up.
   const menuRetried = useRef(false);

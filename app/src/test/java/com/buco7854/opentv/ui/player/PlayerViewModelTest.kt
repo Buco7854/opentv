@@ -727,7 +727,7 @@ class PlayerViewModelTest {
             return true
         }
 
-        override suspend fun startMedia(inRoom: Boolean, audioTrackIndex: Int) {
+        override suspend fun startMedia(inRoom: Boolean, audioTrackIndex: Int, audioLabel: String?) {
             startupEvents += "media:${if (inRoom) "room" else "solo"}"
             mediaStarts += inRoom
         }

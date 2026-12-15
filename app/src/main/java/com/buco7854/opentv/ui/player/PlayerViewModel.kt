@@ -16,6 +16,7 @@ import com.buco7854.opentv.core.repo.GuideEntry
 import com.buco7854.opentv.core.repo.ResumeRepository
 import com.buco7854.opentv.core.repo.episodeNeighbors
 import com.buco7854.opentv.data.prefs.PlaybackChoices
+import com.buco7854.opentv.data.prefs.SavedTrack
 import com.buco7854.opentv.data.prefs.PlayerPrefs
 import com.buco7854.opentv.data.prefs.PlayerSettings
 import com.buco7854.opentv.data.prefs.SubtitleStyle
@@ -29,6 +30,7 @@ import com.buco7854.opentv.hub.playback.HubPlaybackState
 import com.buco7854.opentv.source.CatalogResult
 import com.buco7854.opentv.source.ContentRef
 import com.buco7854.opentv.source.SourceId
+import com.buco7854.opentv.source.encode
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -80,6 +82,7 @@ internal interface PlayerDataSource {
 
     suspend fun channelFor(target: PlayerTarget): Channel?
     suspend fun episodeTargets(target: PlayerTarget): EpisodeTargets = EpisodeTargets()
+    suspend fun episodeSeriesKey(target: PlayerTarget): String? = channelFor(target)?.seriesKey
     suspend fun upcoming(target: PlayerTarget): NowNextProgramme?
     suspend fun guideFor(target: PlayerTarget): List<GuideEntry>
     suspend fun catchupTargetFor(target: PlayerTarget, entry: GuideEntry): PlayerTarget?
@@ -143,7 +146,7 @@ private class LocalPlayerDataSource(
         if (local.live || local.playlistId <= 0) return EpisodeTargets()
         val channel = channelFor(local) ?: return EpisodeTargets()
         val (previous, next) = graph.storage.channels.episodeNeighbors(channel)
-        fun Channel.toTarget() = local.copy(url = url, title = name, tvgId = tvgId)
+        fun Channel.toTarget() = local.copy(url = url, title = name, tvgId = tvgId, seriesKey = seriesKey)
         return EpisodeTargets(previous?.toTarget(), next?.toTarget())
     }
 
@@ -222,6 +225,12 @@ private class HubPlayerDataSource(
     override val settings: Flow<PlayerSettings> = graph.playerPrefs.settings
 
     override suspend fun channelFor(target: PlayerTarget): Channel? = null
+
+    override suspend fun episodeSeriesKey(target: PlayerTarget): String? {
+        val episode = target as? PlayerTarget.HubContent ?: return null
+        if (!episode.episode) return null
+        return graph.hubs.clientFor(source.hubId)?.call { content(it, episode.contentId) }?.seriesKey
+    }
 
     override suspend fun episodeTargets(target: PlayerTarget): EpisodeTargets {
         val episode = target as? PlayerTarget.HubContent ?: return EpisodeTargets()
@@ -338,14 +347,35 @@ internal class PlayerViewModel(
         is PlayerTarget.HubContent -> "hub:${target.hubId}:${target.contentId}".takeUnless { target.live }
         is PlayerTarget.HubCatchUp -> null
     }
-    private val choiceWrites = PlayerProgressWriteQueue(choiceScope ?: viewModelScope)
+    private val choiceScope = choiceScope ?: viewModelScope
+    private var seriesChoiceIdentity: String? = null
+
+    private suspend fun seriesIdentity(): String? {
+        val (sourceId, seriesKey) = when (target) {
+            is PlayerTarget.LocalUrl -> {
+                if (target.playlistId <= 0) return null
+                SourceId.LocalPlaylist(target.playlistId) to target.seriesKey
+            }
+            is PlayerTarget.HubContent -> SourceId.Hub(target.hubId, target.playlistId) to target.seriesKey
+            is PlayerTarget.HubCatchUp -> return null
+        }
+        val key = seriesKey ?: try {
+            source.episodeSeriesKey(target)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        return key?.takeIf(String::isNotBlank)?.let { "series:${sourceId.encode()}:$it" }
+    }
     var playbackChoices = PlaybackChoices()
         private set
     private val initialChoices = viewModelScope.async {
         val identity = choiceIdentity ?: return@async
         val store = choiceStore ?: return@async
         try {
-            playbackChoices = store.playbackChoices(identity)
+            seriesChoiceIdentity = seriesIdentity()
+            playbackChoices = store.playbackChoices(identity, seriesChoiceIdentity)
         } catch (_: java.io.IOException) {
             // An unavailable preferences file must not prevent playback.
         }
@@ -354,10 +384,12 @@ internal class PlayerViewModel(
     fun savePlaybackChoices(transform: PlaybackChoices.() -> PlaybackChoices) {
         val identity = choiceIdentity ?: return
         playbackChoices = playbackChoices.transform()
-        val snapshot = playbackChoices
-        choiceWrites.enqueue {
+        val series = seriesChoiceIdentity
+        // Enter the shared preferences lock before returning to the UI so the next
+        // episode's read waits for this write even if the current screen is closed.
+        choiceScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                choiceStore?.savePlaybackChoices(identity, snapshot)
+                choiceStore?.savePlaybackChoices(identity, series, transform)
             } catch (_: java.io.IOException) {
                 // Keep the choices for this player even when local storage is unavailable.
             }
@@ -396,7 +428,8 @@ internal class PlayerViewModel(
             },
             onStartMedia = { inRoom ->
                 initialChoices.await()
-                playback.startMedia(inRoom, if (inRoom) 0 else playbackChoices.remuxAudio ?: 0)
+                val audio = playbackChoices.remuxAudio.takeUnless { inRoom }
+                playback.startMedia(inRoom, audio?.index ?: 0, audio?.signature?.takeIf(String::isNotBlank))
             },
             onProviderCapacity = playback::providerAtCapacity,
         )
@@ -686,7 +719,8 @@ internal class PlayerViewModel(
         viewModelScope.launch {
             val result = playback.requestRemux(index)
             if (result != null) {
-                savePlaybackChoices { copy(remuxAudio = result.audio) }
+                val label = result.audioTracks.getOrNull(result.audio).orEmpty().take(256)
+                savePlaybackChoices { copy(remuxAudio = SavedTrack(result.audio, label)) }
             } else if (playback.state.value !is HubPlaybackState.Playing) {
                 pendingHubPositionMs = null
             }

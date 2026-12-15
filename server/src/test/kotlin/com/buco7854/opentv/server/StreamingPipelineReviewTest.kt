@@ -155,6 +155,35 @@ class StreamingPipelineReviewTest {
     }
 
     @Test
+    fun `a preferred audio label resolves against the new episode track order`() {
+        val connections = ProviderConnections()
+        val runner = MediaProcessRunner { request ->
+            Files.writeString(request.stdoutFile, """
+                {"format":{"duration":"120"},
+                 "streams":[
+                   {"index":0,"codec_type":"video","codec_name":"h264"},
+                   {"index":1,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"fra"}},
+                   {"index":2,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"eng"}}
+                 ]}
+            """.trimIndent())
+            MemoryProcess()
+        }
+        val remux = RemuxService(ServerHttp(), connections, processRunner = runner)
+        try {
+            val result = remux.start(
+                "https://provider.example/series/two.mkv",
+                1, MediaCapabilities.BROWSER, false, 1, "viewer", emptySet(),
+                audioLabel = "Français · AC3 · 5.1",
+            )
+            assertEquals(0, result.audioIndex)
+            assertTrue(result.audioTracks[result.audioIndex].startsWith("Français"))
+        } finally {
+            remux.close()
+            connections.closeAll()
+        }
+    }
+
+    @Test
     fun `a remux launch failure releases the provider seat`() = testApplication {
         val connections = ProviderConnections()
         val runner = MediaProcessRunner { request ->

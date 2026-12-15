@@ -107,6 +107,8 @@ function WatchChannelContent({ channelId, fullscreenHost }: {
           kind: channel.kind === ChannelKind.LIVE ? 'live'
             : channel.kind === ChannelKind.SERIES ? 'series' : 'movie',
           logo: channel.logo,
+          seriesPreferenceKey: channel.kind === ChannelKind.SERIES && channel.seriesKey
+            ? `series:${JSON.stringify([channel.playlistId, channel.seriesKey])}` : undefined,
         }} />
       )}
     </Resolved>
