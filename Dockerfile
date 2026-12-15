@@ -49,13 +49,38 @@ COPY . .
 COPY --from=webapp /webapp/dist server/src/main/resources/web
 RUN ./gradlew --no-daemon -PwebappPrebuilt :server:installDist
 
-FROM eclipse-temurin:25-jre-resolute
-
-# Ubuntu 26.04 LTS supplies current ffmpeg/curl packages. ffmpeg must support
-# -readrate and -readrate_initial_burst (6.1+) for bounded provider prefetch.
+FROM eclipse-temurin:25-jre-resolute AS runtime-base
 RUN apt-get update && apt-get upgrade -y && \
-    apt-get install -y --no-install-recommends ffmpeg curl && \
+    apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/*
+
+FROM runtime-base AS ffmpeg
+ARG TARGETARCH
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends xz-utils && \
+    rm -rf /var/lib/apt/lists/*
+
+# Ubuntu's FFmpeg fixes require ESM Apps. Use the checksum-pinned Linux GPL
+# builds linked by ffmpeg.org to retain libx264 and hardware encoder support.
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) build_arch=linux64; checksum=741f52d90de563cca958c24441489720710e0fb7fbcab6e385efec7e3bdaf883 ;; \
+      arm64) build_arch=linuxarm64; checksum=c6eca94d5d85a61b7d208eb8b18032e3b5bde1f8886611041153d77c101c5d47 ;; \
+      *) echo "Unsupported FFmpeg architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    archive="ffmpeg-n8.1.4-24-ge1b5b997de-${build_arch}-gpl-8.1"; \
+    curl -fsSL --retry 3 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-15-12-47/${archive}.tar.xz" -o /tmp/ffmpeg.tar.xz; \
+    echo "$checksum  /tmp/ffmpeg.tar.xz" | sha256sum -c -; \
+    mkdir /ffmpeg; \
+    tar -xJf /tmp/ffmpeg.tar.xz -C /ffmpeg --strip-components=2 \
+      "$archive/bin/ffmpeg" "$archive/bin/ffprobe"; \
+    tar -xJOf /tmp/ffmpeg.tar.xz "$archive/LICENSE.txt" > /ffmpeg-LICENSE.txt; \
+    rm /tmp/ffmpeg.tar.xz
+
+FROM runtime-base
+COPY --from=ffmpeg /ffmpeg/ /usr/local/bin/
+COPY --from=ffmpeg /ffmpeg-LICENSE.txt /usr/local/share/doc/ffmpeg/LICENSE.txt
+RUN ffmpeg -version && ffprobe -version
 
 RUN useradd --system --uid 10001 --create-home opentv && \
     mkdir /data && chown opentv /data

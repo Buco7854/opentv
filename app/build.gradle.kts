@@ -13,8 +13,8 @@ android {
         applicationId = "com.buco7854.opentv"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.1.5"
+        versionCode = 8
+        versionName = "0.1.6"
     }
 
     // A stable signing key, supplied via env vars or gradle properties (e.g.

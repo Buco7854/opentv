@@ -60,8 +60,9 @@ docker run -d -p 127.0.0.1:8080:8080 -v opentv-data:/data \
 
 Web CI rebuilds and publishes `latest` every Tuesday at 04:23 UTC, once this
 workflow is on the default branch. Scheduled builds pull current base images,
-skip Docker's layer cache, and upgrade Ubuntu packages, including ffmpeg and
-curl. Locked npm and Gradle dependencies still require reviewed version updates.
+skip Docker's layer cache, and upgrade system packages. The Dockerfile uses
+checksum-pinned FFmpeg builds for amd64 and arm64. FFmpeg, npm, and Gradle
+version updates are reviewed separately. [FFmpeg build recipes](https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-12-15-12-47)
 Pull and recreate the container to use a refreshed image.
 Dependabot checks the Docker, Gradle, npm and GitHub Actions dependencies weekly
 and proposes version updates as pull requests.
@@ -138,9 +139,8 @@ push.
 
 CI and Docker use Java 25 LTS and Node 26 LTS, taking current patch releases
 within those major versions. The Kotlin toolchain uses Kotlin 2.4.21, KSP 2.3.14,
-AGP 9.3.3 and Gradle 9.7.0. Gradle stays within
-[Kotlin's documented compatibility range](https://kotlinlang.org/docs/gradle-configure-project.html);
-AGP takes the fixes in the supported 9.3 line.
+AGP 9.3.3 and Gradle 9.9.4. The Gradle security fixes require a version beyond
+[Kotlin's fully supported Gradle range](https://kotlinlang.org/docs/gradle-configure-project.html).
 
 Android targets Java 17 bytecode and requires JDK 17 or newer and the Android
 SDK (platform 37). The CI workflow runs the unit tests and builds a release APK
