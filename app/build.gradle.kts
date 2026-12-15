@@ -81,6 +81,9 @@ dependencies {
         implementation(libs.guava) {
             because("Media3 requests a Guava version affected by GHSA-xxph-c9ww-hj94")
         }
+        testImplementation(libs.bouncycastle) {
+            because("Robolectric requests an older Bouncy Castle release with known vulnerabilities")
+        }
     }
 
     implementation(project(":core"))
