@@ -43,7 +43,7 @@ internal class RemuxSession(
     val connectionLimitMs: Long,
     val ffprobeMs: Long,
     @Volatile var playlistPreparationMs: Long = 0,
-    // The running ffmpeg and the segment index it was started at (-1 = none).
+    // The running ffmpeg, and the first segment of the latest run (-1 before first launch).
     @Volatile var process: Process? = null,
     @Volatile var startNumber: Int = -1,
     // Highest segment index this run has written. Only moves forward within a run (reset

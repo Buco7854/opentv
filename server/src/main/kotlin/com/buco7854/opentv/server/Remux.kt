@@ -104,7 +104,7 @@ class RemuxService(
         private const val EVICT_TIMEOUT_MS = 10 * 60_000L
         /** How long a segment/init request waits for ffmpeg to write it. */
         private const val SEGMENT_WAIT_MS = 30_000L
-        /** How long a subtitle segment waits for ffmpeg to reach its region before serving. */
+        /** Maximum wait for a subtitle window that hasn't been extracted yet. */
         private const val SUBTITLE_WAIT_MS = 8_000L
         /** Restart the read if a requested segment is more than this far ahead of what
          *  ffmpeg has written (a real seek, not just buffering ahead). */
@@ -169,8 +169,9 @@ class RemuxService(
                 }
             }
             synchronized(session.fragmentLock) {
+                // The playlist and sidecars remain available while playback is paused.
+                // Keep this run's coverage until the next launch replaces it.
                 session.process = null
-                session.startNumber = -1
             }
         }
     }
@@ -662,27 +663,62 @@ class RemuxService(
     suspend fun subtitleSegment(id: String, index: Int, n: Int, call: ApplicationCall) {
         val session = touched(id) ?: return notFound(call)
         if (index !in session.subs.indices || n !in session.starts.indices) return notFound(call)
-        val window = session.segmentWindow(n)
         val body = withContext(Dispatchers.IO) {
-            // Let ffmpeg reach this window before we take a snapshot of its sidecar.
-            val deadline = System.currentTimeMillis() + SUBTITLE_WAIT_MS
-            while (System.currentTimeMillis() < deadline) {
-                val ready = synchronized(session.fragmentLock) {
-                    writtenThrough(session) >= n || session.process?.isAlive == false
-                }
-                if (ready) break
-                delay(200)
-            }
-            val fresh = runCatching { Files.readString(session.dir.resolve("sub_$index.vtt")) }.getOrNull()
-            val cues = subtitles.merge(session.url, index, fresh)
+            val cues = awaitSubtitleWindow(session, index, n)
             buildString {
                 append("WEBVTT\n").append(TIMESTAMP_MAP).append("\n\n")
-                cues.filter { it.start < window.endInclusive && it.end > window.start }
-                    .forEach { append(it.block).append("\n\n") }
+                cues.forEach { append(it.block).append("\n\n") }
             }
         }
         call.response.header(HttpHeaders.CacheControl, "no-store")
         call.respondText(body, ContentType.parse("text/vtt"))
+    }
+
+    private suspend fun awaitSubtitleWindow(
+        session: RemuxSession,
+        index: Int,
+        n: Int,
+    ): List<SubtitleCue> {
+        val window = session.segmentWindow(n)
+        val file = session.dir.resolve("sub_$index.vtt")
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SUBTITLE_WAIT_MS)
+        var previousSize = -1L
+        var previousProcess: Process? = null
+        var extractedThrough = 0.0
+        var cues = emptyList<SubtitleCue>()
+        while (true) {
+            val process: Process?
+            val start: Int
+            val written: Int
+            synchronized(session.fragmentLock) {
+                process = session.process
+                start = session.startNumber
+                written = writtenThrough(session)
+            }
+            // A backward seek can request subtitles before the new video run starts.
+            // hls.js also asks for the segment immediately preceding its seek target.
+            val complete = process != null && !process.isAlive && process.exitValue() == 0
+            val videoReady = start >= 0 && n >= start - 1 && (written >= n || complete)
+            val finished = videoReady || System.nanoTime() >= deadline
+            val size = if (finished) 0L else runCatching { Files.size(file) }.getOrDefault(0L)
+            if (finished || size != previousSize || process !== previousProcess) {
+                val fresh = runCatching { Files.readString(file) }.getOrNull()
+                val snapshot = subtitles.merge(session.url, index, fresh)
+                cues = snapshot.cues.filter { it.start < window.endInclusive && it.end > window.start }
+                extractedThrough = snapshot.extractedThrough
+                previousSize = size
+                previousProcess = process
+            }
+            // Copied video can cut only every few target durations. The sidecar may
+            // already cover this window while video fragment n is still far ahead.
+            val extracted = start >= 0 && n >= start && written >= start && extractedThrough >= window.endInclusive
+            // A cue trailing in from the previous window alone doesn't establish that
+            // the next line has arrived. hls.js caches the whole response for this window.
+            if (finished || extracted || cues.any { it.start >= window.start || it.end >= window.endInclusive }) {
+                return cues
+            }
+            delay(200)
+        }
     }
 
     private fun touched(id: String): RemuxSession? =

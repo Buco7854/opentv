@@ -36,6 +36,8 @@ import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -352,8 +354,9 @@ class StreamingPipelineReviewTest {
         }
 
     @Test
-    fun `subtitles stay ready when video buffers ahead and prunes the start of a remux run`() = testApplication {
+    fun `subtitles stay ready across pruning, long keyframe intervals and idle pauses`() = testApplication {
         val connections = ProviderConnections()
+        lateinit var sidecarFile: Path
         val runner = MediaProcessRunner { request ->
             when {
                 "-version" in request.command -> MemoryProcess()
@@ -374,10 +377,16 @@ class StreamingPipelineReviewTest {
                     for (n in start..start + 8) {
                         Files.write(directory.resolve("main$n.m4s"), byteArrayOf(1))
                     }
-                    val minutes = (start * 2) / 60
-                    val seconds = (start * 2) % 60
-                    val time = "%02d:%02d".format(Locale.ROOT, minutes, seconds)
-                    Files.writeString(directory.resolve("sub_0.vtt"), "WEBVTT\n\n$time.000 --> $time.900\nCue at segment $start\n\n")
+                    // Copied video may cut only every eight seconds even though the
+                    // remote source's playlist estimates a cut every two seconds.
+                    val sidecar = buildString {
+                        append("WEBVTT\n\n")
+                        for (n in listOf(start, start + 12, start + 14)) {
+                            val time = "%02d:%02d".format(Locale.ROOT, n * 2 / 60, n * 2 % 60)
+                            append("$time.000 --> $time.900\nCue at segment $n\n\n")
+                        }
+                    }
+                    sidecarFile = Files.writeString(directory.resolve("sub_0.vtt"), sidecar)
                     LatchingProcess()
                 }
             }
@@ -396,11 +405,39 @@ class StreamingPipelineReviewTest {
                 }
             }
 
+            suspend fun subtitle(n: Int) = withTimeout(2_000) {
+                client.get("/subtitle/$n").bodyAsText()
+            }
             for (start in listOf(0, 40)) {
                 assertEquals(HttpStatusCode.OK, client.get("/video/$start").status)
                 assertEquals(HttpStatusCode.OK, client.get("/video/${start + 8}").status)
-                val response = withTimeout(2_000) { client.get("/subtitle/$start").bodyAsText() }
+                assertFalse("-->" in subtitle(start + 1))
+                val response = subtitle(start)
                 assertTrue("Cue at segment $start" in response, response)
+                // hls.js requests the preceding window even when it contains no dialogue.
+                assertFalse("-->" in subtitle(start + 11))
+                assertTrue("Cue at segment ${start + 12}" in subtitle(start + 12))
+            }
+            // A line crossing into the next window must not hide a second line
+            // which ffmpeg has yet to flush to that same window.
+            Files.writeString(sidecarFile, "01:49.000 --> 01:50.200\nTrailing line\n\n", StandardOpenOption.APPEND)
+            coroutineScope {
+                val upcoming = async { subtitle(55) }
+                delay(200)
+                Files.writeString(sidecarFile, "01:50.300 --> 01:51.000\nNext line\n\n", StandardOpenOption.APPEND)
+                val text = upcoming.await()
+                assertTrue("Trailing line" in text && "Next line" in text, text)
+            }
+            connections.closeAll()
+            assertFalse("-->" in subtitle(53))
+            assertTrue("Cue at segment 54" in subtitle(54))
+            assertFalse(connections.isOpen(result.id))
+            // A later run's cues cannot prove that the gap before that run was silent.
+            coroutineScope {
+                val earlier = async { subtitle(20) }
+                delay(200)
+                assertEquals(HttpStatusCode.OK, client.get("/video/20").status)
+                assertTrue("Cue at segment 20" in earlier.await())
             }
         } finally {
             remux.close()

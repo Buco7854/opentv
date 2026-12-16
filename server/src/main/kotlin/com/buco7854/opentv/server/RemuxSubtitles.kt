@@ -5,6 +5,13 @@ import java.nio.file.Path
 
 internal class SubtitleCue(val start: Double, val end: Double, val block: String)
 
+internal class SubtitleSnapshot(
+    val cues: List<SubtitleCue>,
+    // Only the current file can establish that a silent stretch has been read.
+    // The shared cache may contain later cues from a previous seek.
+    val extractedThrough: Double,
+)
+
 /**
  * Grow-only WebVTT store keyed by source URL.
  *
@@ -22,7 +29,7 @@ internal class SubtitleCueStore(root: Path) {
 
     /** Fold [fresh] into the store for [url]'s track [index] (both on the same clock) and return
      *  the union, ordered by start time. */
-    fun merge(url: String, index: Int, fresh: String?): List<SubtitleCue> {
+    fun merge(url: String, index: Int, fresh: String?): SubtitleSnapshot {
         // Subtitles are per URL, not per share group or audio track.
         val key = "${shortSha1(url)}_$index"
         val file = directory.resolve("$key.vtt")
@@ -30,7 +37,8 @@ internal class SubtitleCueStore(root: Path) {
             val stored = runCatching { Files.readString(file) }.getOrNull()
             val cues = LinkedHashMap<String, SubtitleCue>()
             parse(stored).forEach { cues.putIfAbsent(it.block, it) }
-            parse(fresh).forEach { cues.putIfAbsent(it.block, it) }
+            val extracted = parse(fresh)
+            extracted.forEach { cues.putIfAbsent(it.block, it) }
             val sorted = cues.values.sortedBy { it.start }
             val merged = if (sorted.isEmpty()) "" else buildString {
                 append("WEBVTT\n\n")
@@ -40,7 +48,7 @@ internal class SubtitleCueStore(root: Path) {
                 runCatching { Files.writeString(file, merged) }
                 prune()
             }
-            return sorted
+            return SubtitleSnapshot(sorted, extracted.lastOrNull()?.start ?: 0.0)
         }
     }
 
