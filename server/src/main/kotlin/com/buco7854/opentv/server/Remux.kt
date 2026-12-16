@@ -168,8 +168,10 @@ class RemuxService(
                     }
                 }
             }
-            session.process = null
-            session.startNumber = -1
+            synchronized(session.fragmentLock) {
+                session.process = null
+                session.startNumber = -1
+            }
         }
     }
 
@@ -447,9 +449,11 @@ class RemuxService(
             throw error
         }
         session.firstLaunchFinishedNs.compareAndSet(0, System.nanoTime())
-        session.process = process
-        session.startNumber = startNumber
-        session.writtenHead = startNumber - 1
+        synchronized(session.fragmentLock) {
+            session.process = process
+            session.startNumber = startNumber
+            session.writtenHead = startNumber - 1
+        }
         // Reap natural completion immediately. Waiting only for a later segment request or the
         // 30-second idle sweep leaves a finished ffmpeg's provider seat artificially occupied.
         scope.launch {
@@ -467,10 +471,9 @@ class RemuxService(
             if (session.transcodeVideo) "transcode" else "copy")
     }
 
-    /** Highest fully-written segment index, or -1. The temp_file flag renames each segment
-     *  into place atomically, so any segment that exists is complete. Scan forward from the
-     *  last known head, not from startNumber: pruning deletes segments behind the playhead, so
-     *  once startNumber's segment is gone a scan from there would wrongly report nothing written. */
+    /** Under the session's fragment lock, return the highest complete segment, or -1.
+     *  FFmpeg renames complete segments into place. Start from the last recorded head
+     *  because video buffering can already have pruned the files behind it. */
     private fun writtenThrough(session: RemuxSession): Int {
         if (session.startNumber < 0) return -1
         var n = maxOf(session.startNumber, session.writtenHead + 1)
@@ -494,7 +497,7 @@ class RemuxService(
             // deliver it only if it's just ahead of what's written; anything else - a
             // seek back to a pruned segment, or far past the write head - needs a restart.
             val gapSegments = (FORWARD_RESTART_GAP_SEC / session.segLenSec).toInt().coerceAtLeast(1)
-            val written = writtenThrough(session)
+            val written = synchronized(session.fragmentLock) { writtenThrough(session) }
             val willReachSoon = alive && n > written && n <= written + gapSegments
             if (!willReachSoon) launch(session, n)
         }
@@ -593,10 +596,19 @@ class RemuxService(
     private fun pruneBehind(session: RemuxSession, current: Int) {
         // A timeshift can't be re-produced (no -ss), so keep everything already streamed.
         if (session.timeshift) return
-        var n = current - KEEP_BEHIND - 1
-        while (n >= 0) {
-            if (!Files.deleteIfExists(session.segmentFile(n))) break
-            n--
+        val lastToPrune = current - KEEP_BEHIND - 1
+        if (lastToPrune < 0) return
+        synchronized(session.fragmentLock) {
+            // Buffered video can advance while subtitles are off or still loading.
+            // Record the write head before deleting files the next scan depends on.
+            val pruneThrough = if (session.startNumber < 0 || lastToPrune <= session.writtenHead) {
+                lastToPrune
+            } else {
+                minOf(lastToPrune, writtenThrough(session))
+            }
+            for (n in pruneThrough downTo 0) {
+                if (!Files.deleteIfExists(session.segmentFile(n))) break
+            }
         }
     }
 
@@ -652,12 +664,13 @@ class RemuxService(
         if (index !in session.subs.indices || n !in session.starts.indices) return notFound(call)
         val window = session.segmentWindow(n)
         val body = withContext(Dispatchers.IO) {
-            // Wait until the matching video segment is written before serving, so hls.js (which
-            // caches VOD segments) never caches an empty one for a region ffmpeg hasn't reached.
+            // Let ffmpeg reach this window before we take a snapshot of its sidecar.
             val deadline = System.currentTimeMillis() + SUBTITLE_WAIT_MS
-            while (writtenThrough(session) < n && System.currentTimeMillis() < deadline) {
-                val process = session.process
-                if (process != null && !process.isAlive) break
+            while (System.currentTimeMillis() < deadline) {
+                val ready = synchronized(session.fragmentLock) {
+                    writtenThrough(session) >= n || session.process?.isAlive == false
+                }
+                if (ready) break
                 delay(200)
             }
             val fresh = runCatching { Files.readString(session.dir.resolve("sub_$index.vtt")) }.getOrNull()

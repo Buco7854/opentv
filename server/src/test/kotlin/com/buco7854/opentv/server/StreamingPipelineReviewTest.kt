@@ -352,6 +352,63 @@ class StreamingPipelineReviewTest {
         }
 
     @Test
+    fun `subtitles stay ready when video buffers ahead and prunes the start of a remux run`() = testApplication {
+        val connections = ProviderConnections()
+        val runner = MediaProcessRunner { request ->
+            when {
+                "-version" in request.command -> MemoryProcess()
+                request.command.first() == "ffprobe" -> {
+                    Files.writeString(request.stdoutFile, """
+                        {"format":{"duration":"120"},
+                         "streams":[
+                           {"index":0,"codec_type":"video","codec_name":"h264"},
+                           {"index":1,"codec_type":"audio","codec_name":"aac"},
+                           {"index":2,"codec_type":"subtitle","codec_name":"subrip"}
+                         ]}
+                    """.trimIndent())
+                    MemoryProcess()
+                }
+                else -> {
+                    val directory = requireNotNull(request.workingDirectory)
+                    val start = request.command[request.command.indexOf("-start_number") + 1].toInt()
+                    for (n in start..start + 8) {
+                        Files.write(directory.resolve("main$n.m4s"), byteArrayOf(1))
+                    }
+                    val minutes = (start * 2) / 60
+                    val seconds = (start * 2) % 60
+                    val time = "%02d:%02d".format(Locale.ROOT, minutes, seconds)
+                    Files.writeString(directory.resolve("sub_0.vtt"), "WEBVTT\n\n$time.000 --> $time.900\nCue at segment $start\n\n")
+                    LatchingProcess()
+                }
+            }
+        }
+        val remux = RemuxService(ServerHttp(), connections, processRunner = runner)
+        try {
+            val result = remux.start(
+                "https://provider.example/movie.mkv", 0, MediaCapabilities.BROWSER, false, 1, "viewer", emptySet(),
+            )
+            application {
+                routing {
+                    get("/video/{segment}") { remux.segment(result.id, call.parameters["segment"]!!.toInt(), call) }
+                    get("/subtitle/{segment}") {
+                        remux.subtitleSegment(result.id, 0, call.parameters["segment"]!!.toInt(), call)
+                    }
+                }
+            }
+
+            for (start in listOf(0, 40)) {
+                assertEquals(HttpStatusCode.OK, client.get("/video/$start").status)
+                assertEquals(HttpStatusCode.OK, client.get("/video/${start + 8}").status)
+                val response = withTimeout(2_000) { client.get("/subtitle/$start").bodyAsText() }
+                assertTrue("Cue at segment $start" in response, response)
+            }
+        } finally {
+            remux.close()
+            connections.closeAll()
+        }
+    }
+
+    @Test
     fun `a naturally completed remux is reaped and releases its provider seat immediately`() =
         testApplication {
             val connections = ProviderConnections()

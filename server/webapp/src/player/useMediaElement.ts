@@ -10,6 +10,18 @@ import { prefs } from '../preferences';
 import { PlaybackStatusActions } from './playbackStatus';
 import { RemuxSession } from './useRemuxSession';
 
+const VTT_TAG = /<\/?(?:[biu]|c|v|lang|ruby|rt)(?:\.[^\s.<>]+)*(?:[ \t]+[^<>\r\n]*)?>|<\d{2,}:(?:\d{2}:)?\d{2}\.\d{3}>/gi;
+const VTT_ENTITIES: Record<string, string> = {
+  '&amp;': '&', '&lt;': '<', '&gt;': '>', '&nbsp;': '\u00a0', '&lrm;': '\u200e', '&rlm;': '\u200f',
+};
+
+function subtitleText(text: string): string {
+  return text.replace(VTT_TAG, '')
+    .replace(/&(?:amp|lt|gt|nbsp|lrm|rlm);/g, (entity) => VTT_ENTITIES[entity] ?? entity)
+    // Some tracks escape emphasis tags or omit their opening angle bracket.
+    .replace(/<\/?[biu]>|^[ \t]*(?:\/?[biu]>)+|(?:\/[biu]>)+[ \t]*$/gim, '');
+}
+
 /** Tracks the browser owns (native HLS, mp4/webm), so the pickers can drive them directly. */
 export interface NativeTracks {
   text: TextTrack[];
@@ -179,7 +191,10 @@ export function useMediaElement(opts: {
         text = parts.join('\n');
         if (text) break;
       }
-      if (text !== last) { last = text; setCueText(text); }
+      if (text !== last) {
+        last = text;
+        setCueText(subtitleText(text));
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

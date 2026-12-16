@@ -50,6 +50,8 @@ internal class RemuxSession(
     // on each launch), so pruning segments behind the playhead can't drag it back.
     @Volatile var writtenHead: Int = -1,
 ) {
+    // Keep progress scans and pruning consistent with the currently installed run.
+    val fragmentLock = Any()
     val firstFragmentRequestNs = AtomicLong()
     val firstLaunchStartedNs = AtomicLong()
     val firstLaunchFinishedNs = AtomicLong()

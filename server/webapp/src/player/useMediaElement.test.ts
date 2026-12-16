@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { PlaybackStatusActions } from './playbackStatus';
 import { useMediaElement } from './useMediaElement';
@@ -13,6 +13,21 @@ const actions = (): PlaybackStatusActions => ({
   setTracks: vi.fn(),
   setCueText: vi.fn(),
 });
+
+function observeMedia(video: HTMLVideoElement, status: PlaybackStatusActions) {
+  return renderHook(() => useMediaElement({
+    videoRef: { current: video },
+    hlsRef: { current: null },
+    mpegtsRef: { current: null },
+    remuxRef: { current: null },
+    activeUrl: '/movie.mp4',
+    actions: status,
+    onEnded: vi.fn(),
+    onPlaying: vi.fn(),
+    onRemuxDied: vi.fn(),
+    onNativeError: vi.fn(),
+  }));
+}
 
 describe('native media tracks', () => {
   it('reports a hidden subtitle track as selected because the app renders its cues', () => {
@@ -32,24 +47,39 @@ describe('native media tracks', () => {
       }),
     });
     const status = actions();
-    const view = renderHook(() => useMediaElement({
-      videoRef: { current: video },
-      hlsRef: { current: null },
-      mpegtsRef: { current: null },
-      remuxRef: { current: null },
-      activeUrl: '/movie.mp4',
-      actions: status,
-      onEnded: vi.fn(),
-      onPlaying: vi.fn(),
-      onRemuxDied: vi.fn(),
-      onNativeError: vi.fn(),
-    }));
+    const view = observeMedia(video, status);
 
     video.dispatchEvent(new Event('loadedmetadata'));
 
     expect(status.setTracks).toHaveBeenLastCalledWith(expect.objectContaining({
       subs: { names: ['English'], current: 0 },
     }));
+    view.unmount();
+  });
+
+  it('displays subtitle dialogue without complete or partial formatting markers', async () => {
+    const video = document.createElement('video');
+    const text = [
+      '<v Alex><b>Wait &amp; listen.</b></v>',
+      'b>Opening tag fragment./b>',
+      '/b>Closing tag fragment./b>',
+      '&lt;i&gt;Escaped formatting.&lt;/i&gt;',
+      'Two comparisons: 2 < 3 and 4 &gt; 1.',
+    ].join('\n');
+    Object.defineProperty(video, 'textTracks', {
+      value: [{ kind: 'subtitles', mode: 'hidden', cues: [{ startTime: 0, endTime: 2, text }] }],
+    });
+    const status = actions();
+    const view = observeMedia(video, status);
+
+    await waitFor(() => expect(status.setCueText).toHaveBeenLastCalledWith([
+      'Wait & listen.',
+      'Opening tag fragment.',
+      'Closing tag fragment.',
+      'Escaped formatting.',
+      'Two comparisons: 2 < 3 and 4 > 1.',
+    ].join('\n')));
+
     view.unmount();
   });
 });
