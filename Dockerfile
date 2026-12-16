@@ -64,12 +64,12 @@ RUN apt-get update && \
 # builds linked by ffmpeg.org to retain libx264 and hardware encoder support.
 RUN set -eu; \
     case "$TARGETARCH" in \
-      amd64) build_arch=linux64; checksum=741f52d90de563cca958c24441489720710e0fb7fbcab6e385efec7e3bdaf883 ;; \
-      arm64) build_arch=linuxarm64; checksum=c6eca94d5d85a61b7d208eb8b18032e3b5bde1f8886611041153d77c101c5d47 ;; \
+      amd64) build_arch=linux64; checksum=cf32b67a10069a2dd5f69a99248d871beb282b13c9d51c18244b0c06b88cb584 ;; \
+      arm64) build_arch=linuxarm64; checksum=5299a9792733cd4bd59a758b96305c603f272678db8c5a8ec612f8695a3e766e ;; \
       *) echo "Unsupported FFmpeg architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    archive="ffmpeg-n8.1.4-24-ge1b5b997de-${build_arch}-gpl-8.1"; \
-    curl -fsSL --retry 3 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-15-12-47/${archive}.tar.xz" -o /tmp/ffmpeg.tar.xz; \
+    archive="ffmpeg-n8.1.4-41-gffe6cbcbb3-${build_arch}-gpl-8.1"; \
+    curl -fsSL --retry 3 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-16-13-58/${archive}.tar.xz" -o /tmp/ffmpeg.tar.xz; \
     echo "$checksum  /tmp/ffmpeg.tar.xz" | sha256sum -c -; \
     mkdir /ffmpeg; \
     tar -xJf /tmp/ffmpeg.tar.xz -C /ffmpeg --strip-components=2 \
