@@ -137,9 +137,10 @@ push.
 ./gradlew :app:assembleDebug      # debug APK
 ```
 
-CI and Docker use Java 25 LTS and Node 26 LTS, taking current patch releases
-within those major versions. The Kotlin toolchain uses Kotlin 2.4.21, KSP 2.3.14,
-AGP 9.3.3 and Gradle 9.9.4. The Gradle security fixes require a version beyond
+CI and Docker use the current Java 25 LTS patch. The Node 26 LTS version is
+pinned in `.node-version` and the Dockerfile. The Kotlin toolchain uses Kotlin
+2.4.21, KSP 2.3.14, AGP 9.3.3, and Gradle 9.9.4. The Gradle security fixes require
+a version beyond
 [Kotlin's fully supported Gradle range](https://kotlinlang.org/docs/gradle-configure-project.html).
 
 Android targets Java 17 bytecode and requires JDK 17 or newer and the Android
@@ -160,7 +161,7 @@ npm run docs:dev      # local preview
 npm run docs:build    # production build
 ```
 
-Requires Node.js 26.15.0 or newer. It deploys to GitHub Pages automatically when
+Requires Node.js 26.15.1 or newer. It deploys to GitHub Pages automatically when
 `docs/` changes on `main`.
 
 ## Privacy

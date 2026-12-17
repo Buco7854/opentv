@@ -5,8 +5,8 @@
 # OPENTV_AUTH_ENCRYPTION_KEY at runtime; internet-facing deployments also
 # require an HTTPS OPENTV_PUBLIC_URL or a correctly configured TLS proxy.
 
-# Stay on the Node 26 LTS line while pulling its current patch on each rebuild.
-FROM node:26-trixie-slim AS webapp
+# Keep the Node 26 LTS build image aligned with .node-version.
+FROM node:26.15.1-trixie-slim AS webapp
 RUN apt-get update && apt-get upgrade -y && \
     rm -rf /var/lib/apt/lists/*
 
