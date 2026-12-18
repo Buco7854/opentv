@@ -18,8 +18,11 @@ RUN WEBAPP_OUT=/webapp/dist npm run build
 
 # The wrapper pins Gradle independently of the maintained Java 25 LTS image.
 FROM eclipse-temurin:25-jdk-resolute AS build
+# Require the Ubuntu security updates from USN-9884-1 and USN-9886-1.
 RUN apt-get update && apt-get upgrade -y && \
     apt-get install -y --no-install-recommends curl unzip && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' perl-base)" ge 5.40.1-7ubuntu0.7 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' curl)" ge 8.18.0-1ubuntu2.9 && \
     rm -rf /var/lib/apt/lists/*
 
 # The Android Gradle plugin needs an SDK just to configure the :app/:core/:data
@@ -52,6 +55,8 @@ RUN ./gradlew --no-daemon -PwebappPrebuilt :server:installDist
 FROM eclipse-temurin:25-jre-resolute AS runtime-base
 RUN apt-get update && apt-get upgrade -y && \
     apt-get install -y --no-install-recommends curl && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' perl-base)" ge 5.40.1-7ubuntu0.7 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' curl)" ge 8.18.0-1ubuntu2.9 && \
     rm -rf /var/lib/apt/lists/*
 
 FROM runtime-base AS ffmpeg

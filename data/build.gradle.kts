@@ -37,6 +37,20 @@ kotlin {
 dependencies {
     add("kspAndroid", libs.room.compiler)
     add("kspJvm", libs.room.compiler)
+    constraints {
+        add("kspAndroid", libs.guavaJvm) {
+            because("Room's compiler requests a Guava version affected by GHSA-xxph-c9ww-hj94")
+        }
+        add("kspJvm", libs.guavaJvm) {
+            because("Room's compiler requests a Guava version affected by GHSA-xxph-c9ww-hj94")
+        }
+        add("kspAndroid", libs.sqliteJdbc) {
+            because("Room's compiler bundles an older SQLite engine with known vulnerabilities")
+        }
+        add("kspJvm", libs.sqliteJdbc) {
+            because("Room's compiler bundles an older SQLite engine with known vulnerabilities")
+        }
+    }
 }
 
 val schemaDirectory = project.layout.projectDirectory.dir("schemas")

@@ -29,6 +29,14 @@ kotlin {
 
 dependencies {
     add("kspJvm", libs.room.compiler)
+    constraints {
+        add("kspJvm", libs.guavaJvm) {
+            because("Room's compiler requests a Guava version affected by GHSA-xxph-c9ww-hj94")
+        }
+        add("kspJvm", libs.sqliteJdbc) {
+            because("Room's compiler bundles an older SQLite engine with known vulnerabilities")
+        }
+    }
 }
 
 val schemaDirectory = project.layout.projectDirectory.dir("schemas")
