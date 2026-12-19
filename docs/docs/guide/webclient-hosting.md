@@ -122,6 +122,22 @@ Mutable settings are stored atomically in `/data/server-settings.json`. On the
 first start after upgrading, the previous `settings.properties` is imported and
 kept as `settings.properties.bak`; the stream-token key is preserved.
 
+## HTTP 419 behind an SSO proxy
+
+If OpenTV loads but reports HTTP 419, open `/api/v1/auth/capabilities` on the
+same host in your browser. This endpoint is public in OpenTV. If it returns
+JSON when opened directly, the proxy may be accepting the browser's session
+cookie on page loads while rejecting OpenTV's API requests, which omit cookies
+by default.
+
+On the error screen, choose **Retry with site cookies** to allow same-origin
+cookies for API calls in this tab. The choice survives a reload. OpenTV still
+requires its own sign-in. The proxy must preserve the `Authorization` header.
+
+If the direct URL also fails, sign out of the proxy and sign in again to pick
+up changes to group membership. Check the proxy's access logs for the request
+path and status if the problem persists.
+
 ## What it does
 
 - **Playlists**: Xtream login, M3U link, or an uploaded `.m3u` file, with the

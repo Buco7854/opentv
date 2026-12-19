@@ -71,6 +71,7 @@ export class ApiHttpClient {
   constructor(
     private readonly fetchImpl: typeof fetch = browserFetch,
     private readonly accessToken?: AccessTokenProvider,
+    private readonly useProxyCookies: () => boolean = () => false,
   ) {}
 
   onUnauthorized(listener: UnauthorizedListener): () => void {
@@ -105,7 +106,7 @@ export class ApiHttpClient {
     try {
       response = await this.fetchImpl(this.endpoint(path), {
         ...init,
-        credentials: 'omit',
+        credentials: this.useProxyCookies() ? 'same-origin' : 'omit',
         headers,
         signal,
       });
@@ -196,7 +197,29 @@ export function setBrowserAccessToken(token: string | null) {
   }
 }
 
-export const browserApiHttp = new ApiHttpClient(browserFetch, browserAccessToken);
+// Some front proxies also require their SSO cookie on /api/v1. Only a user
+// action on the 419 screen opts this tab in. Keep it across an OIDC redirect
+// without reading the cookie or changing OpenTV's bearer authentication.
+const PROXY_COOKIES_KEY = 'opentv.proxyCookies';
+let volatileProxyCookies: boolean | undefined;
+
+export function proxyCookiesEnabled(): boolean {
+  if (volatileProxyCookies !== undefined) return volatileProxyCookies;
+  try { return sessionStorage.getItem(PROXY_COOKIES_KEY) === '1'; }
+  catch { return false; }
+}
+
+export function setProxyCookiesEnabled(enabled: boolean) {
+  try {
+    if (enabled) sessionStorage.setItem(PROXY_COOKIES_KEY, '1');
+    else sessionStorage.removeItem(PROXY_COOKIES_KEY);
+    volatileProxyCookies = undefined;
+  } catch {
+    volatileProxyCookies = enabled;
+  }
+}
+
+export const browserApiHttp = new ApiHttpClient(browserFetch, browserAccessToken, proxyCookiesEnabled);
 
 export const jsonBody = (method: 'POST' | 'PUT' | 'PATCH', body: unknown): RequestInit => ({
   method,

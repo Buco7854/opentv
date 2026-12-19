@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   ApiHttpClient,
+  browserApiHttp,
   browserAccessToken,
   isTransportError,
+  proxyCookiesEnabled,
   setBrowserAccessToken,
+  setProxyCookiesEnabled,
 } from './http';
 
 const json = (body: unknown, status = 200) =>
@@ -28,6 +31,40 @@ describe('ApiHttpClient', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer opaque-session');
     expect(new Headers(init.headers).has('X-CSRF-Token')).toBe(false);
     expect(init.credentials).toBe('omit');
+  });
+
+  it('only allows same-origin proxy cookies after opt-in and still sends the bearer', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({}));
+    try {
+      setBrowserAccessToken('opaque-session');
+      setProxyCookiesEnabled(true);
+      await browserApiHttp.json('/auth/me');
+      await browserApiHttp.json('/favorites', { method: 'PUT', credentials: 'include' });
+      setProxyCookiesEnabled(false);
+      await browserApiHttp.json('/auth/me');
+      expect(fetch.mock.calls.map(([, init]) => init?.credentials)).toEqual(['same-origin', 'same-origin', 'omit']);
+      for (const [, init] of fetch.mock.calls) {
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer opaque-session');
+      }
+    } finally {
+      setProxyCookiesEnabled(false);
+      setBrowserAccessToken(null);
+      fetch.mockRestore();
+    }
+  });
+
+  it('keeps the proxy choice in memory when session storage rejects writes', () => {
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage full', 'QuotaExceededError');
+    });
+    try {
+      setProxyCookiesEnabled(true);
+      expect(proxyCookiesEnabled()).toBe(true);
+    } finally {
+      write.mockRestore();
+      setProxyCookiesEnabled(false);
+    }
+    expect(proxyCookiesEnabled()).toBe(false);
   });
 
   it('places only a short-lived socket capability in a WebSocket URL', () => {

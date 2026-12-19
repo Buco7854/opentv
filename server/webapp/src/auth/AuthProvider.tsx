@@ -8,7 +8,9 @@ import {
   browserAccessToken,
   browserApiHttp,
   isTransportError,
+  proxyCookiesEnabled,
   setBrowserAccessToken,
+  setProxyCookiesEnabled,
 } from '../api/http';
 import { Spinner } from '../components/Primitives';
 import { clearUserActivitySnapshots, setServerSettingsAllowed } from '../hooks';
@@ -46,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [capabilities, setCapabilities] = useState<AuthCapabilities | null>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [proxyError, setProxyError] = useState(false);
   const session = useRef<CurrentUser | null>(null);
   const offlineRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const refreshGeneration = useRef(0);
@@ -98,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearSession();
         return;
       }
+      setProxyError(requestError instanceof ApiError && requestError.status === 419);
       setError(errorMessage(requestError));
       setPhase('error');
     }
@@ -125,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await refresh();
     } catch (requestError) {
       if (!isActive()) return;
+      setProxyError(requestError instanceof ApiError && requestError.status === 419);
       setError(errorMessage(requestError));
       setPhase('error');
     }
@@ -207,6 +212,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout,
   }), [acceptFlow, capabilities, error, logout, phase, refresh, retry, user]);
 
+  if (phase === 'error' && proxyError) {
+    const enabled = proxyCookiesEnabled();
+    return (
+      <AuthLayout title={tx('serviceUnavailableTitle')} eyebrow="HTTP 419">
+        <div className="auth-step">
+          <p>{tx(enabled ? 'proxyRenew' : 'proxyHint')}</p>
+          <button className="btn" onClick={() => {
+            setProxyCookiesEnabled(!enabled);
+            void retry();
+          }}>{tx(enabled ? 'proxyDisable' : 'proxyEnable')}</button>
+          <button className="btn tonal" onClick={() => void retry()}>{tx('retry')}</button>
+        </div>
+      </AuthLayout>
+    );
+  }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

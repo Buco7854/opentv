@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACCESS_TOKEN_STORAGE_KEY, ApiError, TRANSPORT_STATUS } from '../api/http';
+import { ACCESS_TOKEN_STORAGE_KEY, ApiError, proxyCookiesEnabled, TRANSPORT_STATUS } from '../api/http';
 import { authApi } from './api';
 import {
   AuthProvider, AuthReturnHandler, RequireAuth, useAuth,
@@ -69,6 +69,33 @@ describe('RequireAuth', () => {
     sessionStorage.clear();
     window.history.replaceState(null, '', '/');
     vi.mocked(authApi.me).mockReset().mockRejectedValue(signedOut());
+  });
+
+  it('offers an explicit proxy cookie retry on 419 and keeps the existing bearer', async () => {
+    localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, 'existing');
+    vi.mocked(authApi.capabilities).mockReset()
+      .mockRejectedValueOnce(new ApiError('HTTP 419', 419))
+      .mockResolvedValue(capabilities());
+    vi.mocked(authApi.me).mockResolvedValue(currentUser());
+    renderApp();
+    const retry = await screen.findByRole('button', { name: 'Retry with site cookies' });
+    expect(proxyCookiesEnabled()).toBe(false);
+    expect(authApi.capabilities).toHaveBeenCalledOnce();
+    expect(authApi.me).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(await screen.findByRole('button', { name: 'alex' })).toBeTruthy();
+    expect(proxyCookiesEnabled()).toBe(true);
+    expect(localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY)).toBe('existing');
+  });
+
+  it('lets the viewer undo the opt-in when the proxy still rejects /auth/me', async () => {
+    vi.mocked(authApi.capabilities).mockResolvedValue(capabilities());
+    vi.mocked(authApi.me).mockRejectedValue(new ApiError('HTTP 419', 419));
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry with site cookies' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry without site cookies' }));
+    expect(await screen.findByRole('button', { name: 'Retry with site cookies' })).toBeTruthy();
+    expect(proxyCookiesEnabled()).toBe(false);
   });
 
   it('consumes an OIDC fragment and persists its bearer token before refreshing the user', async () => {
