@@ -5,14 +5,17 @@
 <br>
 
 [![Android CI](https://github.com/Buco7854/opentv/actions/workflows/android.yml/badge.svg)](https://github.com/Buco7854/opentv/actions/workflows/android.yml)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-8FA8FF.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/Android-8.0%2B-5BE3B5)
-![Made with Kotlin](https://img.shields.io/badge/Kotlin-Compose-8FA8FF)
+[![Web CI](https://github.com/Buco7854/opentv/actions/workflows/web.yml/badge.svg)](https://github.com/Buco7854/opentv/actions/workflows/web.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-FF885D.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/Android-8.0%2B-FF885D)
+![Made with Kotlin](https://img.shields.io/badge/Kotlin-Compose-FF885D)
 ![Vibecoded](https://img.shields.io/badge/vibecoded-AI%20built-FF7B72)
 
-**A fast, private, open-source IPTV player for Android and Android TV.**
-M3U, M3U8 and native Xtream, with EPG, catch-up, downloads and a player that
-gets out of the way.
+**Watch your playlists on Android, Android TV and the web.**
+Use M3U, M3U8 or Xtream with a live guide, catch-up, downloads and shared viewing progress.
+
+[Visual tour](https://buco7854.github.io/opentv/guide/webclient-tour) ·
+[Install the web app](#install-opentv-as-a-web-app) · [Android downloads](#download)
 
 </div>
 
@@ -29,7 +32,7 @@ gets out of the way.
 
 ## Download
 
-OpenTV is distributed as an APK that you install yourself. It is not on the Play
+The Android app is distributed as an APK that you install yourself. It is not on the Play
 Store. There are two channels:
 
 - **Latest release**: the most recent tagged, stable version.
@@ -44,6 +47,11 @@ read the update guide first. Full instructions and documentation are on the
 **[OpenTV docs site](https://buco7854.github.io/opentv/)**.
 
 ## Web client
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/static/img/web/home-light.png">
+  <img src="docs/static/img/web/home-dark.png" alt="OpenTV Home with example titles, Continue watching and live TV" width="100%">
+</picture>
 
 OpenTV also ships as a self-hosted web app with the same experience: the
 Android app and the web server share the same core modules (parsing,

@@ -1,6 +1,6 @@
 # Download
 
-OpenTV ships as an Android APK that you install yourself. There are two channels.
+On iPhone, iPad and desktop, [install the web app](/guide/webclient#install-the-web-app) from your own server. Android and Android TV users can choose between two APK builds.
 
 ## Latest release
 

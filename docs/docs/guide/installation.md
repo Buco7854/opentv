@@ -1,6 +1,8 @@
 # Installation
 
-OpenTV is distributed as an APK. It is not on the Play Store, so you install it directly. The process takes about a minute.
+For iPhone, iPad and desktop, [install the web app](/guide/webclient#install-the-web-app) from your OpenTV server.
+
+On Android and Android TV, install the APK directly using the steps below.
 
 ## 1. Download the APK
 

@@ -15,8 +15,8 @@ serves fake, illustrative data, then framed in a window on a wallpaper backdrop.
 In three terminals:
 
 1. Mock API: `node mock-server.mjs` (serves `:8080`)
-2. Web client: from `../../server/webapp`, `npm run dev` (serves `:5173`, proxies `/api` to `:8080`)
-3. Capture and frame: `npm run shots`
+2. From `../../server/webapp`, run `npm ci`, then `npm run build && npx vite preview --port 4173 --strictPort`. The preview proxies `/api` to the mock server. Use the production build so Downloads shows the offline controls.
+3. From this directory run `OPENTV_SCREENSHOT_URL=http://127.0.0.1:4173 npm run shots`.
 
 `shots` captures raw shots into `raw/`, frames them, and writes the compressed
 result into `../static/img/web`. The steps also run on their own: `npm run
@@ -28,3 +28,10 @@ The data is fictional: the playlists, channels, movies and series exist only in
 Capture selected screens from a production preview with
 `OPENTV_SCREENSHOT_URL=http://127.0.0.1:4173 OPENTV_SCREENSHOT_NAMES=device-approval npm run shots`.
 The name filter applies to capture, framing, and compression so unrelated images stay unchanged.
+
+## Brand assets
+
+Run `npm run brand` in this directory to rebuild the Android launcher and TV banner,
+web and Home Screen icons, docs logo, README banner and social preview. The generator
+shares one TV mark and uses the web sign-in landscape for the banners. Review the
+generated files with the source changes.

@@ -8,7 +8,7 @@ const devApk = `${repo}/releases/download/dev/app-release.apk`;
 
 const config: Config = {
   title: 'OpenTV',
-  tagline: 'Open-source IPTV player for Android and Android TV.',
+  tagline: 'Open-source IPTV for Android, Android TV and the web.',
   favicon: 'logo.svg',
 
   url: 'https://buco7854.github.io',
@@ -39,7 +39,7 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'banner.svg',
+    image: 'social.png',
     colorMode: {
       defaultMode: 'dark',
       respectPrefersColorScheme: true,
@@ -49,6 +49,7 @@ const config: Config = {
       logo: { alt: 'OpenTV', src: 'logo.svg' },
       items: [
         { to: '/guide/installation', label: 'Guide', position: 'left', activeBasePath: '/guide' },
+        { to: '/guide/webclient-tour', label: 'Visual tour', position: 'left' },
         { to: '/download', label: 'Download', position: 'left' },
         { to: '/faq', label: 'FAQ', position: 'left' },
         {
@@ -91,7 +92,7 @@ const config: Config = {
           ],
         },
       ],
-      copyright: 'OpenTV is a player, not a provider: it ships with no channels, streams or subscriptions.',
+      copyright: 'OpenTV is a player. You supply your own playlists and subscriptions.',
     },
     prism: {
       theme: prismThemes.github,

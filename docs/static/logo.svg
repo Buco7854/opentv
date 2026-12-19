@@ -1,11 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108" role="img" aria-label="OpenTV">
-  <defs>
-    <clipPath id="round"><rect width="108" height="108" rx="24"/></clipPath>
-  </defs>
-  <g clip-path="url(#round)">
-    <rect width="108" height="108" fill="#000000"/>
-    <path d="M46,25 L54,34 L62,25" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-    <rect x="27" y="36" width="54" height="40" rx="9" stroke="#FFFFFF" stroke-width="5" fill="none"/>
-    <path d="M49,48 L63,56 L49,64 Z" fill="#FFFFFF"/>
-  </g>
+  <rect width="108" height="108" rx="24" fill="#0D0E11"/>
+  <g transform="translate(-10.8 -10.8) scale(1.2)"><path d="M43 28L54 39L65 28 M36 39H72Q79 39 79 46V69Q79 76 72 76H36Q29 76 29 69V46Q29 39 36 39Z" stroke="#FF885D" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M49 49L63 57.5L49 66Z" fill="#fff"/></g>
 </svg>

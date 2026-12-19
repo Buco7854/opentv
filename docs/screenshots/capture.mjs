@@ -23,6 +23,9 @@ const openDetails = async (p) => {
 // name, url, viewport, optional action(page)
 const shots = [
   ['home', '/', DESKTOP],
+  ['phone-home', '/', PHONE],
+  ['admin', '/admin', DESKTOP],
+  ['login', '/login', DESKTOP],
   ['device-approval', '/link#t=docs-browser-sign-in&mode=sign-in', PHONE],
   ['playlist-chooser', '/browse/1?t=0', DESKTOP, async (p) => {
     await p.getByRole('button', { name: 'Switch playlist', exact: true }).click();
@@ -60,22 +63,28 @@ const requestedShots = process.env.OPENTV_SCREENSHOT_NAMES?.split(',');
 for (const theme of ['dark', 'light']) {
   for (const [name, url, viewport, action] of shots.filter(([name]) => !requestedShots || requestedShots.includes(name))) {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, baseURL: BASE });
-    await ctx.addInitScript((t) => {
-      localStorage.setItem('opentv.accessToken', 'docs-token');
+    await ctx.addInitScript(({ t, signedIn }) => {
+      if (signedIn) localStorage.setItem('opentv.accessToken', 'docs-token');
       localStorage.setItem('theme', t);
       localStorage.setItem('activePlaylist', '1');
       localStorage.setItem('gridBrowse', '1');
       localStorage.setItem('language', 'en');
-    }, theme);
+    }, { t: theme, signedIn: name !== 'login' });
     const page = await ctx.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
     try {
       await page.goto(url, { waitUntil: 'networkidle', timeout: 20000 });
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(250);
       if (action) await action(page);
+      await page.evaluate(() => document.fonts.ready);
+      if (errors.length) throw new Error(errors.join(', '));
       await page.screenshot({ path: path.join(RAW, `${name}-${theme}.png`) });
       console.log(`ok ${name}-${theme}`);
     } catch (e) {
-      console.log(`FAIL ${name}-${theme}: ${e.message.split('\n')[0]}`);
+      process.exitCode = 1;
+      console.error(`FAIL ${name}-${theme}: ${e.message.split('\n')[0]}`);
     }
     await ctx.close();
   }

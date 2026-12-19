@@ -12,16 +12,29 @@ const hue = (s) => hash(s) % 360;
 const initials = (s) => s.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
 
 function posterSvg(title) {
-  const h = hue(title); const h2 = (h + 40) % 360;
-  const mono = initials(title).slice(0, 2);
+  // Original landscape illustrations. Keep the horizon in the upper third
+  // so the artwork also works when cropped into the Home feature.
+  const seed = hash(title);
+  const h = title.startsWith('Dune') ? 19 : seed % 360;
+  const x = 170 + seed % 130;
+  const y = 154 + seed % 56;
+  const ridge = (depth) => Array.from({ length: 22 }, (_, i) =>
+    `${i * 20},${Math.round(205 + 29 * depth + Math.sin(i / 4 + seed + depth) * 28 - hash(title + depth + ':' + i) % 17)}`
+  ).join(' ');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="hsl(${h} 55% 42%)"/><stop offset="1" stop-color="hsl(${h2} 60% 22%)"/>
-  </linearGradient></defs>
-  <rect width="400" height="600" fill="url(#g)"/>
-  <text x="200" y="330" font-family="Barlow, Arial, sans-serif" font-size="220" font-weight="700"
-    fill="rgba(255,255,255,0.14)" text-anchor="middle">${mono}</text>
-  <rect x="0" y="470" width="400" height="130" fill="rgba(0,0,0,0.28)"/>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="hsl(${h - 39} 36% 12%)"/>
+      <stop offset=".25" stop-color="hsl(${h} 74% 56%)"/>
+      <stop offset=".41" stop-color="hsl(${h + 22} 94% 79%)"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fff5bb"/><stop offset="1" stop-color="#ffd57d" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="400" height="600" fill="url(#sky)"/>
+  <circle cx="${x}" cy="${y}" r="134" fill="url(#glow)"/>
+  <circle cx="${x}" cy="${y}" r="${22 + seed % 27}" fill="#fff3cd"/>
+  ${[0, 1, 2, 3, 4].map(d => `<polygon points="0,600 ${ridge(d)} 400,600" fill="hsl(${h - d * 9} 44% ${43 - d * 9}%)"/>`).join('')}
+  <text x="200" y="445" fill="#ffefdf" letter-spacing="3" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="17">${title.split(' (')[0].slice(0, 21).toUpperCase().replaceAll('&', '&amp;')}</text>
 </svg>`;
 }
 function logoSvg(name) {
@@ -89,7 +102,9 @@ function makeMovie(i, group) {
   const c = {
     contentId: `content-movie-${1001 + i}`, id: 1001 + i, playlistId: 1, name, logo: `poster:${name}`,
     groupTitle: group, tvgId: null, kind: 1, seriesKey: null, season: null, episode: null,
-    position: i, xtreamStreamId: String(1001 + i), catchupDays: 0, hasCatchup: false, description: null,
+    position: i, xtreamStreamId: String(1001 + i), catchupDays: 0, hasCatchup: false, description: i === 0
+      ? 'On the desert planet Arrakis, Paul faces a choice between the future he fears and the people he loves.'
+      : null,
     durationSecs: 7200 + (i % 5) * 600, airDate: null,
   };
   byId.set(c.id, c); return c;
@@ -247,8 +262,20 @@ const server = http.createServer((req, res) => {
     passkeyLoginEnabled: true, deviceLinkEnabled: true, bootstrapRequired: false,
     webAuthnRpId: 'localhost', oidcStartUrl: '/api/v1/auth/oidc/start',
   });
+  if (p === '/api/auth/me' && !req.headers.authorization) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ code: 'unauthorized', message: 'Sign in' }));
+  }
+  if (p === '/api/admin/users') return send(res, [
+    ['admin-docs', 'admin', 'Alex Morgan'], ...sessionUsers, ['user-lina', 'lina', 'Lina Park'],
+  ].map(([id, username, displayName], i) => ({
+    id, username, displayName, manualRole: i ? 'USER' : 'ADMIN', effectiveRole: i ? 'USER' : 'ADMIN',
+    status: i === 3 ? 'INVITED' : i === 5 ? 'DISABLED' : 'ACTIVE', playlistIds: i ? [1] : [1, 2],
+    settableStatuses: ['ACTIVE', 'DISABLED'], createdAtMs: now - 36 * DAY,
+    lastLoginAtMs: i === 3 ? null : now - i * 3200000, authMethods: ['PASSWORD'],
+  })));
   if (p === '/api/auth/me') return send(res, {
-    id: 'admin-docs', username: 'admin', displayName: 'Documentation Admin',
+    id: 'admin-docs', username: 'admin', displayName: 'Alex Morgan',
     role: 'ADMIN', authMethod: 'PASSWORD', clientKind: 'BROWSER',
     authSessionId: 'docs-session', playlistIds: [1, 2], hasPassword: true,
   });
@@ -275,8 +302,11 @@ const server = http.createServer((req, res) => {
   if (p === '/api/settings') return send(res, { userAgent: '', downloadLimit: 1, pageSize: 50 });
   if (p === '/api/downloads') return send(res, downloads);
   if (p === '/api/admin/playback') return send(res, sessions);
-  if (p === '/api/favorites/resolved') return send(res, { live: [liveChannels[4]], movies: [movies[0], movies[2], movies[6]], series: xtreamSeries.slice(0, 4).map((item) => ({ contentId: item.contentId, seriesKey: item.name, count: 0, logo: item.cover, groupTitle: item.categoryName, xtreamSeriesId: item.seriesId })) });
-  if (p === '/api/resume') return send(res, [{ contentId: 'content-movie-1001', positionMs: 2_640_000, durationMs: 9_960_000, updatedMs: now }]);
+  if (p === '/api/favorites/resolved') return send(res, { live: liveChannels.slice(0, 6), movies: [movies[0], movies[2], movies[6]], series: xtreamSeries.slice(0, 4).map((item) => ({ contentId: item.contentId, seriesKey: item.name, count: 0, logo: item.cover, groupTitle: item.categoryName, xtreamSeriesId: item.seriesId })) });
+  if (p === '/api/resume') return send(res, [0, 4, 9, 2, 3].map((index, i) => ({
+    contentId: movies[index].contentId, positionMs: 2_640_000 + i * 920_000,
+    durationMs: movies[index].durationSecs * 1000, updatedMs: now - i * DAY, watched: false,
+  })));
 
   if (seg[1] === 'playlists' && seg[2]) {
     const id = Number(seg[2]); const pl = playlists.find((x) => x.id === id) || playlists[0];
@@ -290,9 +320,9 @@ const server = http.createServer((req, res) => {
     if (sub === 'channels') { const k = Number(q('kind')); return send(res, page((k === 1 ? movies : liveChannels).map(channelListing))); }
     if (sub === 'series-groups') return send(res, page([]));
     if (sub === 'xtream-series') return send(res, page(xtreamSeries.map(seriesListing)));
-    if (sub === 'now-airing') { const m = {}; liveChannels.forEach((c, i) => { m[c.tvgId] = { tvgId: c.tvgId, title: guideEntries()[3].title, description: null, startMs: now - (10 + i) * 60_000, endMs: now + (35 - i) * 60_000 }; }); return send(res, m); }
+    if (sub === 'now-airing') { const m = {}; liveChannels.forEach((c, i) => { m[c.tvgId] = { tvgId: c.tvgId, title: guideEntries()[i % 7].title, description: null, startMs: now - (10 + i) * 60_000, endMs: now + (35 - i) * 60_000 }; }); return send(res, m); }
     if (sub === 'guide-ids') return send(res, liveChannels.map((c) => c.tvgId));
-    if (sub === 'favorites' && seg[4] === 'resolved') return send(res, { live: [liveChannels[4]], movies: [movies[0], movies[2], movies[6]], series: xtreamSeries.slice(0, 4).map((s) => ({ contentId: s.contentId, seriesKey: s.name, count: 0, logo: s.cover, groupTitle: s.categoryName, xtreamSeriesId: s.seriesId })) });
+    if (sub === 'favorites' && seg[4] === 'resolved') return send(res, { live: liveChannels.slice(0, 6), movies: [movies[0], movies[2], movies[6]], series: xtreamSeries.slice(0, 4).map((s) => ({ contentId: s.contentId, seriesKey: s.name, count: 0, logo: s.cover, groupTitle: s.categoryName, xtreamSeriesId: s.seriesId })) });
     if (sub === 'favorites') return send(res, [
       { contentId: movies[0].contentId, playlistId: 1, key: movies[0].contentId, kind: 1, addedMs: now },
       { contentId: xtreamSeries[0].contentId, playlistId: 1, key: xtreamSeries[0].contentId, kind: 2, addedMs: now },

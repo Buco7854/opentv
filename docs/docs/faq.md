@@ -20,6 +20,10 @@ Yes. The full source code is on [GitHub](https://github.com/Buco7854/opentv) und
 
 Android 8.0 (API 26) and newer, including Android TV.
 
+## Can I watch on an iPhone or iPad?
+
+Yes. [Install OpenTV from Safari](/guide/webclient#install-the-web-app) using your server’s HTTPS address. Installing the app keeps Safari’s media support. Online, the server can convert incompatible movies and episodes. [Offline viewing](/guide/webclient#watch-offline) requires a file the device can play directly.
+
 ## Can the Android app connect to my OpenTV server?
 
 Yes. A server is an additional source alongside your local M3U and Xtream

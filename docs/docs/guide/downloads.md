@@ -1,6 +1,6 @@
 # Downloads
 
-Save movies and episodes to your device for offline viewing.
+Save movies and episodes to your Android device for offline viewing. For the browser and installed web app, follow [Watch offline](/guide/webclient#watch-offline).
 
 ## Starting a download
 

@@ -1,6 +1,10 @@
 # Settings
 
-Open Settings from the home screen to tune playback, downloads and the network behavior.
+Open **More → Settings** or use **Settings** in the sidebar. Select a tab to change that group of options. Swipe across the tabs on a phone to reach more options.
+
+## Appearance
+
+Pick **Dark**, **Light** or **Auto** using the previews. Auto follows your device’s appearance. The web app also lets you choose its language here. The following sections describe Android settings.
 
 ## Tracks
 

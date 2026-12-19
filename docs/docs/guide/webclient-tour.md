@@ -17,10 +17,10 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 
 ## Home and navigation
 
-Home lists your playlists and unfinished viewing without starting a provider refresh.
-Both clients use Home, Browse, Favorites, Search and More; Browse contains the Live,
-Movies and Series tabs. The source switcher chooses an existing playlist; More
-contains management actions. Add playlist is a separate labeled library action.
+Resume a featured title or pick another with the dots below the artwork.
+**Continue watching** shows unfinished films and episodes. **On now** pairs live
+channels with their current programmes. The sidebar on wide screens gives you
+direct access to Live, Movies and Series.
 
 <figure className="doc-screen">
   <ThemedImage
@@ -37,12 +37,24 @@ contains management actions. Add playlist is a separate labeled library action.
   <figcaption>Switch an existing playlist here; adding and editing have separate actions.</figcaption>
 </figure>
 
-## Signing in from Android
+## Sign in
+
+The sign-in screen shows the methods enabled on your server. Select a method
+to continue in your browser or the [installed web app](/guide/webclient#install-the-web-app).
+
+<figure className="doc-screen">
+  <ThemedImage
+    alt="Sign in with single sign-on, a passkey, a password or another device"
+    sources={{ light: useBaseUrl('/img/web/login-light.png'), dark: useBaseUrl('/img/web/login-dark.png') }}
+  />
+</figure>
+
+### Signing in from Android
 
 When Android opens your server in a browser, sign in and review the requesting
 device and account. Approve the request, then return to OpenTV to finish connecting.
 
-<figure className="doc-screen">
+<figure className="doc-screen doc-screen--phone">
   <ThemedImage
     alt="Review and approve an Android sign-in request on a phone"
     sources={{ light: useBaseUrl('/img/web/device-approval-light.png'), dark: useBaseUrl('/img/web/device-approval-dark.png') }}
@@ -162,7 +174,7 @@ switch between existing playlists.
       alt="Downloads manager"
       sources={{ light: useBaseUrl('/img/web/downloads-light.png'), dark: useBaseUrl('/img/web/downloads-dark.png') }}
     />
-    <figcaption>Server-side downloads with progress.</figcaption>
+    <figcaption>Choose <a href="./webclient#watch-offline">Save offline</a> on a completed download to keep a local copy.</figcaption>
   </figure>
   <figure className="doc-screen">
     <ThemedImage
@@ -199,13 +211,29 @@ The administration navigation also contains default playlist assignments,
 pending single sign-on accounts and shared downloads. Each section has a visible
 navigation link on phones as well as wider screens.
 
+<figure className="doc-screen">
+  <ThemedImage
+    alt="Administration showing the search field, status filter and account list"
+    sources={{ light: useBaseUrl('/img/web/admin-light.png'), dark: useBaseUrl('/img/web/admin-dark.png') }}
+  />
+</figure>
+
 ## On a phone
 
-On a phone, the five navigation destinations move into a labeled bottom bar.
+Home, Browse, Favorites, Search and More sit in a floating bar at the bottom.
+The playlist switcher stays at the top. Swipe across a row to see more titles.
 
+<div className="screens-grid">
+<figure className="doc-screen doc-screen--phone">
+  <ThemedImage
+    alt="Phone Home screen with featured film, Continue watching and On now"
+    sources={{ light: useBaseUrl('/img/web/phone-home-light.png'), dark: useBaseUrl('/img/web/phone-home-dark.png') }}
+  />
+</figure>
 <figure className="doc-screen doc-screen--phone">
   <ThemedImage
     alt="The web client on a phone"
     sources={{ light: useBaseUrl('/img/web/phone-live-light.png'), dark: useBaseUrl('/img/web/phone-live-dark.png') }}
   />
 </figure>
+</div>

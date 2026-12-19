@@ -1,6 +1,10 @@
 # Browsing and search
 
-Web and Android share Home, Browse, Favorites, Search and More. Home lists your sources without opening one automatically. Choose a playlist, then use the Live, Movies and Series tabs inside Browse. More contains source management, downloads and settings.
+Web and Android share Home, Browse, Favorites, Search and More. Use the sidebar on wide screens or the floating bar on phones.
+
+On Home you can resume a featured title, open its details, or choose another title using the dots. **Continue watching** lists unfinished films and episodes. **On now** shows live channels and the current programme when guide data is available.
+
+Choose a playlist, then use the Live, Movies and Series tabs inside Browse. More contains source management, downloads and settings.
 
 ## List and grid views
 

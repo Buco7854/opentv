@@ -36,8 +36,29 @@ The playlist selector switches between existing playlists. Add playlist is a
 separate labeled action below the library list. More contains playlist management,
 downloads and account settings.
 
-Navigation sits in a compact top bar on wide screens and a labeled bottom bar
-on phones. Both light and dark themes use the same typography and controls.
+Wide screens have a left sidebar with shortcuts to Live, Movies and Series.
+Phones have a floating navigation bar along the bottom.
+
+## Install the web app
+
+Open your OpenTV server over HTTPS. On iPhone or iPad, open Safari and choose
+**Share → Add to Home Screen**. Enable **Open as Web App** if offered and tap
+**Add**. On Android and desktop, choose **Install** or **Add to Home Screen**
+in your browser. Open the new icon while connected and sign in.
+
+## Watch offline
+
+1. In the installed app, open **Downloads** and wait for the server download to finish.
+2. Choose **Save offline** and keep the page open until you see **Saved offline**.
+3. Open **On this device** and test playback before disconnecting. Launching the
+   app without a connection opens your saved videos.
+
+The browser needs writable local storage and enough free space. It can reclaim
+that space. Signing out or changing accounts clears access to saved videos.
+**Save to device** exports a separate file. Offline playback uses the device’s
+own codecs, so a file that needs server conversion online may fail offline.
+
+## Streaming
 
 Each screen is fetched the first time it is reached, and the main navigation destinations are
 fetched quietly while the browser is idle, so moving around costs nothing after the first
