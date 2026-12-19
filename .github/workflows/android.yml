@@ -52,7 +52,17 @@ jobs:
       - name: Set up Gradle (with caching)
         uses: gradle/actions/setup-gradle@v6
 
+      # Robolectric downloads its Android runtimes outside Gradle's cache.
+      - name: Cache Robolectric SDKs
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       - name: Run unit tests
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: ./gradlew testDebugUnitTest :core:jvmTest :data:jvmTest :hub-client:jvmTest :server-contract:jvmTest
 
       # Decode the stable signing keystore from a repo secret when present, so

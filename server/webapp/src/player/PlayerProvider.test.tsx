@@ -37,6 +37,14 @@ const endedLeases = () => vi.mocked(api.playbackEnd).mock.calls.map(([id]) => id
 
 const providerCheckNeverAnswers = new Promise<never>(() => {});
 
+// The lease resolves asynchronously. The DOM node can exist before the effects
+// restoring playback settings and subscribing to loadedmetadata have run.
+const restoredVideo = (container: HTMLElement, speed: number) => waitFor(() => {
+  const video = container.querySelector('video');
+  expect(video?.defaultPlaybackRate).toBe(speed);
+  return video!;
+});
+
 describe('playback lease ownership', () => {
   beforeEach(() => {
     vi.stubGlobal('WebSocket', SilentSocket);
@@ -118,8 +126,7 @@ describe('playback lease ownership', () => {
     const view = render(<PlayerSurface
       request={{ ...request, live: false }} onClose={vi.fn()} onPlayCatchup={vi.fn()}
     />);
-    await waitFor(() => expect(view.container.querySelector('video')).not.toBeNull());
-    const video = view.container.querySelector('video')!;
+    const video = await restoredVideo(view.container, 1.5);
     const audio = [{ enabled: true }, { enabled: false }];
     const subtitle = { kind: 'subtitles', mode: 'hidden' };
     Object.defineProperty(video, 'audioTracks', { value: audio });
@@ -143,8 +150,7 @@ describe('playback lease ownership', () => {
       request={{ ...request, contentId: 'episode-two', live: false, kind: 'series', seriesPreferenceKey: seriesKey }}
       onClose={vi.fn()} onPlayCatchup={vi.fn()}
     />);
-    await waitFor(() => expect(view.container.querySelector('video')).not.toBeNull());
-    const video = view.container.querySelector('video')!;
+    const video = await restoredVideo(view.container, 1.5);
     const audio = [{ label: 'French', enabled: false }, { label: 'English', enabled: true }];
     const subtitles = [
       { kind: 'subtitles', label: 'French', mode: 'hidden' },
