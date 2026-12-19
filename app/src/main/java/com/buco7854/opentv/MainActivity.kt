@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import com.buco7854.opentv.ui.shell.LibraryRail
+import com.buco7854.opentv.ui.shell.useLibraryRail
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -305,7 +306,7 @@ fun AppShell(
         route?.startsWith("search/") == true -> DockSection.SEARCH
         else -> DockSection.MORE
     }
-    val wideNavigation = LocalConfiguration.current.let { it.screenWidthDp >= 960 && it.fontScale < 1.5f }
+    val wideNavigation = useLibraryRail(LocalConfiguration.current)
     val openSection: (DockSection) -> Unit = { section ->
         when (section) {
             DockSection.HOME -> navigateSection(Routes.HOME)

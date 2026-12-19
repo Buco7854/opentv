@@ -131,7 +131,7 @@ export function Dock() {
                       active={pathname === '/favorites'} onClick={() => navigate('/favorites')} />
           <DockButton prefetch="search" icon="search" label={t('nav.search')} disabled={!active}
                       active={pathname.startsWith('/search/')} onClick={() => navigate(`/search/${active}`)} />
-          <button className={`dock-btn library-menu${panelOpen || /^\/(admin|security|sessions|settings|downloads|account)(\/|$)/.test(pathname) ? ' active' : ''}`}
+          <button className={`dock-btn library-menu${/^\/(admin|security|sessions|settings|downloads|account)(\/|$)/.test(pathname) ? ' active' : ''}`}
                   aria-label={t('nav.more')} aria-haspopup="dialog" aria-expanded={panelOpen}
                   aria-controls="library-panel" onClick={() => { setChoosingPlaylist(false); setPanelOpen(!panelOpen); }}>
             <Icon name={panelOpen ? 'close' : 'more'} />

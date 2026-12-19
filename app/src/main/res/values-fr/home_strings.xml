@@ -1,5 +1,5 @@
 <resources>
-    <string name="home_search">Rechercher dans votre bibliothèque</string>
+    <string name="home_search">Rechercher dans la bibliothèque</string>
     <string name="home_continue">Reprendre la lecture</string>
     <string name="home_view_all">Tout voir</string>
     <string name="home_on_now">En ce moment</string>

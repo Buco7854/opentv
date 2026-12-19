@@ -6,6 +6,7 @@
     "node": ">=26.15.1"
   },
   "scripts": {
+    "test:mobile": "node mobile.mjs",
     "brand": "node brand.mjs",
     "capture": "node capture.mjs",
     "frame": "node frame.mjs",

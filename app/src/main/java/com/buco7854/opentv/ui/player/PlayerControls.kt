@@ -63,6 +63,7 @@ import com.buco7854.opentv.R
 import com.buco7854.opentv.ui.components.OtvButtonShape
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.focusHighlight
+import com.buco7854.opentv.ui.components.isTelevision
 
 internal data class PlayerChromeState(
     val title: String,
@@ -158,6 +159,7 @@ private fun PlayerTopBar(
     onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tv = isTelevision()
     Row(
         modifier
             .fillMaxWidth()
@@ -166,14 +168,15 @@ private fun PlayerTopBar(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             )
             .pointerInput(Unit) { detectTapGestures { onInteraction() } }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = if (tv) 24.dp else 8.dp, vertical = if (tv) 18.dp else 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlayerIconButton(PlayerGlyphs.Back, stringResource(R.string.common_back), onBack)
         Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
             Text(
                 title.uppercase(LocalConfiguration.current.locales[0]),
-                style = MaterialTheme.typography.titleSmall.copy(
+                style = (if (tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp,
                 ),
@@ -184,7 +187,7 @@ private fun PlayerTopBar(
             subtitleLine?.let {
                 Text(
                     it,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = if (tv) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.6f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -229,10 +232,16 @@ private fun PlayerTransportControls(
     modifier: Modifier = Modifier,
 ) {
     val hasEpisodeControls = onPreviousEpisode != null || onNextEpisode != null
-    val seekSize = if (hasEpisodeControls) 48.dp else 68.dp
+    val tv = isTelevision()
+    val seekSize = if (hasEpisodeControls && !tv) 48.dp else 68.dp
+    val spacing = when {
+        !hasEpisodeControls -> 44.dp
+        tv -> 24.dp
+        else -> 4.dp
+    }
     Row(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(if (hasEpisodeControls) 4.dp else 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hasEpisodeControls) {
@@ -284,6 +293,7 @@ private fun PlayerBottomBar(
     actions: PlayerChromeActions,
     modifier: Modifier = Modifier,
 ) {
+    val tv = isTelevision()
     Column(
         modifier
             .fillMaxWidth()
@@ -292,8 +302,8 @@ private fun PlayerBottomBar(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
             )
             .pointerInput(Unit) { detectTapGestures { actions.onInteraction() } }
-            .padding(horizontal = 16.dp)
-            .padding(top = 24.dp, bottom = 10.dp),
+            .padding(horizontal = if (tv) 32.dp else 16.dp)
+            .padding(top = 24.dp, bottom = if (tv) 18.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (!state.isLive) {
@@ -308,7 +318,7 @@ private fun PlayerBottomBar(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (state.isLive) Arrangement.Start else Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 0.dp, Alignment.CenterHorizontally),
         ) {
             if (state.isLive) {
                 LiveChip(Modifier.padding(start = 2.dp))
@@ -343,11 +353,13 @@ private fun PlayerBottomBar(
                     actions.onEnterPip,
                 )
             }
-            PlayerIconButton(
-                Icons.Outlined.ScreenRotation,
-                stringResource(R.string.player_rotate),
-                actions.onRotate,
-            )
+            if (!tv) {
+                PlayerIconButton(
+                    Icons.Outlined.ScreenRotation,
+                    stringResource(R.string.player_rotate),
+                    actions.onRotate,
+                )
+            }
         }
     }
 }
@@ -364,7 +376,8 @@ private fun PlayerSeekBar(
     val fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
     val shownFraction = (scrubFraction ?: fraction).coerceIn(0f, 1f)
     val shownPosition = scrubFraction?.let { (it * durationMs).toLong() } ?: positionMs
-    val timeStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+    val timeStyle = (if (isTelevision()) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
+        .copy(fontFeatureSettings = "tnum")
     val seekColors = SliderDefaults.colors(
         thumbColor = Color.White,
         activeTrackColor = Color.White,
@@ -499,15 +512,16 @@ private fun PlayerIconButton(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
+    val tv = isTelevision()
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(44.dp).focusHighlight(CircleShape),
+        modifier = Modifier.size(if (tv) 48.dp else 44.dp).focusHighlight(CircleShape),
     ) {
         Icon(
             icon,
             contentDescription = contentDescription,
             tint = Color.White,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(if (tv) 26.dp else 22.dp),
         )
     }
 }

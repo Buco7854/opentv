@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
  * field 3% larger as the keyboard opened.
  */
 fun Modifier.focusHighlight(shape: Shape = RoundedCornerShape(16.dp)): Modifier = composed {
-    if (!isTelevisionUiMode(LocalConfiguration.current.uiMode)) return@composed this
+    if (!isTelevision()) return@composed this
     var focused by remember { mutableStateOf(false) }
     this
         .onFocusChanged { focused = it.hasFocus }
@@ -46,6 +46,9 @@ fun Modifier.focusHighlight(shape: Shape = RoundedCornerShape(16.dp)): Modifier 
 internal fun isTelevisionUiMode(uiMode: Int): Boolean =
     uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
 
+@Composable
+internal fun isTelevision(): Boolean = isTelevisionUiMode(LocalConfiguration.current.uiMode)
+
 /**
  * Requests focus only on a television. Phone fields therefore do not summon
  * the IME merely because a screen or modal was opened.
@@ -55,7 +58,7 @@ fun RequestInitialFocusOnTv(
     focusRequester: FocusRequester,
     key: Any? = Unit,
 ) {
-    val television = isTelevisionUiMode(LocalConfiguration.current.uiMode)
+    val television = isTelevision()
     LaunchedEffect(television, key) {
         if (television) focusRequester.requestFocus()
     }

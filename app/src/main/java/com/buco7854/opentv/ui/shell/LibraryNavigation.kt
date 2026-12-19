@@ -1,5 +1,8 @@
 package com.buco7854.opentv.ui.shell
 
+import android.content.res.Configuration
+import com.buco7854.opentv.ui.components.isTelevisionUiMode
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -99,6 +102,7 @@ internal fun libraryControlStyle(
     enabled: Boolean,
     interaction: MutableInteractionSource,
     base: Color = Color.Transparent,
+    highlightBackground: Boolean = true,
 ): LibraryControlStyle {
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -106,7 +110,7 @@ internal fun libraryControlStyle(
     val press = (if (LocalOtvDark.current) Color.White.copy(alpha = .08f) else Color.Black.copy(alpha = .06f))
         .compositeOver(MaterialTheme.colorScheme.background)
     return LibraryControlStyle(
-        background = if (enabled && (active || hovered || pressed)) press else base,
+        background = if (enabled && (pressed || (highlightBackground && (active || hovered)))) press else base,
         foreground = when {
             !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f)
             active -> NavigationAccent
@@ -192,10 +196,9 @@ private fun DockButton(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val style = libraryControlStyle(active, enabled, interaction)
+    val style = libraryControlStyle(active, enabled, interaction, highlightBackground = false)
     val control = modifier.heightIn(min = 52.dp)
-        .libraryControl(style, interaction, enabled, active, section.role,
-            shape = RoundedCornerShape(28.dp), onClick = onClick)
+        .libraryControl(style, interaction, enabled, active, section.role, onClick = onClick)
     Column(
         control.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -203,7 +206,8 @@ private fun DockButton(
     ) {
         Icon(section.icon, null, Modifier.size(22.dp), tint = style.foreground)
         Text(stringResource(section.labelRes), style = MaterialTheme.typography.labelSmall,
-            fontSize = if (LocalConfiguration.current.screenWidthDp < 360) 10.sp else 11.sp, lineHeight = 16.sp,
+            fontSize = if (LocalConfiguration.current.screenWidthDp < 375) 10.sp else 11.sp, lineHeight = 16.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             color = style.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -243,6 +247,10 @@ fun OpenTvMasthead(
     }
 }
 
+internal fun useLibraryRail(config: Configuration): Boolean =
+    if (isTelevisionUiMode(config.uiMode)) config.screenWidthDp >= 800
+    else config.screenWidthDp >= 960 && config.fontScale < 1.5f
+
 /** A scrollable rail keeps every destination reachable on short TVs and at larger font scales. */
 @Composable
 internal fun LibraryRail(
@@ -258,9 +266,12 @@ internal fun LibraryRail(
     downloadsActive: Boolean,
     settingsActive: Boolean,
 ) {
+    val config = LocalConfiguration.current
+    val tv = isTelevisionUiMode(config.uiMode)
+    val width = if (tv && config.screenWidthDp < 900 && config.fontScale <= 1.1f) 192.dp else 216.dp
     Column(
-        Modifier.width(216.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 18.dp),
+        Modifier.width(width).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .verticalScroll(rememberScrollState()).padding(start = if (tv) 24.dp else 14.dp, end = 14.dp, top = 18.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         LibraryBrand { onSection(DockSection.HOME) }
@@ -269,7 +280,7 @@ internal fun LibraryRail(
             RailShortcut(
                 section.icon, section.labelRes, enabled = section.enabled(hasActivePlaylist),
                 active = section == activeSection && !downloadsActive && !settingsActive,
-                role = section.role, onClick = { onSection(section) },
+                role = section.role, primary = true, onClick = { onSection(section) },
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -283,12 +294,24 @@ internal fun LibraryRail(
 }
 
 @Composable
-private fun RailShortcut(icon: ImageVector, label: Int, enabled: Boolean = true, active: Boolean = false, role: Role = Role.Button, onClick: () -> Unit) {
+private fun RailShortcut(
+    icon: ImageVector,
+    label: Int,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    role: Role = Role.Button,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val style = libraryControlStyle(active, enabled, interaction)
+    val config = LocalConfiguration.current
+    // Keep the five destinations and the three catalog shortcuts together on a 540dp TV.
+    val compact = isTelevisionUiMode(config.uiMode) && (config.screenHeightDp < 720 || !primary)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).libraryControl(style, interaction, enabled, active, role, onClick = onClick)
-            .padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = if (compact) 36.dp else 48.dp)
+            .libraryControl(style, interaction, enabled, active, role, onClick = onClick)
+            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

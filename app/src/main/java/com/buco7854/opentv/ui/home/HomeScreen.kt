@@ -40,8 +40,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -158,18 +156,14 @@ internal fun HomeLibrary(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.widthIn(max = 1180.dp).fillMaxSize(),
         contentPadding = PaddingValues(top = if (showcase == null) 24.dp else 0.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (showcase != null) {
             item(key = "featured", span = { GridItemSpan(maxLineSpan) }) { showcase() }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(horizontal = inset, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(if (sources.isEmpty()) R.string.home_library_title else R.string.home_your_playlists),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() },
-                )
+                HomeHeading(stringResource(if (sources.isEmpty()) R.string.home_library_title else R.string.home_your_playlists))
                 if (!loading && sources.isEmpty() && unreachableHubs == 0) {
                     Text(stringResource(R.string.home_welcome_title), style = MaterialTheme.typography.titleMedium)
                     Text(

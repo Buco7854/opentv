@@ -11,8 +11,14 @@
 .provider-account .kv-row { justify-content: space-between; }
 .provider-account .kv-row + .kv-row { border-top: 1px solid var(--c-hairline); }
 .provider-account .kv-row .v { min-width: 0; overflow-wrap: anywhere; text-align: right; }
-.watching-list { display: grid; gap: 16px; }
+.watching-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .watching-list .session-card { padding: clamp(16px, 2vw, 24px); }
 .watching-list .actions { flex-wrap: wrap; border-top: 1px solid var(--c-hairline); padding-top: 10px; }
 .watching-list .actions .icon-btn:first-child { background: var(--c-input); }
 .watching-list .actions .icon-btn:last-child { color: var(--c-bad); }
+@media (max-width: 640px) {
+  .watching-list .head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+  .watching-list .tags { grid-column: 1 / -1; flex-flow: row wrap; }
+  .watching-list .head :is(.title, .sub, .who) { white-space: normal; overflow-wrap: anywhere; }
+  .watching-list .timeline .times { flex-wrap: wrap; gap: 4px 12px; }
+}

@@ -65,6 +65,36 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeRenderingTest {
     @Test
+    @Config(qualifiers = "fr-w320dp-h844dp-mdpi")
+    fun `narrow French Home separates headings actions and cards`() {
+        val source = SourceId.Hub(1, 2)
+        val title = CatalogItem(ContentRef.HubContent("film"), "Le voyage", null, ChannelKind.MOVIE, "Drame")
+        val feed = HomeFeed(
+            source, loading = false, favorites = emptySet(),
+            recent = listOf(HomeTitle(title, 23 * 60_000L), HomeTitle(title.copy(ref = ContentRef.HubContent("next"), title = "Suite"))),
+            live = listOf(CatalogItem(ContentRef.HubContent("live"), "France UHD", null, ChannelKind.LIVE, "Direct")),
+        )
+        render("home-compact-fr", dark = true, width = 320) {
+            Surface(Modifier.fillMaxSize()) {
+                HomeLibrary(listOf(CatalogSourceEntry(source, "Famille")), false, 0, false, {}, {}, {}, {}) {
+                    HomeShowcase(feed, {}, {}, {}, {}, { _, _ -> }, {}, {})
+                }
+            }
+        }.use { screen ->
+            fun bounds(text: String) = screen.nodes().single { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+            }.boundsInRoot
+            val resume = bounds("Reprendre")
+            val details = bounds("Détails")
+            assertEquals(resume.top, details.top, 1f)
+            assertTrue(details.left - resume.right >= 8f)
+            assertTrue(bounds("Tout voir").left - bounds("Reprendre la lecture").right >= 12f)
+            assertTrue(bounds("Guide TV").left - bounds("En ce moment").right >= 12f)
+            assertTrue(bounds("France UHD").top - bounds("Guide TV").bottom >= 8f)
+        }
+    }
+
+    @Test
     fun `the showcase offers search resume details and live without opening a source`() {
         val source = SourceId.Hub(1, 2)
         val episode = CatalogItem(

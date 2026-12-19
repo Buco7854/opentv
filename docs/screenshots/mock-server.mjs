@@ -282,6 +282,7 @@ const server = http.createServer((req, res) => {
   if (p === '/api/auth/totp/status') return send(res, {
     enrolled: true, confirmedAtMs: now - 30 * DAY,
   });
+  if (['/api/auth/webauthn/credentials', '/api/auth/progress', '/api/auth/sessions'].includes(p)) return send(res, []);
   if (p === '/api/server-info') return send(res, {
     product: 'opentv', apiVersion: 1, version: 'docs',
   });
@@ -302,7 +303,7 @@ const server = http.createServer((req, res) => {
   if (p === '/api/settings') return send(res, { userAgent: '', downloadLimit: 1, pageSize: 50 });
   if (p === '/api/downloads') return send(res, downloads);
   if (p === '/api/admin/playback') return send(res, sessions);
-  if (p === '/api/favorites/resolved') return send(res, { live: liveChannels.slice(0, 6), movies: [movies[0], movies[2], movies[6]], series: xtreamSeries.slice(0, 4).map((item) => ({ contentId: item.contentId, seriesKey: item.name, count: 0, logo: item.cover, groupTitle: item.categoryName, xtreamSeriesId: item.seriesId })) });
+  if (p === '/api/favorites/resolved') return send(res, { live: liveChannels.slice(0, 6), movies: [movies[0], movies[2], movies[6]], series: xtreamSeries.slice(0, 4).map((item) => ({ playlistId: item.playlistId, contentId: item.contentId, seriesKey: item.name, count: 0, logo: item.cover, groupTitle: item.categoryName, xtreamSeriesId: item.seriesId })) });
   if (p === '/api/resume') return send(res, [0, 4, 9, 2, 3].map((index, i) => ({
     contentId: movies[index].contentId, positionMs: 2_640_000 + i * 920_000,
     durationMs: movies[index].durationSecs * 1000, updatedMs: now - i * DAY, watched: false,

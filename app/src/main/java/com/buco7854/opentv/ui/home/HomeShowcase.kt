@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -52,6 +53,7 @@ import com.buco7854.opentv.ui.components.OtvTextButton
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.WatchProgressBar
 import com.buco7854.opentv.ui.components.focusHighlight
+import com.buco7854.opentv.ui.components.isTelevision
 import com.buco7854.opentv.ui.components.kindLabel
 import com.buco7854.opentv.ui.details.episodeTag
 import com.buco7854.opentv.ui.details.formatDuration
@@ -63,6 +65,13 @@ private val Backdrop = Color(0xFF0D0E11)
 private val Scrim = Color.White.copy(alpha = .14f)
 private val TileColors = listOf(0xFF962F26, 0xFF205A92, 0xFF93532B, 0xFF166960, 0xFF734182, 0xFF414486)
     .map { Color(it) }
+
+private enum class HeroLayout(val alignment: Alignment, val textWidth: Float, val top: Dp, val bottom: Dp) {
+    Phone(Alignment.BottomCenter, 1f, 124.dp, 24.dp),
+    Wide(Alignment.CenterStart, .62f, 84.dp, 54.dp),
+    // Keep the carousel controls level with Play so Down moves directly to the shelf.
+    Television(Alignment.BottomStart, .70f, 76.dp, 16.dp),
+}
 
 @Composable
 internal fun HomeShowcase(
@@ -77,10 +86,19 @@ internal fun HomeShowcase(
 ) = key(feed.source.encode()) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth
-        val wide = width >= 640.dp
-        val inset = if (wide) 32.dp else 20.dp
+        val layout = when {
+            isTelevision() && width >= 560.dp -> HeroLayout.Television
+            width >= 640.dp -> HeroLayout.Wide
+            else -> HeroLayout.Phone
+        }
+        val tv = layout == HeroLayout.Television
+        val wide = layout != HeroLayout.Phone
+        val inset = if (wide) 24.dp else 16.dp
         val gap = if (wide) 18.dp else 12.dp
         val available = width - inset * 2
+        // Clip the shelf at the TV gutters so a sliver of the next title never sits at the screen edge.
+        val shelf = if (tv) Modifier.padding(horizontal = inset) else Modifier
+        val shelfPadding = PaddingValues(horizontal = if (tv) 0.dp else inset)
         val featured = feed.featured
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Box(Modifier.fillMaxWidth()) {
@@ -95,7 +113,8 @@ internal fun HomeShowcase(
                         val title = featured[index]
                         val item = title.item
                         Hero(
-                            title = title, wide = wide, inset = inset, selected = pager.currentPage == index,
+                            title = title, layout = layout, inset = inset, selected = pager.currentPage == index,
+                            hasIndicators = featured.size > 1,
                             favorite = feed.favorites?.contains(item.ref.homeKey)?.takeUnless { item.kind == ChannelKind.SERIES },
                             onPlay = { onPlay(item) },
                             onDetails = { if (item.kind == ChannelKind.LIVE) onLive() else onOpen(item) },
@@ -105,7 +124,7 @@ internal fun HomeShowcase(
                     if (featured.size > 1) {
                         Row(
                             Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter)
-                                .padding(horizontal = inset, vertical = 4.dp),
+                                .padding(horizontal = inset, vertical = if (tv) 18.dp else 4.dp),
                         ) {
                             repeat(featured.size) { i ->
                                 val active = pager.currentPage == i
@@ -129,7 +148,7 @@ internal fun HomeShowcase(
                 }
                 val searchInk = if (featured.isEmpty()) MaterialTheme.colorScheme.onSurface else Color.White
                 Row(
-                    Modifier.padding(horizontal = inset, vertical = 12.dp).widthIn(max = 370.dp)
+                    Modifier.padding(horizontal = inset, vertical = if (tv) 18.dp else 12.dp).widthIn(max = 370.dp)
                         .fillMaxWidth().heightIn(min = 46.dp).focusHighlight(CircleShape).clip(CircleShape)
                         .background(if (featured.isEmpty()) MaterialTheme.colorScheme.surfaceContainer else Color.Black.copy(alpha = .42f))
                         .border(1.dp, searchInk.copy(alpha = .18f), CircleShape)
@@ -146,8 +165,17 @@ internal fun HomeShowcase(
             if (feed.loading && featured.isEmpty()) OtvProgressBar(Modifier.fillMaxWidth())
             if (feed.recent.isNotEmpty()) {
                 var expanded by rememberSaveable { mutableStateOf(false) }
-                val count = if (wide) 4 else 2
-                val tileWidth = if (wide) (available - gap * 3) / 4 else (available * .66f).coerceAtMost(290.dp)
+                val count = when {
+                    tv -> ((available + gap) / 176.dp).toInt().coerceIn(3, 5)
+                    wide -> 4
+                    else -> 2
+                }
+                val columnWidth = (available - gap * (count - 1)) / count
+                val tileWidth = when {
+                    wide -> columnWidth
+                    feed.recent.size == 1 -> available.coerceAtMost(400.dp)
+                    else -> (available * .76f).coerceAtMost(310.dp)
+                }
                 RowHeading(
                     stringResource(R.string.home_continue), inset,
                     if (feed.recent.size > 1) stringResource(if (expanded) R.string.common_collapse else R.string.home_view_all) else null,
@@ -157,12 +185,12 @@ internal fun HomeShowcase(
                         Row(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(gap)) {
                             entries.forEach { entry ->
-                                ResumeCard(entry, (available - gap * (count - 1)) / count) { onPlay(entry.item) }
+                                ResumeCard(entry, columnWidth) { onPlay(entry.item) }
                             }
                         }
                     }
                 } else {
-                    LazyRow(contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    LazyRow(shelf, contentPadding = shelfPadding, horizontalArrangement = Arrangement.spacedBy(gap)) {
                         items(feed.recent, key = { it.item.ref.homeKey }) { entry ->
                             ResumeCard(entry, tileWidth) { onPlay(entry.item) }
                         }
@@ -171,8 +199,15 @@ internal fun HomeShowcase(
             }
             if (feed.live.isNotEmpty()) {
                 RowHeading(stringResource(R.string.home_on_now), inset, stringResource(R.string.home_guide), onLive)
-                val widthPerChannel = if (wide) ((available - gap * 5) / 6).coerceAtLeast(132.dp) else 136.dp
-                LazyRow(contentPadding = PaddingValues(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                val widthPerChannel = when {
+                    tv -> {
+                        val columns = ((available + gap) / 160.dp).toInt().coerceIn(3, 6)
+                        (available - gap * (columns - 1)) / columns
+                    }
+                    wide -> ((available - gap * 5) / 6).coerceAtLeast(132.dp)
+                    else -> (available * .45f).coerceIn(150.dp, 200.dp)
+                }
+                LazyRow(shelf, contentPadding = shelfPadding, horizontalArrangement = Arrangement.spacedBy(gap)) {
                     items(feed.live, key = { it.ref.homeKey }) { item ->
                         LiveCard(item, widthPerChannel, feed.favorites?.contains(item.ref.homeKey) == true) { onPlay(item) }
                     }
@@ -194,9 +229,10 @@ internal fun HomeShowcase(
 @Composable
 private fun Hero(
     title: HomeTitle,
-    wide: Boolean,
+    layout: HeroLayout,
     inset: Dp,
     selected: Boolean,
+    hasIndicators: Boolean,
     favorite: Boolean?,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
@@ -204,12 +240,28 @@ private fun Hero(
 ) {
     val item = title.item
     val isLive = item.kind == ChannelKind.LIVE
+    val config = LocalConfiguration.current
+    val wide = layout != HeroLayout.Phone
+    val tv = layout == HeroLayout.Television
+    val compact = !wide && config.screenWidthDp < 360
+    val height = when (layout) {
+        HeroLayout.Television -> (config.screenHeightDp.dp * .53f).coerceIn(240.dp, 386.dp)
+        HeroLayout.Wide -> 386.dp
+        HeroLayout.Phone -> (config.screenHeightDp.dp * .46f).coerceIn(310.dp, 368.dp)
+    }
+    val shortTv = tv && config.screenHeightDp < 640
+    val (titleSize, titleHeight) = when {
+        shortTv -> 31.sp to 36.sp
+        wide -> 38.sp to 44.sp
+        compact -> 25.sp to 29.sp
+        else -> 29.sp to 34.sp
+    }
     val focus = remember { FocusRequester() }
     if (selected) RequestInitialFocusOnTv(focus)
     Box(
-        Modifier.fillMaxWidth().heightIn(min = if (wide) 386.dp else 368.dp)
+        Modifier.fillMaxWidth().heightIn(min = height)
             .background(Brush.linearGradient(listOf(Color(0xFF572E22), Backdrop))),
-        contentAlignment = if (wide) Alignment.CenterStart else Alignment.BottomCenter,
+        contentAlignment = layout.alignment,
     ) {
         if (!item.imageUrl.isNullOrBlank()) {
             AsyncImage(
@@ -227,13 +279,14 @@ private fun Hero(
                     0f to Backdrop, .48f to Backdrop.copy(alpha = .76f), 1f to Color.Transparent)) else Modifier),
         )
         Column(
-            Modifier.fillMaxWidth(if (wide) .62f else 1f)
-                .padding(start = inset, end = inset, top = if (wide) 84.dp else 148.dp, bottom = 54.dp),
+            Modifier.fillMaxWidth(layout.textWidth)
+                .padding(start = inset, end = inset, top = layout.top,
+                    bottom = if (!wide && hasIndicators) 54.dp else layout.bottom),
             horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (shortTv) 8.dp else 10.dp),
         ) {
             Text(item.title, fontWeight = FontWeight.Bold, color = Color.White,
-                fontSize = if (wide) 38.sp else 30.sp, lineHeight = if (wide) 44.sp else 34.sp,
+                fontSize = titleSize, lineHeight = titleHeight,
                 letterSpacing = (-1).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 textAlign = if (wide) TextAlign.Start else TextAlign.Center)
             val context = listOfNotNull(
@@ -244,16 +297,21 @@ private fun Hero(
             Text(context.joinToString("   ·   "), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .9f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (wide && !title.description.isNullOrBlank()) {
-                Text(title.description, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .86f))
+                Text(title.description, maxLines = if (tv && config.screenHeightDp < 510) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = if (shortTv) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = .86f))
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp, if (wide) Alignment.Start else Alignment.CenterHorizontally)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, if (wide) Alignment.Start else Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 HeroAction(
                     stringResource(if (title.remainingMs != null) R.string.common_resume else R.string.common_play),
                     Modifier.focusRequester(focus), primary = true, onClick = onPlay,
                 ) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp)) }
                 HeroAction(stringResource(if (isLive) R.string.home_guide else R.string.home_details), onClick = onDetails) {
-                    Icon(Icons.Outlined.Info, null, Modifier.size(19.dp))
+                    if (!compact || favorite == null) Icon(Icons.Outlined.Info, null, Modifier.size(19.dp))
                 }
                 if (favorite != null) {
                     Box(
@@ -283,7 +341,7 @@ private fun HeroAction(
         modifier.heightIn(min = 48.dp).focusHighlight(CircleShape).clip(CircleShape)
             .background(if (primary) Color.White else Scrim)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 15.dp),
+            .padding(vertical = 10.dp, horizontal = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 15.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -296,17 +354,17 @@ private fun HeroAction(
 
 @Composable
 private fun RowHeading(label: String, inset: Dp, action: String?, onClick: () -> Unit) {
+    val tv = isTelevision()
     Row(
-        Modifier.fillMaxWidth().padding(start = inset, end = inset, top = 14.dp, bottom = 5.dp).heightIn(min = 46.dp),
+        Modifier.fillMaxWidth().padding(start = inset, end = inset, top = if (tv) 12.dp else 20.dp, bottom = 8.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold, letterSpacing = (-.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        HomeHeading(label, Modifier.weight(1f))
         if (action != null) {
             Row(
                 Modifier.focusHighlight(Tile).clip(Tile).clickable(role = Role.Button, onClick = onClick)
-                    .heightIn(min = 46.dp).padding(horizontal = 4.dp),
+                    .heightIn(min = 48.dp).padding(horizontal = if (tv) 12.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(action, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
@@ -317,14 +375,31 @@ private fun RowHeading(label: String, inset: Dp, action: String?, onClick: () ->
 }
 
 @Composable
+internal fun HomeHeading(label: String, modifier: Modifier = Modifier) {
+    val width = LocalConfiguration.current.screenWidthDp
+    val size = when {
+        width < 360 -> 18
+        width < 640 -> 20
+        else -> 24
+    }
+    Text(label, modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+        fontSize = size.sp, lineHeight = (size + 6).sp, letterSpacing = (-.6).sp,
+        fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
 private fun timeLeft(ms: Long): String =
     stringResource(R.string.home_left, formatDuration(((ms + 59_999) / 60_000).toInt() * 60))
 
 @Composable
 private fun ResumeCard(title: HomeTitle, width: Dp, onClick: () -> Unit) {
     val item = title.item
+    val tv = isTelevision()
+    val textInset = if (tv) 10.dp else 0.dp
     Column(
-        Modifier.width(width).focusHighlight(Tile).clip(Tile).clickable(role = Role.Button, onClick = onClick),
+        Modifier.width(width).focusHighlight(Tile).clip(Tile)
+            .then(if (tv) Modifier.background(MaterialTheme.colorScheme.surfaceContainer) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(Tile)
@@ -345,11 +420,13 @@ private fun ResumeCard(title: HomeTitle, width: Dp, onClick: () -> Unit) {
             }
             item.progress?.let { WatchProgressBar(it, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) }
         }
-        Text(item.title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.title, Modifier.padding(start = textInset, end = textInset, top = if (tv) 8.dp else 10.dp, bottom = 4.dp),
+            style = if (tv) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+            minLines = if (tv) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(listOfNotNull(episodeTag(item), title.remainingMs?.let { timeLeft(it) }).joinToString(" · "),
+            modifier = Modifier.padding(start = textInset, end = textInset, bottom = textInset),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -374,9 +451,9 @@ private fun LiveCard(item: CatalogItem, width: Dp, favorite: Boolean, onPlay: ()
             if (favorite) Icon(Icons.Rounded.Favorite, null,
                 Modifier.align(Alignment.TopEnd).padding(7.dp).size(14.dp), tint = Color.White)
         }
-        Column(Modifier.padding(10.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(item.nowAiring?.title ?: item.title, style = MaterialTheme.typography.titleSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (item.nowAiring != null) item.title else item.group ?: kindLabel(item.kind),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

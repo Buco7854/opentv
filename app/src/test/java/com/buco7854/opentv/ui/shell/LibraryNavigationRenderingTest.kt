@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.InputMode
@@ -69,6 +70,12 @@ import com.buco7854.opentv.ui.browse.FilterField
 import com.buco7854.opentv.ui.components.ScreenHeader
 import com.buco7854.opentv.ui.home.CatalogSourceEntry
 import com.buco7854.opentv.ui.home.HomeLibrary
+import com.buco7854.opentv.ui.home.HomeFeed
+import com.buco7854.opentv.ui.home.HomeShowcase
+import com.buco7854.opentv.ui.home.HomeTitle
+import com.buco7854.opentv.ui.player.PlayerChrome
+import com.buco7854.opentv.ui.player.PlayerChromeActions
+import com.buco7854.opentv.ui.player.PlayerChromeState
 import com.buco7854.opentv.data.prefs.PlayerSettings
 import com.buco7854.opentv.ui.settings.ThemePicker
 import com.buco7854.opentv.ui.theme.OpenTvDesign
@@ -110,19 +117,23 @@ class LibraryNavigationRenderingTest {
     }
 
     @Test
-    fun `phone nav hover stays separated from the selected neighbor and touch opens its destination`() {
+    fun `phone nav selection and hover leave the dock background clear and touch opens its destination`() {
         var selected: DockSection? = null
         render("nav-phone", content = { Scene(onSection = { selected = it }) }).use { screen ->
             val home = screen.destination("Home")
             val browse = screen.destination("Browse")
             screen.assertSpacedTargets(listOf("Home", "Browse", "Favorites", "Search", "More"), 8f)
             val before = browse.boundsInRoot
+            val background = screen.backgroundAt(browse)
+            assertEquals(background, screen.backgroundAt(home))
+            assertTrue(home.config[SemanticsProperties.Selected])
             screen.hover(browse)
-            screen.awaitBackground(browse, screen.backgroundAt(home))
+            screen.awaitBackground(browse, background)
             screen.capture("nav-phone-hover")
             assertEquals(before, screen.destination("Browse").boundsInRoot)
             assertTrue(screen.destination("Browse").boundsInRoot.left - home.boundsInRoot.right >= 8f)
             screen.tap(screen.destination("Browse"))
+            screen.awaitBackground(browse, background)
             assertEquals(DockSection.BROWSE, selected)
         }
     }
@@ -145,10 +156,132 @@ class LibraryNavigationRenderingTest {
     }
 
     @Test
+    @Config(qualifiers = "fr-w960dp-h540dp-television-mdpi")
+    fun `TV Home keeps the primary action and recent titles in reach of the remote`() {
+        val titles = listOf("Le dernier train pour la côte", "Grand large", "La traversée", "Alpes", "Loin de tout")
+        val feed = HomeFeed(
+            SourceId.Hub(1, 2), loading = false, favorites = emptySet(),
+            recent = titles.mapIndexed { index, title ->
+                HomeTitle(
+                    CatalogItem(ContentRef.HubContent("movie-$index"), title, null, ChannelKind.MOVIE, "Drame", progress = .55f),
+                    23 * 60_000L, "Une photographe retourne en Bretagne pour retrouver les paysages de son enfance.",
+                )
+            },
+            live = listOf(CatalogItem(ContentRef.HubContent("live"), "France UHD", null, ChannelKind.LIVE, "Direct")),
+        )
+        var played: CatalogItem? = null
+        render("home-tv-fr", width = 960, height = 540, keyboard = true) {
+            Scene(showcase = { HomeShowcase(feed, {}, {}, { played = it }, {}, { _, _ -> }, {}, {}) })
+        }.use { screen ->
+            assertTrue(screen.destination("Séries").boundsInRoot.bottom <= 528f)
+            assertTrue(screen.destination("Séries").boundsInRoot.height >= 36f)
+            val first = screen.clickableText(titles.first())
+            assertTrue(first.boundsInRoot.height >= 160f && first.boundsInRoot.bottom <= 532f)
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals(feed.recent.first().item, played)
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            screen.capture("home-tv-fr-down")
+            screen.awaitFocusRing(screen.clickableText(titles.first()))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+            screen.capture("home-tv-fr-right")
+            screen.awaitFocusRing(screen.clickableText(titles[1]))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals(feed.recent[1].item, played)
+            repeat(3) { screen.key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+            screen.awaitFocusRing(screen.clickableText(titles.last()))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            screen.capture("home-tv-fr-live")
+            screen.awaitFocusRing(screen.clickableText("Guide TV"))
+            screen.focus(screen.destination("Séries"))
+            repeat(2) { screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+            screen.capture("home-tv-fr-settings")
+            screen.awaitFocusRing(screen.destination("Réglages"))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w854dp-h480dp-television-mdpi")
+    fun `compact TV keeps the rail and can enter Browse with the remote`() {
+        var selected: DockSection? = null
+        render("nav-tv-compact", width = 854, height = 480, keyboard = true) {
+            Scene(onSection = { selected = it })
+        }.use { screen ->
+            val home = screen.destination("Home")
+            val browse = screen.destination("Browse")
+            assertTrue(browse.boundsInRoot.top - home.boundsInRoot.bottom >= 12f)
+            screen.focus(home)
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            screen.awaitFocusRing(browse)
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals(DockSection.BROWSE, selected)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-television-mdpi")
+    fun `TV Browse shows the grid beside the rail and scrolls the focused row into view`() {
+        render("browse-tv-posters", width = 960, height = 540, keyboard = true) {
+            ScrollScene(ScrollLayout.POSTERS)
+        }.use { screen ->
+            assertTrue(screen.clickableText("Title 3").boundsInRoot.height >= 300f)
+            assertTrue(screen.field().boundsInRoot.right < screen.button("List view").boundsInRoot.left)
+            screen.focus(screen.clickableText("Title 0"))
+            screen.capture("browse-tv-poster-focus")
+            screen.awaitFocusRing(screen.clickableText("Title 0"))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            screen.capture("browse-tv-poster-down")
+            screen.awaitFocusRing(screen.clickableText("Title 4"))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-television-mdpi")
+    fun `TV episode controls keep play centered and next reachable`() {
+        var next = false
+        render("player-tv", width = 960, height = 540, keyboard = true) {
+            Scaffold { padding ->
+                Box(Modifier.padding(padding)) {
+                    PlayerChrome(
+                        PlayerChromeState(
+                            title = "The last train to the coast", subtitleLine = "Season 2 · Episode 4", isLive = false,
+                            playing = false, buffering = false, positionMs = 730_000, durationMs = 2_500_000,
+                            scrubFraction = null, showGuide = false, showWatchTogether = true,
+                            watchTogetherPending = false, pipSupported = false,
+                        ),
+                        PlayerChromeActions(
+                            onBack = {}, onInteraction = {}, onChromeFocusChanged = {}, onTogglePlayback = {},
+                            onSeekBack = {}, onSeekForward = {}, onScrub = {}, onScrubFinished = {},
+                            onOpenGuide = {}, onOpenWatchTogether = {}, onOpenAudio = {}, onOpenSubtitles = {},
+                            onOpenSpeed = {}, onChangeScale = {}, onEnterPip = {}, onRotate = {},
+                            onPreviousEpisode = null, onNextEpisode = { next = true },
+                        ),
+                    )
+                }
+            }
+        }.use { screen ->
+            val play = screen.button("Play").boundsInRoot
+            assertEquals(480f, play.center.x, 1f)
+            assertEquals(270f, play.center.y, 1f)
+            val forward = screen.button("Forward").boundsInRoot
+            assertTrue(forward.left - play.right >= 24f)
+            assertTrue(screen.button("Next episode").boundsInRoot.left - forward.right >= 24f)
+            assertFalse(screen.nodes().any {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Rotate screen") == true
+            })
+            repeat(2) { screen.key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+            screen.capture("player-tv-focus-next")
+            screen.awaitFocusRing(screen.button("Next episode"))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertTrue(next)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w1280dp-h720dp-television-mdpi")
     fun `TV nav focus does not grow into its neighbors and remote activation opens the next destination`() {
         var selected: DockSection? = null
-        render("nav-tv", width = 1280, height = 720, keyboard = true, content = { Scene(wide = true, onSection = { selected = it }) }).use { screen ->
+        render("nav-tv", width = 1280, height = 720, keyboard = true, content = { Scene(onSection = { selected = it }) }).use { screen ->
+            assertTrue(screen.destination("Settings").boundsInRoot.height >= 36f)
             screen.assertSpacedTargets(listOf("Home", "Browse", "Favorites", "Search", "More"), 12f, vertical = true)
             val homeBefore = screen.destination("Home").boundsInRoot
             screen.focus(screen.destination("Home"))
@@ -434,11 +567,13 @@ class LibraryNavigationRenderingTest {
         val rows = if (phase == 0) List(count) { index ->
             CatalogItem(ContentRef.LocalUrl("https://test.invalid/$index", index.toLong() + 1), "Title $index", null, kind, group)
         } else emptyList()
+        val wide = useLibraryRail(LocalConfiguration.current)
         Scaffold(
-            topBar = { OpenTvMasthead("Family library", true, {}, {}) },
-            bottomBar = { OpenTvDock(true, DockSection.BROWSE, {}, {}) },
+            topBar = { if (!wide) OpenTvMasthead("Family library", true, {}, {}) },
+            bottomBar = { if (!wide) OpenTvDock(true, DockSection.BROWSE, {}, {}) },
         ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize()) {
+            Row(Modifier.padding(padding).fillMaxSize()) {
+                if (wide) TestRail(DockSection.BROWSE)
                 BrowseScrollPosition(source, kind, if (layout == ScrollLayout.CATEGORIES) null else group, layout == ScrollLayout.POSTERS) {
                     when (layout) {
                         ScrollLayout.CATEGORIES -> BrowseCategories(rows.map { CatalogGroup(it.title, 1) }, null, header, status) {}
@@ -479,24 +614,33 @@ class LibraryNavigationRenderingTest {
 
     @Composable
     private fun Scene(
-        wide: Boolean = false,
         hasPlaylist: Boolean = true,
         onSection: (DockSection) -> Unit = {},
         onChoose: () -> Unit = {},
         onHome: () -> Unit = {},
+        showcase: (@Composable () -> Unit)? = null,
     ) {
+        val wide = useLibraryRail(LocalConfiguration.current)
         Scaffold(
             topBar = { if (!wide) OpenTvMasthead("Family library", hasPlaylist, onHome, onChoose) },
             bottomBar = { if (!wide) OpenTvDock(hasPlaylist, DockSection.HOME, {}, onSection) },
         ) { padding ->
             Row(Modifier.padding(padding).fillMaxSize()) {
-                if (wide) LibraryRail(
-                    "Family library", hasPlaylist, hasPlaylist, DockSection.HOME, onChoose,
-                    onSection, {}, {}, {}, downloadsActive = false, settingsActive = false,
-                )
-                HomeLibrary(listOf(CatalogSourceEntry(SourceId.LocalPlaylist(1), "Family library", itemCount = 240)), false, 0, false, {}, {}, {}, {})
+                if (wide) TestRail(DockSection.HOME, hasPlaylist, onChoose, onSection)
+                HomeLibrary(listOf(CatalogSourceEntry(SourceId.LocalPlaylist(1), "Family library", itemCount = 240)), false, 0, false, {}, {}, {}, {}, showcase)
             }
         }
+    }
+
+    @Composable
+    private fun TestRail(
+        active: DockSection,
+        hasPlaylist: Boolean = true,
+        onChoose: () -> Unit = {},
+        onSection: (DockSection) -> Unit = {},
+    ) {
+        LibraryRail("Family library", hasPlaylist, hasPlaylist, active, onChoose,
+            onSection, {}, {}, {}, downloadsActive = false, settingsActive = false)
     }
 
     private fun render(
@@ -666,21 +810,23 @@ class LibraryNavigationRenderingTest {
                 bitmap.recycle()
             }
         }
-        fun backgroundAt(node: SemanticsNode): Int = pixel(node.boundsInRoot.center.x.toInt(), node.boundsInRoot.top.toInt() + 6)
-        fun awaitBackground(node: SemanticsNode, expected: Int) = awaitPixel(node.boundsInRoot.center.x.toInt(), node.boundsInRoot.top.toInt() + 6, expected)
-        fun awaitFocusRing(node: SemanticsNode) = awaitPixel(node.boundsInRoot.center.x.toInt(), node.boundsInRoot.top.toInt() + 1, 0xff8fa8ff.toInt())
-        private fun awaitPixel(x: Int, y: Int, expected: Int) {
+        fun backgroundAt(node: SemanticsNode): Int = pixel(node, 6)
+        fun awaitBackground(node: SemanticsNode, expected: Int) = awaitPixel(node, 6, expected)
+        fun awaitFocusRing(node: SemanticsNode) = awaitPixel(node, 1, 0xff8fa8ff.toInt())
+        private fun awaitPixel(node: SemanticsNode, inset: Int, expected: Int) {
             val deadline = System.nanoTime() + 1_000_000_000L
-            while (pixel(x, y) != expected && System.nanoTime() < deadline) {
+            while (pixel(node, inset) != expected && System.nanoTime() < deadline) {
                 settle()
                 Thread.yield()
             }
-            assertEquals("Rendered control at ($x, $y)", expected, pixel(x, y))
+            assertEquals("Rendered control at ${node.boundsInRoot}", expected, pixel(node, inset))
         }
-        private fun pixel(x: Int, y: Int): Int {
+        private fun pixel(node: SemanticsNode, inset: Int): Int {
             val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
             decor.draw(Canvas(bitmap))
-            return bitmap.getPixel(x, y).also { bitmap.recycle() }
+            // D-pad scrolling can move the target during draw. Sample the position of this frame.
+            val bounds = node.boundsInRoot
+            return bitmap.getPixel(bounds.center.x.toInt(), bounds.top.toInt() + inset).also { bitmap.recycle() }
         }
         override fun close() = dispose()
     }

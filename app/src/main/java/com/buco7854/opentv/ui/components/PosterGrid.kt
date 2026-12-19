@@ -59,10 +59,11 @@ fun PosterGrid(
     header: (@Composable () -> Unit)? = null,
     status: (@Composable () -> Unit)? = null,
 ) {
+    val tv = isTelevision()
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 148.dp),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        columns = GridCells.Adaptive(minSize = if (tv) 140.dp else 148.dp),
+        contentPadding = PaddingValues(horizontal = if (tv) 24.dp else 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 20.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (header != null) item(key = "catalog-header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
@@ -147,7 +148,7 @@ fun PosterCard(
                     // Fixed min height keeps cards uniform whether or not the title wraps.
                     Column(
                         Modifier
-                            .padding(horizontal = 2.dp, vertical = 10.dp)
+                            .padding(horizontal = if (isTelevision()) 10.dp else 2.dp, vertical = 10.dp)
                             .heightIn(min = if (item.subtitle != null) 56.dp else 40.dp),
                     ) {
                         Text(

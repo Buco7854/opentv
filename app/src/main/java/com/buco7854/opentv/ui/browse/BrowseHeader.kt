@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.buco7854.opentv.R
 import com.buco7854.opentv.ui.components.HeaderIconButton
 import com.buco7854.opentv.ui.components.ScreenHeader
+import com.buco7854.opentv.ui.components.isTelevision
 
 /** One stable lazy item: typing, loading and empty results never replace the filter's host. */
 @Composable
@@ -42,9 +43,11 @@ internal fun BrowseChrome(
     Column {
         BrowseHeading(title, onBack, horizontalPadding = 0.dp)
         BrowseTabs(kind, counts, horizontalPadding = 0.dp, onSelect = onKind)
-        BrowseToolbar(summary, gridView, onToggleGridView, horizontalPadding = 0.dp)
-        if (showFilter) FilterField(filter, onFilter,
-            stringResource(if (categories) R.string.browse_filter_categories else R.string.browse_filter_category), horizontalPadding = 0.dp)
+        val field: (@Composable () -> Unit)? = if (showFilter) ({
+            FilterField(filter, onFilter,
+                stringResource(if (categories) R.string.browse_filter_categories else R.string.browse_filter_category), horizontalPadding = 0.dp)
+        }) else null
+        BrowseToolbar(summary, gridView, onToggleGridView, horizontalPadding = 0.dp, filter = field)
     }
 }
 
@@ -65,20 +68,26 @@ internal fun BrowseToolbar(
     gridView: Boolean,
     onToggleGridView: (() -> Unit)?,
     horizontalPadding: Dp? = null,
+    filter: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val narrow = maxWidth < 640.dp
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = horizontalPadding ?: if (narrow) 16.dp else 24.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(summary, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (onToggleGridView != null) HeaderIconButton(
-                if (gridView) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                stringResource(if (gridView) R.string.common_list_view else R.string.common_grid_view), onToggleGridView,
-            )
+        val inline = isTelevision() && maxWidth >= 560.dp && filter != null
+        val inset = horizontalPadding ?: if (maxWidth < 640.dp) 16.dp else 24.dp
+        Column {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = inset, vertical = if (inline) 0.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(summary, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (inline) Column(Modifier.weight(2f)) { filter?.invoke() }
+                if (onToggleGridView != null) HeaderIconButton(
+                    if (gridView) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                    stringResource(if (gridView) R.string.common_list_view else R.string.common_grid_view), onToggleGridView,
+                )
+            }
+            if (!inline) filter?.invoke()
         }
     }
 }

@@ -215,12 +215,8 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
       </section>
 
       <LiveShelf playlistId={active.id} channels={channels} />
-      <section className="library-section" aria-labelledby="libraries-title">
-        <div className="library-section-heading"><h2 id="libraries-title">{t('home.sources')}</h2>
-          {onAdd && <button type="button" className="btn tonal library-add" onClick={onAdd}>
-            <Icon name="add" />{t('playlists.add')}
-          </button>}
-        </div>
+      <section className="library-section library-sources" aria-labelledby="libraries-title">
+        <div className="library-section-heading"><h2 id="libraries-title">{t('home.sources')}</h2></div>
         <div className="library-source-list">{ordered.map((playlist) => (
           <div className="library-source" key={playlist.id}>
             <Link to={`/browse/${playlist.id}?t=0`} className="library-source-open"
@@ -232,7 +228,9 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
               className="icon-btn muted library-source-search"><Icon name="search" /></Link>
           </div>
         ))}</div>
-
+        {onAdd && <button type="button" className="btn tonal library-add" onClick={onAdd}>
+          <Icon name="add" />{t('playlists.add')}
+        </button>}
       </section>
     </div>
   );

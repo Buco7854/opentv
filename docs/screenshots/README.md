@@ -29,6 +29,11 @@ Capture selected screens from a production preview with
 `OPENTV_SCREENSHOT_URL=http://127.0.0.1:4173 OPENTV_SCREENSHOT_NAMES=device-approval npm run shots`.
 The name filter applies to capture, framing, and compression so unrelated images stay unchanged.
 
+With the same mock API and preview running, use
+`OPENTV_SCREENSHOT_URL=http://127.0.0.1:4173 npm run test:mobile` to check French
+phone layouts at 320–412 CSS pixels. This taps through the dock and checks
+playlist spacing, movie controls and the Now watching page without saving images.
+
 ## Brand assets
 
 Run `npm run brand` in this directory to rebuild the Android launcher and TV banner,

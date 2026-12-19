@@ -299,8 +299,6 @@
   }
   .dock-label { font: var(--type-label-large); }
   .dock-btn .icon { width: 20px; height: 20px; stroke-width: 1.7; }
-  .dock-btn.active { color: var(--c-fg); background: var(--c-press); }
-  .dock-btn.active .icon { color: var(--accent-warm); }
   .dock-btn:disabled { opacity: .4; cursor: default; }
   .dock-btn .dot { position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--c-good); }
   .rail-shortcuts { display: none; }
@@ -314,8 +312,24 @@
   .dock-panel .panel-body { @apply flex-1 overflow-y-auto p-3; }
   .dock-panel .panel-head { @apply flex items-center gap-2 px-4 pt-3 pb-2; border-bottom: 1px solid var(--c-hairline); }
   .dock-panel .panel-head h3 { @apply flex-1; font: var(--type-title-medium); }
-  @media (hover: hover) { .dock-btn:hover, .library-switcher:hover { background: var(--c-press); color: var(--c-fg); } }
+  @media (hover: hover) and (pointer: fine) {
+    .dock-btn:hover { color: var(--c-fg); }
+    .library-switcher:hover { background: var(--c-press); color: var(--c-fg); }
+  }
   @media (max-width: 959px) {
+    /* Reserve the dock's footprint for scrolling and keyboard focus. Fade the
+       moving rows out before they pass behind the navigation labels. */
+    html:has(.library-masthead) {
+      scroll-padding-block: calc(var(--masthead-h) + 12px) calc(var(--dock-h) + env(safe-area-inset-bottom) + 16px);
+    }
+    .library-masthead::before {
+      content: '';
+      position: fixed;
+      inset: auto 0 0;
+      height: calc(var(--dock-h) + env(safe-area-inset-bottom) + 12px);
+      background: linear-gradient(transparent, var(--c-bg) 24px);
+      pointer-events: none;
+    }
     .dock {
       position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 40;
       left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
@@ -324,13 +338,16 @@
       backdrop-filter: blur(24px); box-shadow: 0 8px 26px #0002; border: 1px solid var(--c-hairline);
     }
     .dock-btn { flex: 1; flex-direction: column; gap: 3px; min-height: 52px; border-radius: 28px; }
-    .dock-label { font: 500 11px/16px var(--font-sans); }
-    .dock-btn.active .dock-label { color: var(--accent-warm); }
+    .dock-label { font: 500 11px/16px var(--font-sans); white-space: nowrap; }
+    .dock-btn.active { color: var(--accent-warm); }
+    .dock-btn.active .dock-label { font-weight: 650; }
+    .dock-btn.active .icon { stroke-width: 2.2; }
+    .dock-btn:enabled:active { opacity: .65; }
     .dock-btn .icon { width: 22px; height: 22px; }
     .dock-panel { top: auto; bottom: calc(var(--dock-h) + env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--dock-h) - env(safe-area-inset-bottom) - env(safe-area-inset-top) - 8px); }
   }
-  @media (max-width: 359px) {
-    .dock { left: 2px; right: 2px; }
+  @media (max-width: 374px) {
+    .dock { left: max(4px, env(safe-area-inset-left)); right: max(4px, env(safe-area-inset-right)); }
     .dock-label { font-size: 10px; }
   }
   @media (min-width: 960px) {
@@ -349,6 +366,9 @@
     .rail-shortcuts { flex: 1; justify-content: space-between; gap: 18px; }
     .rail-group { padding-top: 12px; border-top: 1px solid var(--c-hairline); }
     .dock-btn { padding: 0 13px; justify-content: flex-start; min-height: 44px; text-align: left; }
+    .dock-btn:is(.active, [aria-expanded="true"]) { color: var(--c-fg); background: var(--c-press); }
+    .dock-btn:is(.active, [aria-expanded="true"]) .icon { color: var(--accent-warm); }
+    @media (hover: hover) and (pointer: fine) { .dock-btn:enabled:hover { background: var(--c-press); } }
     .dock-label { font-size: 15px; }
     .library-menu.active:not([aria-expanded="true"]) { background: transparent; color: var(--c-fg2); }
     .library-menu.active:not([aria-expanded="true"]) .icon { color: inherit; }
@@ -733,9 +753,9 @@
 
   .poster-grid { @apply grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-3 gap-y-4 p-4; }
   @media (max-width: 480px) {
-    .poster-grid { @apply grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-x-2.5 p-3; }
-    .list { @apply p-3; }
-    .search-wrap { @apply mx-3; }
+    .poster-grid { @apply grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-x-3; }
+    .row, .row .row-open { gap: 8px; }
+    .row { padding: 10px 0; }
   }
   .poster-card, button.card.poster-card { background: transparent; }
   button.card.poster-card:hover, button.card.poster-card:active { background: transparent; }
@@ -857,9 +877,9 @@
   .detail .btn { @apply mt-2.5; }
   .detail .field { @apply mt-4; }
   .detail .action-row { @apply mt-4 flex flex-wrap items-center gap-2.5; }
-  .detail .action-row .btn { @apply mt-0 w-auto flex-1 min-h-11; }
+  .detail .action-row .btn { @apply mt-0 w-auto flex-1 min-h-12 h-auto py-2 px-3; }
   .detail .dl-slot {
-    @apply flex h-11 w-[60px] flex-none items-stretch justify-stretch overflow-hidden rounded-[10px];
+    @apply flex h-12 w-[60px] flex-none items-stretch justify-stretch overflow-hidden rounded-[10px];
     background: var(--c-input);
   }
   /* The state button fills the slot so hover feedback covers the whole chip. */
@@ -1235,7 +1255,12 @@
     .detail-feature { grid-template-columns: minmax(0, 1fr); gap: 24px; }
     .detail-feature > .poster { width: 144px; margin: 0 auto; }
     .detail-summary > .detail-title { font-size: 21px; line-height: 28px; }
-    .detail-summary .action-row { max-width: none; }
+    .detail .action-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; max-width: none; }
+    .detail .action-row .dl-slot { grid-area: 1 / 2; }
+    .detail .action-row .tonal { grid-column: 1 / -1; }
+    .episode-row { padding-inline: 0; gap: 8px; }
+    .episode-row .episode-open { gap: 10px; }
+    .episode-row .thumb { width: clamp(80px, 26vw, 116px); height: auto; aspect-ratio: 16 / 9; }
   }
 }
 
@@ -1258,6 +1283,13 @@
 }
 
 
+@media (max-width: 640px) {
+  :root { --page-inset: 16px; }
+  .shell-content > .topbar:not(.utility-header) { min-height: 64px; padding-block: 10px; }
+  .shell-content > .topbar .titles { padding-left: 0; }
+  .shell-content > .search-wrap { margin-block: 8px 12px; }
+  .download-card .head :is(.title, .status) { white-space: normal; overflow-wrap: anywhere; }
+}
 @media (min-width: 960px) {
   :is(.shell-content, .admin-workspace, .account-workspace) > .topbar { padding: 36px var(--page-inset) 22px; }
   :is(.shell-content, .admin-workspace, .account-workspace) > .topbar:not(.wrap-title) .titles > h1 { font: 650 clamp(30px, 2.6vw, 44px)/1.18 var(--font-sans); letter-spacing: -.045em; }
