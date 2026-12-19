@@ -56,6 +56,15 @@ describe('playback lease ownership', () => {
     vi.restoreAllMocks();
   });
 
+  it('opens the native iPhone player when element fullscreen is unavailable', async () => {
+    const { container } = render(<PlayerSurface request={request} onClose={vi.fn()} onPlayCatchup={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Fullscreen' });
+    const enter = vi.fn();
+    Object.assign(container.querySelector('video')!, { webkitEnterFullscreen: enter });
+    fireEvent.click(button);
+    expect(enter).toHaveBeenCalledOnce();
+  });
+
   it('ends the lease once per playback, not on a StrictMode remount', async () => {
     const view = render(
       <StrictMode>

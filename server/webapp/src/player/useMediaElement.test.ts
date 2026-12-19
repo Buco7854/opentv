@@ -14,12 +14,15 @@ const actions = (): PlaybackStatusActions => ({
   setCueText: vi.fn(),
 });
 
-function observeMedia(video: HTMLVideoElement, status: PlaybackStatusActions) {
+function observeMedia(video: HTMLVideoElement, status: PlaybackStatusActions, remux = false) {
   return renderHook(() => useMediaElement({
     videoRef: { current: video },
     hlsRef: { current: null },
     mpegtsRef: { current: null },
-    remuxRef: { current: null },
+    remuxRef: { current: remux ? {
+      id: 'remux', playlistUrl: '/master.m3u8', duration: 300, startAt: 0, nativeCopy: false, audio: 2,
+    } : null },
+    chosenTracks: { current: { audio: 2, subs: remux ? 0 : null } },
     activeUrl: '/movie.mp4',
     actions: status,
     onEnded: vi.fn(),
@@ -30,6 +33,23 @@ function observeMedia(video: HTMLVideoElement, status: PlaybackStatusActions) {
 }
 
 describe('native media tracks', () => {
+  it('keeps remux menus and hands selected captions to iPhone fullscreen and back', () => {
+    const video = document.createElement('video');
+    const track = { kind: 'subtitles', label: 'English', mode: 'disabled' };
+    Object.defineProperty(video, 'textTracks', { value: [track] });
+    const status = actions();
+    const view = observeMedia(video, status, true);
+    video.dispatchEvent(new Event('loadedmetadata'));
+    expect(view.result.current.current.text[0]).toBe(track);
+    expect(status.setTracks).not.toHaveBeenCalled();
+    expect(track.mode).toBe('hidden');
+    video.dispatchEvent(new Event('webkitbeginfullscreen'));
+    expect(track.mode).toBe('showing');
+    video.dispatchEvent(new Event('webkitendfullscreen'));
+    expect(track.mode).toBe('hidden');
+    view.unmount();
+  });
+
   it('reports a hidden subtitle track as selected because the app renders its cues', () => {
     const video = document.createElement('video');
     const track = {

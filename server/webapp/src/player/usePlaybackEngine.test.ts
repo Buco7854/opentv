@@ -97,9 +97,10 @@ const { FakeHls, FakeMpegtsPlayer, createMpegtsPlayer } = vi.hoisted(() => {
 });
 
 vi.mock('hls.js', () => ({ default: FakeHls }));
+const mediaSourceAvailable = vi.hoisted(() => vi.fn(() => true));
 vi.mock('mpegts.js', () => ({
   default: {
-    getFeatureList: () => ({ mseLivePlayback: true }),
+    getFeatureList: () => ({ mseLivePlayback: mediaSourceAvailable() }),
     createPlayer: createMpegtsPlayer,
     Events: { ERROR: 'error' },
     ErrorTypes: { NETWORK_ERROR: 'NetworkError', MEDIA_ERROR: 'MediaError' },
@@ -207,6 +208,27 @@ describe('hls playback engine', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it('resumes native HLS once metadata arrives and lets later seeks stand', async () => {
+    vi.spyOn(FakeHls, 'isSupported').mockReturnValue(false);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+    const { video } = await mountEngine({ ...session, startAt: 123 });
+    expect(video.getAttribute('src')).toBe(session.playlistUrl);
+    video.dispatchEvent(new Event('loadedmetadata'));
+    expect(video.currentTime).toBe(123);
+    video.currentTime = 234;
+    video.dispatchEvent(new Event('loadedmetadata'));
+    expect(video.currentTime).toBe(234);
+  });
+
+  it.each(['h', 'l'])('uses native live HLS for %s when MediaSource cannot play TS', async (tag) => {
+    mediaSourceAvailable.mockReturnValueOnce(false);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+    const streamUrl = `/api/v1/stream?u=${tag}.token&sid=lease-1&g=grant-1`;
+    const { video } = await mountEngine(null, { ...lease, streamUrl, transcodeUrl: '/transcode' }, false, true);
+    expect(video.getAttribute('src')).toBe(streamUrl + (tag === 'l' ? '&hls=1' : ''));
+    expect(createMpegtsPlayer).not.toHaveBeenCalled();
   });
 
   it('re-requests an evicted remux session instead of failing playback', async () => {

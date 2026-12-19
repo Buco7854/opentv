@@ -211,6 +211,17 @@ export function usePlaybackEngine(opts: {
       });
     };
 
+    const playNativeHls = (target: string, hlsVariant: boolean) => {
+      if (!video.canPlayType('application/vnd.apple.mpegurl')) return false;
+      const startAt = remuxRef.current?.startAt ?? 0;
+      if (startAt > 0) {
+        resumeSeek = () => { video.currentTime = startAt; };
+        video.addEventListener('loadedmetadata', resumeSeek, { once: true });
+      }
+      video.src = engineUrl(target, hlsVariant);
+      return true;
+    };
+
     // [relay] serves the room's shared upstream (watch-together live) instead of this viewer's
     // own; the AAC rescue is skipped there, since it would open a second, unshared connection.
     const playMpegts = async (transport: Transport) => {
@@ -218,12 +229,12 @@ export function usePlaybackEngine(opts: {
       // The effect may have been torn down while the engine was on its way; creating one
       // now would attach it to a video element nothing is going to clean up.
       if (cancelled) return;
-      if (!mpegts) {
-        setError(t('player.decodeFailed'));
-        return;
-      }
-      if (!mpegts.getFeatureList().mseLivePlayback) {
-        setError(t('player.mpegtsUnsupported'));
+      if (!mpegts?.getFeatureList().mseLivePlayback) {
+        // Safari without MediaSource can still play the provider's HLS. Decide before
+        // opening /transcode so we never acquire a second provider connection.
+        if (transport === 'transcode' && (kind === 'hls' || kind === 'livets')
+            && playNativeHls(activeUrl, kind === 'livets')) return;
+        setError(mpegts ? t('player.mpegtsUnsupported') : t('player.decodeFailed'));
         return;
       }
       const source = resolveSource(transportContext(), transport);
@@ -322,20 +333,8 @@ export function usePlaybackEngine(opts: {
       const Hls = await loadHls().catch(() => null);
       // Torn down while the engine was arriving: see playMpegts.
       if (cancelled) return;
-      if (!Hls) {
-        // Native HLS can still carry this, and on iOS it is the only thing that could.
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = engineUrl(target, hlsVariant);
-        } else {
-          setError(t('player.hlsUnsupported'));
-        }
-        return;
-      }
-      // hls.js first even on Safari: only it reports tracks/manifest state to the UI.
-      // Native HLS is the no-MSE fallback (iOS).
-      if (!Hls.isSupported()) {
-        if (video.canPlayType('application/vnd.apple.mpegurl')) video.src = engineUrl(target, hlsVariant);
-        else setError(t('player.hlsUnsupported'));
+      if (!Hls?.isSupported()) {
+        if (!playNativeHls(target, hlsVariant)) setError(t('player.hlsUnsupported'));
         return;
       }
       const session = remuxRef.current;

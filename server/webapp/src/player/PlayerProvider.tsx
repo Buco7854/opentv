@@ -560,8 +560,16 @@ function LeasedPlayerSurface({
   }, []);
 
   const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else (fullscreenHost?.current ?? rootRef.current)?.requestFullscreen().catch(() => {});
+    const host = fullscreenHost?.current ?? rootRef.current;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (document.fullscreenEnabled !== false && host?.requestFullscreen) {
+      host.requestFullscreen().catch(() => {});
+    } else {
+      // Some iPhones expose fullscreen only on the video element.
+      const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+      try { video?.webkitEnterFullscreen?.(); } catch { /* No video metadata yet. */ }
+    }
   }, [fullscreenHost]);
 
   // Rotation lock only meaningful on touch devices.
@@ -695,7 +703,7 @@ function LeasedPlayerSurface({
           onOpenWatchTogether={() => setWtMenu(true)}
           onGuideChannel={setGuideChannel}
           onRotate={rotateScreen}
-          onPip={() => videoRef.current?.requestPictureInPicture().catch(() => {})}
+          onPip={() => videoRef.current?.requestPictureInPicture?.().catch(() => {})}
           onToggleFullscreen={toggleFullscreen}
           onClose={onClose}
           poke={poke}

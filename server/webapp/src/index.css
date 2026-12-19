@@ -147,7 +147,7 @@
   --type-media-title: 500 14px/20px var(--font-sans);
 
   --dock-h: 72px;
-  --masthead-h: 64px;
+  --masthead-h: calc(64px + env(safe-area-inset-top));
   --type-display-small: var(--type-display); /* legacy alias */
 }
 
@@ -271,7 +271,7 @@
   .library-masthead {
     position: fixed; inset: 0 0 auto; z-index: 40; height: var(--masthead-h);
     display: flex; align-items: center; gap: 32px;
-    padding: 0 max(24px, calc((100vw - 1132px) / 2));
+    padding: env(safe-area-inset-top) max(24px, calc((100vw - 1132px) / 2)) 0;
     background: var(--c-bg); border-bottom: 1px solid var(--c-hairline);
   }
   .library-brand { display: flex; flex: none; align-items: center; gap: 10px; min-height: 48px; }
@@ -304,8 +304,12 @@
   .dock-panel .panel-head h3 { @apply flex-1; font: var(--type-title-medium); }
   @media (hover: hover) { .dock-btn:hover, .library-switcher:hover { background: var(--c-press); color: var(--c-fg); } }
   @media (max-width: 959px) {
-    .library-masthead { gap: 16px; padding: 0 20px; }
-    .dock { position: fixed; inset: auto 0 0; z-index: 40; gap: 8px; height: calc(var(--dock-h) + env(safe-area-inset-bottom)); padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); background: var(--c-bg); border-top: 1px solid var(--c-hairline); }
+    .library-masthead { gap: 16px; padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); }
+    .dock {
+      position: fixed; inset: auto 0 0; z-index: 40; gap: 8px; height: calc(var(--dock-h) + env(safe-area-inset-bottom));
+      padding: 4px max(8px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+      background: var(--c-bg); border-top: 1px solid var(--c-hairline);
+    }
     .dock-btn { flex: 1; flex-direction: column; gap: 5px; min-height: 56px; padding: 4px 2px; }
     .dock-label { font: 500 11px/16px var(--font-sans); }
     .dock-btn .icon { width: 22px; height: 22px; }
@@ -926,7 +930,10 @@
   /* Chrome: top scrim (back/title/close) + a classic bottom control bar.
      No floating pill, no oversized center cluster - a slim, conventional
      player that keeps the neutral/flat Tesla look. */
-  .player-ui { @apply absolute inset-0 z-10 flex flex-col transition-opacity duration-200; }
+  .player-ui {
+    @apply absolute inset-0 z-10 flex flex-col transition-opacity duration-200;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
   .player-ui.hidden { @apply pointer-events-none opacity-0; }
   .player-ui .top {
     @apply flex items-center gap-1 px-3 py-2.5;
@@ -1009,7 +1016,7 @@
      is shown so it isn't covered. */
   .player-subs {
     @apply pointer-events-none absolute inset-x-0 z-[5] flex flex-col items-center px-[6%] text-center;
-    bottom: 5%;
+    bottom: max(5%, env(safe-area-inset-bottom));
     transition: bottom 0.2s ease;
   }
   .player-subs.chrome { bottom: 13%; }
@@ -1129,7 +1136,7 @@
 
 /* Shared content rhythm; navigation stays compact so artwork starts early. */
 @layer components {
-  .shell-content { padding-top: var(--masthead-h); padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom) + 24px); }
+  .shell-content { padding: var(--masthead-h) env(safe-area-inset-right) calc(var(--dock-h) + env(safe-area-inset-bottom) + 24px) env(safe-area-inset-left); }
   .skip-link { position: fixed; top: 8px; left: 16px; z-index: 110; padding: 12px 20px; background: var(--c-seg); color: var(--c-on-seg); border-radius: 8px; transform: translateY(-180%); }
   .skip-link:focus { transform: translateY(0); }
   .topbar { top: var(--masthead-h); min-height: 80px; padding: 20px 20px 12px; gap: 4px; background: var(--c-bg); }

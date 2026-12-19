@@ -52,6 +52,11 @@ contracts); only the UI differs. Server users, grants, activity, sessions, and
 downloads are isolated in the JVM-only `:server-data` database and are never
 bundled into Android. Playlists are stored server-side in SQLite.
 
+On iPhone or iPad, open your OpenTV server address in Safari. Choose
+**Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap
+**Add**. Launch OpenTV from its icon and sign in. The web app needs a connection
+to the server. An Android phone with local playlists alone cannot serve it.
+
 ```bash
 docker run -d -p 127.0.0.1:8080:8080 -v opentv-data:/data \
   -e OPENTV_AUTH_ENCRYPTION_KEY='PASTE_32_BYTE_KEY' \

@@ -88,9 +88,19 @@ export function useMediaElement(opts: {
       if (remuxRef.current) { onRemuxDied(); return; }
       onNativeError();
     };
+    // iPhone's native fullscreen presents only the video, outside our cue overlay.
+    let nativeFullscreen = false;
+    const setNativeFullscreen = (enabled: boolean) => {
+      nativeFullscreen = enabled;
+      if (hlsRef.current) hlsRef.current.subtitleDisplay = enabled;
+      for (const track of Array.from(video.textTracks)) {
+        if (track.kind !== 'captions' && track.kind !== 'subtitles') continue;
+        if (track.mode !== 'disabled') track.mode = enabled ? 'showing' : 'hidden';
+      }
+    };
     // Browser-exposed tracks (native HLS, mp4/webm); hls.js reports its own instead.
     const readNativeTracks = () => {
-      if (hlsRef.current || remuxRef.current) return;
+      if (hlsRef.current || nativeFullscreen) return;
       const text = Array.from(video.textTracks ?? []).filter(
         (track) => track.kind === 'subtitles' || track.kind === 'captions',
       );
@@ -101,16 +111,19 @@ export function useMediaElement(opts: {
       const audioNames = audio.map((track, i) => track.label || track.language || t('player.audioN', { n: i + 1 }));
       const subtitleNames = text.map((track, i) => track.label || track.language || t('player.subtitlesN', { n: i + 1 }));
       const chosen = chosenTracks?.current;
-      const selectedAudio = matchingTrack(chosen?.audio ?? null, chosen?.audioLabel, audioNames);
-      if (selectedAudio != null && selectedAudio >= 0) {
-        audio.forEach((track, i) => { if (track.enabled !== (i === selectedAudio)) track.enabled = i === selectedAudio; });
-      }
       const selectedSubtitle = matchingTrack(chosen?.subs ?? null, chosen?.subtitleLabel, subtitleNames);
       if (selectedSubtitle != null) {
         text.forEach((track, i) => {
           const mode = i === selectedSubtitle ? 'hidden' : 'disabled';
           if (track.mode !== mode) track.mode = mode;
         });
+      }
+      // Safari owns the text tracks even for a remux. Keep the server's menus
+      // and audio selection since the playlist contains only the chosen audio.
+      if (remuxRef.current) return;
+      const selectedAudio = matchingTrack(chosen?.audio ?? null, chosen?.audioLabel, audioNames);
+      if (selectedAudio != null && selectedAudio >= 0) {
+        audio.forEach((track, i) => { if (track.enabled !== (i === selectedAudio)) track.enabled = i === selectedAudio; });
       }
       setTracks({
         audio: {
@@ -139,6 +152,8 @@ export function useMediaElement(opts: {
       ['ended', onEnded],
       ['error', onError],
       ['loadedmetadata', readNativeTracks],
+      ['webkitbeginfullscreen', () => setNativeFullscreen(true)],
+      ['webkitendfullscreen', () => setNativeFullscreen(false)],
     ];
     listeners.forEach(([event, listener]) => video.addEventListener(event, listener));
     video.textTracks?.addEventListener?.('addtrack', readNativeTracks);
