@@ -22,12 +22,18 @@ const displayed = (user: AdminUser) => user.displayName || user.username;
 
 const grantsApply = (user: AdminUser) => user.effectiveRole !== 'ADMIN';
 
-function UserTags({ user, self, statusOnly = false }: { user: AdminUser; self: boolean; statusOnly?: boolean }) {
+function UserAvatar({ user, self }: { user: AdminUser; self: boolean }) {
+  // A stable tint stays with this account through filtering and detail navigation.
+  const tone = self ? 0 : 1 + Array.from(user.username).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 5, 0);
+  return <span className="admin-avatar" data-tone={tone} aria-hidden="true">{initials(user)}</span>;
+}
+
+function UserTags({ user, self }: { user: AdminUser; self: boolean }) {
   return (
     <div className="admin-user-tags">
-      {self && !statusOnly && <span className="pill strong">{c('you')}</span>}
+      {self && <span className="pill strong">{c('you')}</span>}
       <span className={`pill${statusTone(user.status)}`}>{statusLabel(user.status)}</span>
-      {!statusOnly && user.effectiveRole === 'ADMIN' && <span className="pill strong">{c('adminShort')}</span>}
+      {user.effectiveRole === 'ADMIN' && <span className="pill strong">{c('adminShort')}</span>}
     </div>
   );
 }
@@ -41,9 +47,10 @@ export function UsersPanel({ users, playlists, onOpen }: {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('ALL');
 
+  const refresh = <IconBtn name="refresh" className="admin-refresh" label={c('refresh')} onClick={users.reload} />;
   if (users.data === null) return <AdminSectionFeedback state={users} />;
-  const all = users.data ?? [];
-  if (all.length === 0) return <><AdminSectionFeedback state={users} /><EmptyState title={c('noUsers')} subtitle={c('noUsersBody')} /></>;
+  const all = users.data;
+  if (all.length === 0) return <>{refresh}<AdminSectionFeedback state={users} /><EmptyState title={c('noUsers')} subtitle={c('noUsersBody')} /></>;
 
   const names = new Map(playlists.map((playlist) => [playlist.id, playlist.name]));
   const access = (user: AdminUser) => !grantsApply(user)
@@ -76,33 +83,35 @@ export function UsersPanel({ users, playlists, onOpen }: {
           selected={status}
           onSelect={setStatus}
         />
+        {refresh}
       </div>
-      <p className="admin-results" role="status">{c('usersShown', { count: visible.length, total: all.length })}</p>
+      <p className={needle || status !== 'ALL' ? 'admin-results' : 'sr-only'} role="status">{c('usersShown', { count: visible.length, total: all.length })}</p>
       {visible.length === 0
         ? <EmptyState title={c('noMatches')} subtitle={c('noMatchesBody')} />
         : (
           <div className="admin-user-list">
             <div className="admin-user-columns" aria-hidden="true">
-              <span>{c('accountSection')}</span><span>{c('accessSection')}</span><span>{c('status')}</span>
+              <span>{c('accountSection')}</span><span>{c('role')}</span>
+              <span>{c('status')}</span><span>{c('lastSignIn')}</span>
             </div>
             {visible.map((user) => (
               <button className="admin-user-row" key={user.id} onClick={() => onOpen(user)}>
                 <span className="admin-user-identity">
-                  <span className="admin-avatar" aria-hidden="true">{initials(user)}</span>
+                  <UserAvatar user={user} self={user.id === signedIn?.id} />
                   <span className="body">
                     <span className="name">{displayed(user)}</span>
                     <span className="sub admin-identity-meta">
                       <span>{`@${user.username}`}</span>
                       {user.id === signedIn?.id && <span>{c('you')}</span>}
-                      {user.effectiveRole === 'ADMIN' && <span>{c('adminShort')}</span>}
                     </span>
                   </span>
                 </span>
                 <span className="admin-user-access">
-                  <span>{access(user)}</span>
-                  <span className="sub">{c('lastLogin', { date: dateTime(user.lastLoginAtMs) })}</span>
+                  <span>{roleLabel(user.effectiveRole)}</span>
+                  <span className="sub">{access(user)}</span>
                 </span>
-                <UserTags user={user} self={user.id === signedIn?.id} statusOnly />
+                <span className="admin-status" data-status={user.status}>{statusLabel(user.status)}</span>
+                <span className="admin-last">{dateTime(user.lastLoginAtMs)}</span>
                 <Icon name="chevron" className="sm admin-row-chevron" />
               </button>
             ))}
@@ -528,7 +537,7 @@ export function UserDetail({
       <div className="admin-detail">
         <button className="admin-back btn text" onClick={onBack}><Icon name="back" />{c('backToUsers')}</button>
         <div className="admin-hero">
-          <span className="admin-avatar">{initials(user)}</span>
+          <UserAvatar user={user} self={self} />
           <div className="body">
             <h2 className="name" ref={heading} tabIndex={-1}>{displayed(user)}</h2>
             <div className="sub">{`@${user.username}`}</div>

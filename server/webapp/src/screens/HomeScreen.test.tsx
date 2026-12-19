@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, Channel, ChannelKind } from '../api';
+import { api, Channel, ChannelKind, ChannelListItem, ListingPage } from '../api';
 import { ApiError } from '../api/http';
 import { LibraryProvider } from '../library';
 import { HomeScreen } from './HomeScreen';
@@ -24,6 +24,8 @@ describe('HomeScreen library', () => {
     vi.restoreAllMocks();
     auth.role = 'USER';
     vi.spyOn(api, 'playlists').mockResolvedValue([playlist]);
+    vi.spyOn(api, 'groups').mockResolvedValue([]);
+    vi.spyOn(api, 'favoritesResolved').mockResolvedValue({ live: [], movies: [], series: [] });
     vi.spyOn(api, 'resumeAll').mockResolvedValue([]);
     vi.spyOn(api, 'channel').mockImplementation(async (contentId) => channel(String(contentId)));
     vi.spyOn(api, 'startRefreshJob').mockResolvedValue({ id: 'unused', status: 'SUCCEEDED', result: null });
@@ -45,6 +47,52 @@ describe('HomeScreen library', () => {
     expect(view.getByRole('link', { name: 'Search Evening library' }).getAttribute('href')).toBe('/search/1');
     expect(api.startRefreshJob).not.toHaveBeenCalled();
     expect(api.channel).not.toHaveBeenCalled();
+  });
+
+  it('features unfinished episodes, links to stable playback and expands the queue', async () => {
+    vi.mocked(api.resumeAll).mockResolvedValue(['first', 'second'].map(contentId => ({
+      contentId, positionMs: 120_000, durationMs: 600_000, watched: false, updatedMs: 200,
+    })));
+    vi.mocked(api.channel).mockImplementation(async id => ({
+      ...channel(String(id)), kind: ChannelKind.SERIES, season: 2, episode: 3,
+    }));
+    const view = renderHome();
+    expect((await view.findByRole('link', { name: 'Resume' })).getAttribute('href')).toBe('/watch/first');
+    expect(view.getByRole('link', { name: 'Details' }).getAttribute('href')).toBe('/episode/first');
+    fireEvent.click(view.getByRole('button', { name: 'Show Film second' }));
+    expect(view.getByRole('link', { name: 'Resume' }).getAttribute('href')).toBe('/watch/second');
+    fireEvent.click(view.getByRole('button', { name: 'View all' }));
+    expect(view.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
+    expect(api.groups).not.toHaveBeenCalledWith(1, ChannelKind.MOVIE);
+  });
+
+  it('uses a bounded movie page when the active library has no recent viewing', async () => {
+    vi.mocked(api.groups).mockImplementation(async (_, kind) => kind === ChannelKind.MOVIE
+      ? [{ groupTitle: 'Drama', count: 15 }] : []);
+    const film = { ...channel('catalog'), logo: '/artwork' };
+    const paged: { channels: (id: number, kind: number, group: string, offset: number, limit: number) =>
+      Promise<ListingPage<ChannelListItem>> } = api;
+    vi.spyOn(paged, 'channels').mockResolvedValue({ items: [film], total: 15, offset: 0, limit: 6 });
+    const view = renderHome();
+    expect((await view.findByRole('link', { name: 'Play' })).getAttribute('href')).toBe('/watch/catalog');
+    expect(api.channels).toHaveBeenCalledWith(1, ChannelKind.MOVIE, 'Drama', 0, 6);
+    fireEvent.error(view.container.querySelector('.feature-art')!);
+    expect(view.container.querySelector('.feature-art')).toBeNull();
+    expect(view.getByRole('heading', { name: film.name })).toBeTruthy();
+    expect(api.startRefreshJob).not.toHaveBeenCalled();
+  });
+
+  it('shows favorite live channels with guide data without reading a second live page', async () => {
+    const live = { ...channel('news'), name: 'News channel', kind: ChannelKind.LIVE, tvgId: 'news' };
+    vi.mocked(api.favoritesResolved).mockResolvedValue({ live: [live], movies: [], series: [] });
+    vi.spyOn(api, 'nowAiring').mockResolvedValue({ news: {
+      id: 1, playlistId: 1, tvgId: 'news', title: 'The bulletin', description: null, startMs: 1, endMs: 2,
+    } });
+    const view = renderHome();
+    expect((await view.findByRole('link', { name: /The bulletin/ })).getAttribute('href')).toBe('/watch/news');
+    expect(api.nowAiring).toHaveBeenCalledWith(1, ['news']);
+    expect(api.groups).not.toHaveBeenCalledWith(1, ChannelKind.LIVE);
+    expect(api.startRefreshJob).not.toHaveBeenCalled();
   });
 
   it('caps recent lookups, skips completed films, and retains titles after a catalog removal', async () => {

@@ -52,10 +52,38 @@ contracts); only the UI differs. Server users, grants, activity, sessions, and
 downloads are isolated in the JVM-only `:server-data` database and are never
 bundled into Android. Playlists are stored server-side in SQLite.
 
-On iPhone or iPad, open your OpenTV server address in Safari. Choose
-**Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap
-**Add**. Launch OpenTV from its icon and sign in. The web app needs a connection
-to the server. An Android phone with local playlists alone cannot serve it.
+### Install OpenTV as a web app
+
+Open the **HTTPS** address of your OpenTV server. An Android phone with local
+playlists alone cannot serve the web app. For local testing, the production
+build also works on `http://localhost` on the same machine. Plain HTTP at a LAN
+address and the Vite development server lack the offline shell.
+
+- **iPhone or iPad** — In Safari, tap **Share → Add to Home Screen**, turn on
+  **Open as Web App** if offered, then tap **Add**. See
+  [Apple’s instructions](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios).
+- **Android or desktop** — Choose the browser’s **Install** or **Add to Home
+  Screen** option when available.
+
+Launch OpenTV from its new icon while connected and sign in. Save videos
+inside that app because it may have separate storage from the original tab.
+
+### Watch offline
+
+1. In **Downloads**, wait for the server to finish a movie or episode.
+2. Select **Save offline** and keep the screen open until it says **Saved offline**.
+3. Open **On this device** to test playback. When you launch OpenTV without a
+   connection, it opens your saved videos if any are available.
+
+Offline playback uses the device’s codecs. Try your file before travelling,
+since the server cannot convert it offline. Live TV and browsing need a
+connection. **Save offline** needs browser storage space and writable file
+support ([Safari 26 or newer](https://caniuse.com/mdn-api_filesystemfilehandle_createwritable)
+on iPhone). **Save to device** exports a separate file for an external player.
+Signing out or changing accounts clears access to in-app copies. Clearing
+site data or browser storage eviction can remove them.
+
+### Run the web server
 
 ```bash
 docker run -d -p 127.0.0.1:8080:8080 -v opentv-data:/data \
@@ -71,6 +99,11 @@ version updates are reviewed separately. [FFmpeg build recipes](https://github.c
 Pull and recreate the container to use a refreshed image.
 Dependabot checks the Docker, Gradle, npm and GitHub Actions dependencies weekly
 and proposes version updates as pull requests.
+
+The production service worker checks and caches a versioned set of app files
+for offline startup. It leaves API responses, streams and downloaded videos
+out of that cache. Serve the built assets unchanged through any reverse proxy.
+Close all OpenTV windows and reopen online to pick up a waiting worker update.
 
 The server has local password authentication with MFA, OIDC SSO, revocable
 bearer sessions, users, roles, and playlist assignments. The web client keeps

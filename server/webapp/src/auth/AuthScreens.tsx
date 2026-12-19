@@ -90,6 +90,7 @@ export function LoginScreen() {
   const [searchParams] = useSearchParams();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState<string | null>(
     searchParams.get('auth') === 'pending'
@@ -128,6 +129,7 @@ export function LoginScreen() {
   const deviceLinkEnabled = auth.capabilities.deviceLinkEnabled;
   // Setup stays reachable without competing with the sign-in form.
   const bootstrapOffered = auth.capabilities.bootstrapRequired;
+  const useChooser = oidcEnabled && passwordEnabled && !passwordOpen;
   const otherMethods = passkeyEnabled || oidcEnabled || deviceLinkEnabled;
 
   const form = (setFlow: (flow: AuthFlow) => void) => {
@@ -178,15 +180,20 @@ export function LoginScreen() {
     };
     const methods = (
       <div className="auth-methods">
-        {passkeyEnabled && (
-          <button className={`btn${passwordEnabled ? ' tonal' : ''}`} type="button" disabled={busy} onClick={() => void passkey()}>
-            <Icon name="key" />{busy ? tx('working') : tx('usePasskey')}
+        {oidcEnabled && (
+          <button className={passwordOpen ? 'btn tonal' : 'btn'} type="button" disabled={busy} onClick={startOidc}>
+            <Icon name="key" />{tx('sso')}
           </button>
         )}
-        {oidcEnabled && (
-          <button className={`btn${passwordEnabled || passkeyEnabled ? ' tonal' : ''}`} type="button" disabled={busy} onClick={startOidc}>
-            <Icon name="link" />{tx('sso')}
+        {passkeyEnabled && (
+          <button className={passwordEnabled || oidcEnabled ? 'btn tonal' : 'btn'}
+                  type="button" disabled={busy} onClick={() => void passkey()}>
+            <Icon name="lock" />{busy ? tx('working') : tx('usePasskey')}
           </button>
+        )}
+        {useChooser && (
+          <button type="button" className="auth-method-link" disabled={busy}
+                  onClick={() => setPasswordOpen(true)}>{tx('usePassword')}</button>
         )}
         {deviceLinkEnabled && (
           <Link className="auth-method-link" to="/login/device">
@@ -198,10 +205,10 @@ export function LoginScreen() {
     return (
       <form className="auth-step auth-login" aria-busy={busy} onSubmit={(event) => void submit(event)}>
         <ErrorNotice message={error} />
-        {passwordEnabled && (
+        {passwordEnabled && !useChooser && (
           <>
             <TextField label={tx('username')} value={username} onChange={setUsername}
-                       autoComplete="username" />
+                       autoComplete="username" autoFocus={passwordOpen} />
             <div className="auth-password-field">
               <TextField label={tx('password')} value={password} onChange={setPassword}
                          type={passwordVisible ? 'text' : 'password'} autoComplete="current-password" />
@@ -217,7 +224,7 @@ export function LoginScreen() {
             </button>
           </>
         )}
-        {otherMethods && (passwordEnabled ? (
+        {otherMethods && (passwordEnabled && !useChooser ? (
           <section className="auth-alternatives" aria-labelledby="sign-in-methods">
             <h2 id="sign-in-methods">{tx('otherSignInMethods')}</h2>
             {methods}

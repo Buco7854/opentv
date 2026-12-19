@@ -129,9 +129,9 @@ export function AccountWorkspace() {
   return <div className="account-workspace">
     <ScreenHeader compact title={c('title')} subtitle={<span className="subtitle">{user?.displayName || user?.username}{user?.displayName && user.username && ` · @${user.username}`}</span>} />
     <WorkspaceNavigation label={c('navigation')} active={section} className="account-navigation" destinations={[
-      { id: 'security', label: c('security'), to: '/security', icon: 'lock' },
-      { id: 'progress', label: c('progress'), to: '/security/progress', icon: 'play' },
-      { id: 'sessions', label: c('sessions'), to: '/security/sessions', icon: 'phone' },
+      { id: 'security', label: c('security'), to: '/security' },
+      { id: 'progress', label: c('progress'), to: '/security/progress' },
+      { id: 'sessions', label: c('sessions'), to: '/security/sessions' },
     ]} />
     {section === 'security' ? <SecurityScreen embedded /> : section === 'progress' ? <AccountProgressSection /> : <AccountSessionsSection />}
   </div>;

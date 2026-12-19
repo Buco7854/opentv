@@ -8,8 +8,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,7 +18,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -26,6 +25,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import com.buco7854.opentv.core.model.HubSource
+import com.buco7854.opentv.core.model.ChannelKind
+import com.buco7854.opentv.source.CatalogItem
+import com.buco7854.opentv.source.ContentRef
 import com.buco7854.opentv.ui.shell.ConnectedServerCard
 import com.buco7854.opentv.ui.hub.HubWorkspaceState
 import com.buco7854.opentv.ui.hub.ServerWorkspaceHeader
@@ -37,6 +39,7 @@ import com.buco7854.opentv.ui.hub.UrlEntryStep
 import com.buco7854.opentv.ui.hub.PasswordStep
 import com.buco7854.opentv.source.SourceId
 import com.buco7854.opentv.ui.shell.DockSection
+import com.buco7854.opentv.ui.shell.LibraryRail
 import com.buco7854.opentv.ui.shell.OpenTvDock
 import com.buco7854.opentv.ui.shell.OpenTvMasthead
 import com.buco7854.opentv.ui.shell.PlaylistPickerContent
@@ -61,6 +64,48 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeRenderingTest {
+    @Test
+    fun `the showcase offers search resume details and live without opening a source`() {
+        val source = SourceId.Hub(1, 2)
+        val episode = CatalogItem(
+            ContentRef.HubContent("episode"), "The long way home", null, ChannelKind.SERIES, "Drama",
+            season = 1, episode = 3, progress = .55f,
+        )
+        val film = CatalogItem(ContentRef.HubContent("film"), "The crossing", null, ChannelKind.MOVIE, "Cinema", progress = .25f)
+        val live = CatalogItem(ContentRef.HubContent("station"), "Summit", null, ChannelKind.LIVE, "Sports")
+        val feed = HomeFeed(
+            source, recent = listOf(HomeTitle(episode, 21 * 60_000L), HomeTitle(film, 44 * 60_000L)),
+            live = listOf(live), favorites = setOf("station"), loading = false,
+        )
+        var played: CatalogItem? = null
+        var opened: CatalogItem? = null
+        render("home-showcase", dark = true) {
+            Surface(Modifier.fillMaxSize()) {
+                HomeLibrary(listOf(CatalogSourceEntry(source, "My library")), false, 0, false, {}, {}, {}, {}) {
+                    HomeShowcase(feed, {}, {}, { played = it }, { opened = it }, { _, _ -> }, {}, {})
+                }
+            }
+        }.use { screen ->
+            assertNull(played)
+            for (label in listOf("Search your library", "Continue watching", "On now", "TV guide")) {
+                assertTrue("Missing $label", screen.hasText(label))
+            }
+            fun click(label: String) {
+                val control = screen.nodes().first { node ->
+                    node.config.contains(SemanticsActions.OnClick) &&
+                        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+                }
+                assertTrue(control.config[SemanticsActions.OnClick].action!!.invoke())
+            }
+            click("Resume")
+            assertEquals(episode, played)
+            click("Details")
+            assertEquals(episode, opened)
+            click("Summit")
+            assertEquals(live, played)
+        }
+    }
+
     @Test
     fun `rendered Home stays put until the user explicitly opens a source`() {
         var opened: SourceId? = null
@@ -304,10 +349,13 @@ class HomeRenderingTest {
     @Composable
     private fun Library(wide: Boolean, onOpenSource: (SourceId) -> Unit) {
         Scaffold(
-            topBar = { OpenTvMasthead(true, DockSection.HOME, "Family library", true, {}, {}, {}, {}, wide) },
+            topBar = { if (!wide) OpenTvMasthead("Family library", true, {}, {}) },
             bottomBar = { if (!wide) OpenTvDock(true, DockSection.HOME, {}, {}) },
         ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.padding(padding).fillMaxSize()) {
+                if (wide) LibraryRail(
+                    "Family library", true, true, DockSection.HOME, {}, {}, {}, {}, {}, false, false,
+                )
                 HomeLibrary(
                     sources = listOf(
                         CatalogSourceEntry(SourceId.LocalPlaylist(1), "Family library", itemCount = 240),

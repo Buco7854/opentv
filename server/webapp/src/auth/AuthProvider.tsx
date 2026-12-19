@@ -1,5 +1,5 @@
 import {
-  createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState,
+  createContext, lazy, ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import {
@@ -13,6 +13,7 @@ import {
   setProxyCookiesEnabled,
 } from '../api/http';
 import { Spinner } from '../components/Primitives';
+import { hasOfflineVideos, setOfflineOwner } from '../offline/storage';
 import { clearUserActivitySnapshots, setServerSettingsAllowed } from '../hooks';
 import { authApi } from './api';
 import { AuthLayout } from './AuthLayout';
@@ -39,16 +40,28 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const OfflineLibrary = lazy(() => import('../offline/OfflineLibrary').then(m => ({ default: m.OfflineLibrary })));
+
+// An unavailable network can expose the local player, never authenticated routes.
+// In particular, a rejected session or an SSO proxy response is not offline.
+function canWatchOffline(error: unknown) {
+  return isTransportError(error) && !!browserAccessToken() && hasOfflineVideos();
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<AuthPhase>(() => {
     const returnedToken = consumeOidcSessionToken();
-    if (returnedToken) setBrowserAccessToken(returnedToken);
+    if (returnedToken) {
+      setOfflineOwner(null);
+      setBrowserAccessToken(returnedToken);
+    }
     return 'loading';
   });
   const [capabilities, setCapabilities] = useState<AuthCapabilities | null>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [proxyError, setProxyError] = useState(false);
+  const [offline, setOffline] = useState(false);
   const session = useRef<CurrentUser | null>(null);
   const offlineRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const refreshGeneration = useRef(0);
@@ -58,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearTimeout(offlineRetry.current);
     clearUserActivitySnapshots();
     setServerSettingsAllowed(false);
+    setOfflineOwner(null);
     setBrowserAccessToken(null);
     session.current = null;
     setUser(null);
@@ -67,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const installUser = useCallback((next: CurrentUser) => {
     if (session.current?.id !== next.id) clearUserActivitySnapshots();
+    setOfflineOwner(next.id);
     setServerSettingsAllowed(next.role === 'ADMIN');
     session.current = next;
     setUser(next);
@@ -101,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearSession();
         return;
       }
+      setOffline(canWatchOffline(requestError));
       setProxyError(requestError instanceof ApiError && requestError.status === 419);
       setError(errorMessage(requestError));
       setPhase('error');
@@ -129,6 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await refresh();
     } catch (requestError) {
       if (!isActive()) return;
+      setOffline(canWatchOffline(requestError));
       setProxyError(requestError instanceof ApiError && requestError.status === 419);
       setError(errorMessage(requestError));
       setPhase('error');
@@ -147,7 +164,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onStorage = (event: StorageEvent) => {
       // localStorage.clear() is reported with a null key and removes the bearer too.
       if (event.key !== ACCESS_TOKEN_STORAGE_KEY && event.key !== null) return;
-      if (event.key === null || event.newValue == null) {
+      // Ignore queued storage events superseded by a newer login in another tab.
+      if (browserAccessToken() !== event.newValue) return;
+      if (event.newValue == null) {
         clearSession();
         return;
       }
@@ -183,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!flow.sessionToken) throw new Error(tx('authIncomplete'));
     refreshGeneration.current++;
     clearTimeout(offlineRetry.current);
+    setOfflineOwner(null);
     setBrowserAccessToken(flow.sessionToken);
     installUser(flow.user);
   }, [installUser]);
@@ -212,6 +232,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout,
   }), [acceptFlow, capabilities, error, logout, phase, refresh, retry, user]);
 
+  if (phase === 'error' && offline) {
+    return (
+      <Suspense fallback={<Spinner />}>
+        <OfflineLibrary offline onRetry={() => void retry()} />
+      </Suspense>
+    );
+  }
   if (phase === 'error' && proxyError) {
     const enabled = proxyCookiesEnabled();
     return (
@@ -234,6 +261,11 @@ export function useAuth(): AuthContextValue {
   const value = useContext(AuthContext);
   if (!value) throw new Error('useAuth must be used inside AuthProvider');
   return value;
+}
+
+export function OfflineScreen() {
+  const navigate = useNavigate();
+  return <OfflineLibrary onRetry={() => navigate('/downloads', { replace: true })} />;
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {

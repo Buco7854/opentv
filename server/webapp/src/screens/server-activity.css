@@ -1,0 +1,18 @@
+.provider-account, .watching-list {
+  margin: 0 var(--page-inset, 20px);
+  padding-block: 12px 32px;
+  max-width: 860px;
+}
+.provider-account .card, .watching-list .session-card {
+  background: var(--c-panel);
+  border: 1px solid var(--c-hairline);
+  border-radius: 18px;
+}
+.provider-account .kv-row { justify-content: space-between; }
+.provider-account .kv-row + .kv-row { border-top: 1px solid var(--c-hairline); }
+.provider-account .kv-row .v { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+.watching-list { display: grid; gap: 16px; }
+.watching-list .session-card { padding: clamp(16px, 2vw, 24px); }
+.watching-list .actions { flex-wrap: wrap; border-top: 1px solid var(--c-hairline); padding-top: 10px; }
+.watching-list .actions .icon-btn:first-child { background: var(--c-input); }
+.watching-list .actions .icon-btn:last-child { color: var(--c-bad); }

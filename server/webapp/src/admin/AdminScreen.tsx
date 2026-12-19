@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
-import { Icon, IconName } from '../components/Icons';
+import { Icon } from '../components/Icons';
 import { ScreenHeader } from '../components/Primitives';
 import { WorkspaceNavigation } from '../components/WorkspaceNavigation';
 import { AdminUser, adminApi } from './api';
@@ -15,11 +15,11 @@ import './admin.css';
 
 type Section = 'users' | 'template' | 'oidc' | 'downloads';
 
-const SECTIONS: { id: Section; icon: IconName; label: AdminTextKey }[] = [
-  { id: 'users', icon: 'users', label: 'users' },
-  { id: 'template', icon: 'playlist', label: 'defaultPlaylists' },
-  { id: 'oidc', icon: 'link', label: 'pendingSso' },
-  { id: 'downloads', icon: 'download', label: 'sharedDownloads' },
+const SECTIONS: { id: Section; label: AdminTextKey }[] = [
+  { id: 'users', label: 'users' },
+  { id: 'template', label: 'defaultPlaylists' },
+  { id: 'oidc', label: 'pendingSso' },
+  { id: 'downloads', label: 'sharedDownloads' },
 ];
 
 export function AdminScreen() {
@@ -62,21 +62,26 @@ export function AdminScreen() {
   };
 
   const openUser = users.data?.find((user) => user.id === openUserId) ?? null;
-  const activeState = { users, template, oidc: pending, downloads }[section];
-  const description = {
-    users: 'usersHelp', template: 'templateSummary', oidc: 'oidcHelp', downloads: 'downloadsHelp',
-  } as const;
+  const panel = section === 'users' ? null : {
+    template: { title: c('defaultPlaylists'), help: c('templateSummary'), reload: template.reload },
+    oidc: { title: c('pendingSso'), help: c('oidcHelp'), reload: pending.reload },
+    downloads: { title: c('sharedDownloads'), help: c('downloadsHelp'), reload: downloads.reload },
+  }[section];
 
   return (
     <div className="admin-workspace">
       <ScreenHeader
         compact
         title={c('title')}
-        subtitle={<span className="subtitle">{c('subtitle')}</span>}
+        actions={!openUser && section === 'users' && localAccountProvisioning && (
+          <button className="btn admin-create" aria-label={c('createUser')} onClick={() => setCreateOpen(true)}>
+            <Icon name="add" /><span>{c('createUser')}</span>
+          </button>
+        )}
       />
       <div className="admin-layout">
         <WorkspaceNavigation label={c('title')} active={section} className="admin-navigation"
-          destinations={SECTIONS.map(({ id, icon, label }) => ({ id, icon, label: c(label), to: id === 'users' ? '/admin' : `/admin?section=${id}`, count: id === 'oidc' ? pending.data?.length : undefined }))} />
+          destinations={SECTIONS.map(({ id, label }) => ({ id, label: c(label), to: id === 'users' ? '/admin' : `/admin?section=${id}`, count: id === 'oidc' ? pending.data?.length : undefined }))} />
         <div className="admin-main">
           {openUser && (
             <UserDetail
@@ -96,18 +101,15 @@ export function AdminScreen() {
             <p>{c('errorNotFound')}</p><button className="btn text" onClick={() => setOpenUserId(null, true)}>{c('backToUsers')}</button>
           </div>}
           <div hidden={openUser !== null}>
-            <header className="admin-section-heading">
+            {panel && <header className="admin-section-heading">
               <div>
-                <h2>{c(SECTIONS.find(({ id }) => id === section)!.label)}</h2>
-                <p className="admin-hint">{c(description[section])}</p>
+                <h2>{panel.title}</h2>
+                <p className="admin-hint">{panel.help}</p>
               </div>
               <div className="admin-heading-actions">
-                <button className="btn text" onClick={activeState.reload}><Icon name="refresh" /><span>{c('refresh')}</span></button>
-                {section === 'users' && localAccountProvisioning && (
-                  <button className="btn" onClick={() => setCreateOpen(true)}><Icon name="add" />{c('createUser')}</button>
-                )}
+                <button className="btn text" onClick={panel.reload}><Icon name="refresh" /><span>{c('refresh')}</span></button>
               </div>
-            </header>
+            </header>}
             <div hidden={section !== 'users'}>
               {!openUser && !localAccountProvisioning && (
                 <p className="admin-hint admin-provisioning-note">
@@ -117,23 +119,23 @@ export function AdminScreen() {
               <UsersPanel users={users} playlists={playlists.data ?? []}
                           onOpen={(user) => { userOpener.current = document.activeElement as HTMLElement; setOpenUserId(user.id); }} />
             </div>
-          {section === 'template' && (
-            <TemplatePanel playlists={playlists} template={template} />
-          )}
+            {section === 'template' && (
+              <TemplatePanel playlists={playlists} template={template} />
+            )}
             {section === 'oidc' && (
-            <OidcPanel
-              pending={pending}
-              users={users}
-              onApproved={(identity, user) => {
-                pending.set((current) => current?.filter((item) =>
-                  item.issuer !== identity.issuer || item.subject !== identity.subject) ?? current);
-                upsertUser(user);
-              }}
-            />
-          )}
-          {section === 'downloads' && (
-            <DownloadsPanel downloads={downloads} users={users.data ?? []} />
-          )}
+              <OidcPanel
+                pending={pending}
+                users={users}
+                onApproved={(identity, user) => {
+                  pending.set((current) => current?.filter((item) =>
+                    item.issuer !== identity.issuer || item.subject !== identity.subject) ?? current);
+                  upsertUser(user);
+                }}
+              />
+            )}
+            {section === 'downloads' && (
+              <DownloadsPanel downloads={downloads} users={users.data ?? []} />
+            )}
           </div>
         </div>
       </div>

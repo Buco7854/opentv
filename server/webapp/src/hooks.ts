@@ -1,7 +1,7 @@
 import {
   Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from 'react';
-import { api, Download, DownloadStatus, ListingPage } from './api';
+import { api, Channel, Download, DownloadStatus, ListingPage, Programme } from './api';
 import { GENERIC, errorMessage, reportError } from './errors';
 import { t } from './i18n';
 import { watchProgressStore } from './watchProgress';
@@ -357,19 +357,32 @@ export function useDownloads(enabled = true): {
 }
 
 /** Stable content ids favorited by the current user in one playlist. */
-export function useFavorites(playlistId: number | null) {
+export function useFavorites(playlistId: number | null, resolveLive = false) {
+  // Home uses the resolved endpoint once for both the live row and favorite buttons.
+  const [live, setLive] = useState<Channel[] | null>(null);
+  const [loadedPlaylist, setLoadedPlaylist] = useState<number | null>(null);
   const [contentIds, setContentIds] = useState<Set<string>>(new Set());
   useEffect(() => {
     let active = true;
     setContentIds(new Set());
+    setLoadedPlaylist(null);
+    setLive(null);
     if (playlistId == null) return () => { active = false; };
-    api.favorites(playlistId)
-      .then((f) => {
-        if (active) setContentIds(new Set(f.map((x) => x.contentId)));
-      })
-      .catch(() => {});
+    const load = async () => {
+      if (resolveLive) {
+        const resolved = await api.favoritesResolved(playlistId);
+        if (!active) return;
+        setLive(resolved.live.slice(0, 6));
+        setContentIds(new Set([...resolved.live, ...resolved.movies, ...resolved.series].map(x => x.contentId)));
+      } else {
+        const rows = await api.favorites(playlistId);
+        if (active) setContentIds(new Set(rows.map(x => x.contentId)));
+      }
+      if (active) setLoadedPlaylist(playlistId);
+    };
+    void load().catch(() => { if (active && resolveLive) setLive([]); });
     return () => { active = false; };
-  }, [playlistId]);
+  }, [playlistId, resolveLive]);
   const contentIdsRef = useRef(contentIds);
   contentIdsRef.current = contentIds;
   const toggle = useCallback((contentId: string) => {
@@ -392,7 +405,7 @@ export function useFavorites(playlistId: number | null) {
       reportError(cause, { [GENERIC]: () => t('favorites.saveFailed') });
     });
   }, [playlistId]);
-  return { favoriteContentIds: contentIds, toggleFavorite: toggle };
+  return { favoriteContentIds: contentIds, toggleFavorite: toggle, live, ready: loadedPlaylist === playlistId && playlistId != null };
 }
 
 /** Stable content id -> watched fraction, from the current user's resume points. */
@@ -409,4 +422,29 @@ export function useWatchProgress(enabled = true): Map<string, number> {
     };
   }, [enabled]);
   return map;
+}
+
+/** Only poll guide data for the channels currently displayed. */
+export function useNowAiring(playlistId: number, decorationTvgIds: string[]) {
+  const [nowAiring, setNowAiring] = useState<Record<string, Programme>>({});
+  const decorationScopeKey = JSON.stringify(decorationTvgIds);
+  // Keep "now airing" rows fresh during long sessions.
+  useEffect(() => {
+    if (decorationTvgIds.length === 0) {
+      setNowAiring({});
+      return;
+    }
+    let cancelled = false;
+    setNowAiring({});
+    const load = () => api.nowAiring(playlistId, decorationTvgIds)
+      .then((d) => { if (!cancelled) setNowAiring(d); })
+      .catch(() => {});
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  // The serialized scope is stable while an unchanged page re-renders.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playlistId, decorationScopeKey]);
+
+  return nowAiring;
 }

@@ -3,6 +3,7 @@
 // and why ffmpeg is copying or transcoding). Covers every client that holds a
 // playback lease, including native Android ones.
 
+import './server-activity.css';
 import { useEffect, useRef, useState } from 'react';
 import { api, RemuxDiag, Session } from '../api';
 import { ChannelLogo, EmptyState, Pill } from '../components/Common';
@@ -154,7 +155,7 @@ export function SessionsScreen() {
         <EmptyState title={t('sessions.emptyTitle')} subtitle={t('sessions.emptySub')} />
       )}
       {sessions && sessions.length > 0 && (
-        <div className="list gap-3">
+        <div className="watching-list">
           {sessions.map((s) => (
             <SessionCard
               key={s.id}

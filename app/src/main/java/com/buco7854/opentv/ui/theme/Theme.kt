@@ -38,6 +38,10 @@ val LocalOtvDark = staticCompositionLocalOf { true }
 /** Shared web/Android accent; each canvas has its own contrast-safe shade. */
 val ViewingAccent: Color
     @Composable @ReadOnlyComposable get() = if (LocalOtvDark.current) Color(0xFF8FA8FF) else Color(0xFF2A4BB8)
+/** Selected navigation and brand. Keep playback progress and focus blue. */
+val NavigationAccent: Color
+    @Composable @ReadOnlyComposable get() = if (LocalOtvDark.current) Color(0xFFFF885D) else Color(0xFFB63C15)
+
 private val GoodDark = Color(0xFF34C759)
 private val GoodLight = Color(0xFF12823B)
 private val BadDark = Color(0xFFF1544B)
@@ -53,56 +57,56 @@ val Coral: Color
 
 private val DarkScheme = darkColorScheme(
     primary = Color(0xFFF5F5F5),
-    onPrimary = Color(0xFF161616),
-    primaryContainer = Color(0xFF282828),
+    onPrimary = Color(0xFF0D0E11),
+    primaryContainer = Color(0xFF24252B),
     onPrimaryContainer = Color(0xFFE8E8E8),
     secondary = GoodDark,
     onSecondary = Color(0xFF04240F),
     // Selected pills (FilterChip) and tonal buttons: solid white on charcoal.
     secondaryContainer = Color(0xFFFFFFFF),
-    onSecondaryContainer = Color(0xFF161616),
+    onSecondaryContainer = Color(0xFF0D0E11),
     tertiary = Color(0xFF8FA8FF),
-    background = Color(0xFF161616),
+    background = Color(0xFF0D0E11),
     onBackground = Color(0xFFF5F5F5),
-    surface = Color(0xFF161616),
+    surface = Color(0xFF0D0E11),
     onSurface = Color(0xFFF5F5F5),
     // Must differ from every surfaceContainer* value, or contentColorFor mis-resolves them.
-    surfaceVariant = Color(0xFF272727),
-    onSurfaceVariant = Color(0xFFA8A8A8),
-    surfaceContainerLowest = Color(0xFF111111),
-    surfaceContainerLow = Color(0xFF1A1A1A),
-    surfaceContainer = Color(0xFF1F1F1F),
-    surfaceContainerHigh = Color(0xFF262626),
-    surfaceContainerHighest = Color(0xFF323232),
+    surfaceVariant = Color(0xFF23242A),
+    onSurfaceVariant = Color(0xFFACADB6),
+    surfaceContainerLowest = Color(0xFF08090C),
+    surfaceContainerLow = Color(0xFF131418),
+    surfaceContainer = Color(0xFF191A1E),
+    surfaceContainerHigh = Color(0xFF222328),
+    surfaceContainerHighest = Color(0xFF303138),
     error = BadDark,
-    outline = Color(0xFF393939),
-    outlineVariant = Color(0xFF2B2B2B),
+    outline = Color(0xFF41424A),
+    outlineVariant = Color(0xFF2D2E34),
 )
 
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF161616),
+    primary = Color(0xFF0D0E11),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFECECEC),
+    primaryContainer = Color(0xFFE9E9EF),
     onPrimaryContainer = Color(0xFF171A20),
     secondary = GoodLight,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFFFFFFF),
     onSecondaryContainer = Color(0xFF171A20),
     tertiary = Color(0xFF2A4BB8),
-    background = Color(0xFFFFFFFF),
+    background = Color(0xFFF7F7F9),
     onBackground = Color(0xFF171A20),
-    surface = Color(0xFFFFFFFF),
+    surface = Color(0xFFF7F7F9),
     onSurface = Color(0xFF171A20),
     surfaceVariant = Color(0xFFEDEDED),
     onSurfaceVariant = Color(0xFF5C5E62),
     surfaceContainerLowest = Color(0xFFFAFAFA),
-    surfaceContainerLow = Color(0xFFF7F7F7),
-    surfaceContainer = Color(0xFFF4F4F4),
-    surfaceContainerHigh = Color(0xFFECECEC),
-    surfaceContainerHighest = Color(0xFFDDDDDD),
+    surfaceContainerLow = Color(0xFFF3F3F7),
+    surfaceContainer = Color(0xFFEFEFF3),
+    surfaceContainerHigh = Color(0xFFE9E9EF),
+    surfaceContainerHighest = Color(0xFFDDDEE4),
     error = BadLight,
     outline = Color(0xFFD0D0D0),
-    outlineVariant = Color(0xFFE4E4E4),
+    outlineVariant = Color(0xFFE2E2E8),
 )
 
 private val Inter = FontFamily(
@@ -143,10 +147,10 @@ private val OpenTvTypography = Typography().let { base ->
 
 private val OpenTvShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(22.dp),
 )
 
 @Composable

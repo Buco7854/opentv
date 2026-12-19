@@ -1,9 +1,9 @@
-// Labeled library navigation: top bar on desktop, bottom bar on touch screens.
+// Labeled library navigation: side rail on desktop, bottom bar on touch screens.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
-  api, DownloadStatus, Playlist, PlaylistCapabilities, PlaylistDeleteEffect,
+  api, ChannelKind, DownloadStatus, Playlist, PlaylistCapabilities, PlaylistDeleteEffect,
   PlaylistDeleteInfo, PlaylistEdit, PlaylistEpgRefreshStatus, PlaylistOperation,
   PlaylistOperationCapability, PlaylistOperationExecution, PlaylistRefreshResult,
 } from '../api';
@@ -72,6 +72,7 @@ function DockButton({ icon, label, active, disabled, dot, prefetch, onClick }: {
 
 export function Dock() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { pathname, search } = useLocation();
   const {
     playlists, playlistPanelOpen: panelOpen, setPlaylistPanelOpen: setPanelOpen,
@@ -110,9 +111,17 @@ export function Dock() {
 
   return (
     <>
-      <header className="library-masthead">
+      <header className={pathname === '/' ? 'library-masthead at-home' : 'library-masthead'}>
         <button className="library-brand" aria-label={`OpenTV · ${t('nav.home')}`} onClick={() => navigate('/')}>
           <Icon name="liveTv" /><span>OpenTV</span>
+        </button>
+        <button className="library-switcher" aria-label={t('playlists.choose')}
+                aria-haspopup="dialog" aria-expanded={choosingPlaylist} disabled={!playlists?.length}
+                onClick={() => { setPanelOpen(false); setChoosingPlaylist((open) => !open); }}>
+          <Icon name="playlist" />
+          <span className="library-switcher-label">
+            <strong>{playlists?.find((playlist) => playlist.id === active)?.name ?? '—'}</strong></span>
+          <Icon name="expandMore" />
         </button>
         <nav className="dock" aria-label={t('nav.navigation')}>
           <DockButton icon="home" label={t('nav.home')} active={pathname === '/'} onClick={() => navigate('/')} />
@@ -122,7 +131,7 @@ export function Dock() {
                       active={pathname === '/favorites'} onClick={() => navigate('/favorites')} />
           <DockButton prefetch="search" icon="search" label={t('nav.search')} disabled={!active}
                       active={pathname.startsWith('/search/')} onClick={() => navigate(`/search/${active}`)} />
-          <button className={`dock-btn library-menu${panelOpen ? ' active' : ''}`}
+          <button className={`dock-btn library-menu${panelOpen || /^\/(admin|security|sessions|settings|downloads|account)(\/|$)/.test(pathname) ? ' active' : ''}`}
                   aria-label={t('nav.more')} aria-haspopup="dialog" aria-expanded={panelOpen}
                   aria-controls="library-panel" onClick={() => { setChoosingPlaylist(false); setPanelOpen(!panelOpen); }}>
             <Icon name={panelOpen ? 'close' : 'more'} />
@@ -130,14 +139,32 @@ export function Dock() {
             {downloading && <span className="dot good" />}
           </button>
         </nav>
-        <button className="library-switcher" aria-label={t('playlists.choose')}
-                aria-haspopup="dialog" aria-expanded={choosingPlaylist} disabled={!playlists?.length}
-                onClick={() => { setPanelOpen(false); setChoosingPlaylist((open) => !open); }}>
-          <Icon name="playlist" />
-          <span className="library-switcher-label"><small>{t('nav.playlists')}</small>
-            <strong>{playlists?.find((playlist) => playlist.id === active)?.name ?? '—'}</strong></span>
-          <Icon name="expandMore" />
-        </button>
+        <div className="rail-shortcuts">
+          <div className="rail-group">
+            <DockButton icon="liveTv" label={t('nav.live')} disabled={!active}
+              onClick={() => navigate(`/browse/${active}?t=${ChannelKind.LIVE}`)} />
+            <DockButton icon="movie" label={t('nav.movies')} disabled={!active}
+              onClick={() => navigate(`/browse/${active}?t=${ChannelKind.MOVIE}`)} />
+            <DockButton icon="videoLib" label={t('nav.series')} disabled={!active}
+              onClick={() => navigate(`/browse/${active}?t=${ChannelKind.SERIES}`)} />
+          </div>
+          <div className="rail-group">
+            <DockButton icon="download" prefetch="downloads" label={t('nav.downloads')}
+              active={pathname === '/downloads'} dot={downloading ? 'good' : undefined}
+              onClick={() => navigate('/downloads')} />
+            <DockButton icon="settings" prefetch="settings" label={t('nav.settings')}
+              active={pathname === '/settings'} onClick={() => navigate('/settings')} />
+            {user?.role === 'ADMIN' && (
+              <DockButton icon="users" label={t('nav.administration')}
+                active={pathname === '/admin'} onClick={() => navigate('/admin')} />
+            )}
+            <button type="button" className="rail-account" onClick={() => navigate('/security')}>
+              <span aria-hidden="true">{(user?.displayName || user?.username || 'O').trim().slice(0, 1).toUpperCase()}</span>
+              <strong>{user?.displayName || user?.username}</strong>
+              <Icon name="chevron" />
+            </button>
+          </div>
+        </div>
       </header>
 
       {choosingPlaylist && <PlaylistChooser playlists={playlists} activeId={active}

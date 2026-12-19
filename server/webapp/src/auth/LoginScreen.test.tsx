@@ -73,6 +73,18 @@ describe('LoginScreen', () => {
     expect(screen.queryByRole('link', { name: 'Activate an account' })).toBeNull();
   });
 
+  it('offers SSO and passkeys first and opens the full password form on request', () => {
+    capabilities.mockReturnValue(caps({ oidcEnabled: true }));
+    renderLogin();
+    expect(screen.getByRole('button', { name: /single sign-on/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /passkey/ })).toBeTruthy();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Username'));
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Activate an account' })).toBeTruthy();
+  });
+
   it('does not add a disclosure when password is the only available method', () => {
     capabilities.mockReturnValue(caps({ passkeyLoginEnabled: false, deviceLinkEnabled: false }));
     renderLogin();

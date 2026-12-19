@@ -20,7 +20,7 @@ import {
 import { PosterGrid } from '../components/PosterGrid';
 import { reportError, reportErrorAs, reportSuccess } from '../errors';
 import {
-  useAsync, useDownloads, useFavorites, useGuideIds, usePaged, useServerPaged, useWatchProgress,
+  useAsync, useDownloads, useFavorites, useGuideIds, useNowAiring, usePaged, useServerPaged, useWatchProgress,
 } from '../hooks';
 import { t } from '../i18n';
 import { starRating } from '../lib/format';
@@ -61,7 +61,6 @@ export function BrowseScreen() {
   const [grid, setGrid] = useState(prefs.gridBrowse);
   const [guideChannel, setGuideChannel] = useState<ChannelListItem | null>(null);
   const [correctingGroup, setCorrectingGroup] = useState<string | null>(null);
-  const [nowAiring, setNowAiring] = useState<Record<string, Programme>>({});
 
   const isXtreamNative = detail?.isXtreamNative ?? false;
   const setTabGroup = useCallback((tabIndex: number, g: string | null, replace = false) => {
@@ -103,7 +102,7 @@ export function BrowseScreen() {
       : [],
     [pagedChannels.pageItems, tab],
   );
-  const decorationScopeKey = JSON.stringify(decorationTvgIds);
+  const nowAiring = useNowAiring(playlistId, decorationTvgIds);
   const { guideIds, reload: reloadGuideIds } = useGuideIds(playlistId, decorationTvgIds);
 
   // Background refresh (throttled server-side). Queued as a job and polled rather than
@@ -151,24 +150,6 @@ export function BrowseScreen() {
     },
     `xtream:${listingKey}:${isXtreamNative}`,
   );
-
-  // Keep "now airing" rows fresh during long sessions.
-  useEffect(() => {
-    if (decorationTvgIds.length === 0) {
-      setNowAiring({});
-      return;
-    }
-    let cancelled = false;
-    setNowAiring({});
-    const load = () => api.nowAiring(playlistId, decorationTvgIds)
-      .then((d) => { if (!cancelled) setNowAiring(d); })
-      .catch(() => {});
-    load();
-    const timer = setInterval(load, 60_000);
-    return () => { cancelled = true; clearInterval(timer); };
-  // The serialized scope is stable while an unchanged page re-renders.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playlistId, decorationScopeKey]);
 
   const matches = useCallback(
     (s: string) => !filter.trim() || s.toLowerCase().includes(filter.trim().toLowerCase()),

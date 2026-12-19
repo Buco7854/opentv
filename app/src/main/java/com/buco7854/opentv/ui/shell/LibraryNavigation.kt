@@ -1,6 +1,17 @@
 package com.buco7854.opentv.ui.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.VideoLibrary
+import com.buco7854.opentv.core.model.ChannelKind
+import com.buco7854.opentv.ui.theme.NavigationAccent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -58,7 +69,7 @@ import com.buco7854.opentv.R
 import com.buco7854.opentv.ui.theme.LocalOtvDark
 import com.buco7854.opentv.ui.theme.ViewingAccent
 
-internal val LibraryControlShape = RoundedCornerShape(8.dp)
+internal val LibraryControlShape = RoundedCornerShape(14.dp)
 
 /** The same antenna-and-screen outline used by the web masthead. */
 private val OpenTvMark = ImageVector.Builder("OpenTV", 24.dp, 24.dp, 24f, 24f).apply {
@@ -98,7 +109,8 @@ internal fun libraryControlStyle(
         background = if (enabled && (active || hovered || pressed)) press else base,
         foreground = when {
             !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f)
-            active || hovered || focused -> MaterialTheme.colorScheme.onSurface
+            active -> NavigationAccent
+            hovered || focused -> MaterialTheme.colorScheme.onSurface
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         focus = if (enabled && focused) ViewingAccent else Color.Transparent,
@@ -112,10 +124,11 @@ internal fun Modifier.libraryControl(
     enabled: Boolean = true,
     active: Boolean = false,
     role: Role = Role.Button,
+    shape: RoundedCornerShape = LibraryControlShape,
     onClick: () -> Unit,
-): Modifier = clip(LibraryControlShape)
+): Modifier = clip(shape)
     .background(style.background)
-    .border(2.dp, style.focus, LibraryControlShape)
+    .border(2.dp, style.focus, shape)
     .onFocusChanged { style.onFocusChanged(it.isFocused) }
     .then(
         if (role == Role.Tab) Modifier.selectable(active, interaction, indication = null, enabled = enabled, role = role, onClick = onClick)
@@ -127,6 +140,8 @@ enum class DockSection(val labelRes: Int) {
     HOME(R.string.common_home), BROWSE(R.string.common_browse), FAVORITES(R.string.common_favorites),
     SEARCH(R.string.common_search), MORE(R.string.common_more);
 
+    val role get() = if (this == MORE) Role.Button else Role.Tab
+
     val icon get() = when (this) {
         HOME -> Icons.Outlined.Home
         BROWSE -> Icons.Outlined.GridView
@@ -136,112 +151,148 @@ enum class DockSection(val labelRes: Int) {
     }
 }
 
-/** Five separated targets: 320px - 16px outer padding - 4×8px gaps = 5×54.4px. */
+private fun DockSection.enabled(hasPlaylist: Boolean) =
+    hasPlaylist || (this != DockSection.BROWSE && this != DockSection.SEARCH)
+
 @Composable
 fun OpenTvDock(
     hasActivePlaylist: Boolean,
     activeSection: DockSection?,
     onOpenPanel: () -> Unit,
     onSection: (DockSection) -> Unit,
-    wide: Boolean = false,
 ) {
-    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-        if (!wide) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
-            modifier = Modifier.then(if (wide) Modifier else Modifier.fillMaxWidth().navigationBarsPadding())
-                .padding(horizontal = if (wide) 0.dp else 8.dp, vertical = if (wide) 0.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
-        ) {
-            DockSection.entries.forEach { section ->
-                NavigationDestination(
-                    section = section,
-                    active = activeSection == section,
-                    enabled = hasActivePlaylist || section !in setOf(DockSection.BROWSE, DockSection.SEARCH),
-                    wide = wide,
-                    onClick = { if (section == DockSection.MORE) onOpenPanel() else onSection(section) },
-                    modifier = if (wide) Modifier else Modifier.weight(1f),
-                )
-            }
+    val capsule = RoundedCornerShape(36.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+            .padding(horizontal = if (LocalConfiguration.current.screenWidthDp < 360) 2.dp else 12.dp, vertical = 8.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainer, capsule)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, capsule)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        DockSection.entries.forEach { section ->
+            DockButton(
+                section = section,
+                active = activeSection == section,
+                enabled = section.enabled(hasActivePlaylist),
+                onClick = { if (section == DockSection.MORE) onOpenPanel() else onSection(section) },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
 
 @Composable
-internal fun NavigationDestination(
+private fun DockButton(
     section: DockSection,
     active: Boolean,
     enabled: Boolean,
-    wide: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val style = libraryControlStyle(active, enabled, interaction)
-    val control = modifier.heightIn(min = if (wide) 48.dp else 56.dp)
-        .libraryControl(style, interaction, enabled, active, if (section == DockSection.MORE) Role.Button else Role.Tab, onClick)
-    if (wide) {
-        Row(control.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(section.icon, null, Modifier.size(18.dp), tint = style.foreground)
-            Text(stringResource(section.labelRes), style = MaterialTheme.typography.labelLarge, color = style.foreground)
-        }
-    } else {
-        Column(
-            control.padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
-        ) {
-            Icon(section.icon, null, Modifier.size(22.dp), tint = style.foreground)
-            Text(stringResource(section.labelRes), style = MaterialTheme.typography.labelSmall,
-                fontSize = if (LocalConfiguration.current.screenWidthDp < 360) 10.sp else 11.sp, lineHeight = 16.sp,
-                color = style.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    val control = modifier.heightIn(min = 52.dp)
+        .libraryControl(style, interaction, enabled, active, section.role,
+            shape = RoundedCornerShape(28.dp), onClick = onClick)
+    Column(
+        control.padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Icon(section.icon, null, Modifier.size(22.dp), tint = style.foreground)
+        Text(stringResource(section.labelRes), style = MaterialTheme.typography.labelSmall,
+            fontSize = if (LocalConfiguration.current.screenWidthDp < 360) 10.sp else 11.sp, lineHeight = 16.sp,
+            color = style.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Same global brand / navigation / source regions as the browser masthead. */
+@Composable
+private fun LibraryBrand(onHome: () -> Unit) {
+    val brandInteraction = remember { MutableInteractionSource() }
+    val style = libraryControlStyle(false, true, brandInteraction)
+    val description = "OpenTV · ${stringResource(R.string.common_home)}"
+    Row(
+        Modifier.heightIn(min = 48.dp).libraryControl(style, brandInteraction, onClick = onHome)
+            .semantics { contentDescription = description }.padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(OpenTvMark, null, Modifier.size(26.dp), tint = NavigationAccent)
+        Text("OpenTV", style = MaterialTheme.typography.titleMedium, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.6).sp)
+    }
+}
+
 @Composable
 fun OpenTvMasthead(
-    hasActivePlaylist: Boolean,
-    activeSection: DockSection?,
     playlistTitle: String?,
     canChoosePlaylist: Boolean,
     onHome: () -> Unit,
     onChoosePlaylist: () -> Unit,
-    onOpenPanel: () -> Unit,
-    onSection: (DockSection) -> Unit,
-    wide: Boolean,
 ) {
-    Column(Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Row(
-                Modifier.widthIn(max = 1180.dp).fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = if (wide) 24.dp else 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (wide) 24.dp else 16.dp),
-            ) {
-                val brandInteraction = remember { MutableInteractionSource() }
-                val style = libraryControlStyle(false, true, brandInteraction)
-                val description = "OpenTV · ${stringResource(R.string.common_home)}"
-                Row(
-                    Modifier.heightIn(min = 48.dp).libraryControl(style, brandInteraction, onClick = onHome)
-                        .semantics { contentDescription = description }.padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(OpenTvMark, null, Modifier.size(25.dp))
-                    Text("OpenTV", style = MaterialTheme.typography.titleMedium, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.6).sp)
-                }
-                if (wide) OpenTvDock(hasActivePlaylist, activeSection, onOpenPanel, onSection, wide = true)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    PlaylistSelector(
-                        title = playlistTitle ?: "—",
-                        onChoose = onChoosePlaylist,
-                        enabled = canChoosePlaylist,
-                        modifier = Modifier.widthIn(max = if (wide) 180.dp else 156.dp),
-                    )
-                }
-            }
+    Row(
+        Modifier.statusBarsPadding().fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LibraryBrand(onHome)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            PlaylistSelector(playlistTitle ?: "—", Modifier.widthIn(max = 180.dp), canChoosePlaylist, onChoosePlaylist)
+        }
+    }
+}
+
+/** A scrollable rail keeps every destination reachable on short TVs and at larger font scales. */
+@Composable
+internal fun LibraryRail(
+    playlistTitle: String?,
+    canChoosePlaylist: Boolean,
+    hasActivePlaylist: Boolean,
+    activeSection: DockSection?,
+    onChoosePlaylist: () -> Unit,
+    onSection: (DockSection) -> Unit,
+    onBrowse: (Int) -> Unit,
+    onDownloads: () -> Unit,
+    onSettings: () -> Unit,
+    downloadsActive: Boolean,
+    settingsActive: Boolean,
+) {
+    Column(
+        Modifier.width(216.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LibraryBrand { onSection(DockSection.HOME) }
+        PlaylistSelector(playlistTitle ?: "—", Modifier.fillMaxWidth(), canChoosePlaylist, onChoosePlaylist)
+        DockSection.entries.forEach { section ->
+            RailShortcut(
+                section.icon, section.labelRes, enabled = section.enabled(hasActivePlaylist),
+                active = section == activeSection && !downloadsActive && !settingsActive,
+                role = section.role, onClick = { onSection(section) },
+            )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        RailShortcut(Icons.Outlined.LiveTv, R.string.browse_kind_live, enabled = hasActivePlaylist) { onBrowse(ChannelKind.LIVE) }
+        RailShortcut(Icons.Outlined.Movie, R.string.common_movies, enabled = hasActivePlaylist) { onBrowse(ChannelKind.MOVIE) }
+        RailShortcut(Icons.Outlined.VideoLibrary, R.string.common_series, enabled = hasActivePlaylist) { onBrowse(ChannelKind.SERIES) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        RailShortcut(Icons.Outlined.Download, R.string.common_downloads, active = downloadsActive, onClick = onDownloads)
+        RailShortcut(Icons.Outlined.Settings, R.string.common_settings, active = settingsActive, onClick = onSettings)
+    }
+}
+
+@Composable
+private fun RailShortcut(icon: ImageVector, label: Int, enabled: Boolean = true, active: Boolean = false, role: Role = Role.Button, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val style = libraryControlStyle(active, enabled, interaction)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).libraryControl(style, interaction, enabled, active, role, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = style.foreground)
+        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = if (active) MaterialTheme.colorScheme.onSurface else style.foreground)
     }
 }

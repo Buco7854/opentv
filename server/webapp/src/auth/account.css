@@ -1,5 +1,9 @@
-.account-workspace { max-width: 860px; margin: 0 auto; }
-.account-section { min-width: 0; padding: 0 24px 32px; }
+.account-section, .account-workspace .security-page {
+  min-width: 0;
+  max-width: 830px;
+  margin: 0 var(--page-inset, 20px);
+}
+.account-section { padding-bottom: 32px; }
 .account-section-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 20px; }
 .account-section-header > div { flex: 1 1 260px; }
 .account-section-header h2 { font: var(--type-title-medium); margin-bottom: 8px; }
@@ -10,10 +14,8 @@
 .account-status { color: var(--c-fg2); font: var(--type-body-medium); margin: 0 0 16px; }
 .account-bulk-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 .account-section .empty { min-height: 240px; padding: 28px 20px; }
-.account-workspace .security-page { max-width: none; }
-.account-workspace .security-content { padding-top: 0; }
+.account-workspace .security-content { padding: 0 0 32px; }
 @media (max-width: 640px) {
-  .account-section { padding: 0 16px 24px; }
   .account-section-header { gap: 4px; margin-bottom: 16px; }
   .account-section-header > div { flex-basis: 100%; }
   .account-section-header > .btn { margin-left: auto; }

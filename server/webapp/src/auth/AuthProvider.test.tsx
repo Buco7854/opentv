@@ -8,6 +8,15 @@ import {
 } from './AuthProvider';
 import { AuthCapabilities, CurrentUser } from './types';
 import { AccountSessionsSection } from './AccountWorkspace';
+import { hasOfflineVideos, setOfflineOwner } from '../offline/storage';
+
+vi.mock('../offline/storage', () => ({
+  hasOfflineVideos: vi.fn(), setOfflineOwner: vi.fn(),
+}));
+vi.mock('../offline/OfflineLibrary', () => ({
+  OfflineLibrary: ({ onRetry }: { onRetry: () => void }) =>
+    <button onClick={onRetry}>Retry from local player</button>,
+}));
 
 vi.mock('./api', () => ({
   authApi: { capabilities: vi.fn(), me: vi.fn(), sessions: vi.fn(), logout: vi.fn() },
@@ -65,13 +74,42 @@ function renderApp() {
 
 describe('RequireAuth', () => {
   beforeEach(() => {
+    vi.mocked(hasOfflineVideos).mockReset().mockReturnValue(false);
+    vi.mocked(setOfflineOwner).mockClear();
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState(null, '', '/');
     vi.mocked(authApi.me).mockReset().mockRejectedValue(signedOut());
   });
 
+  it.each(['capabilities', 'me'] as const)('opens saved videos on a cold network failure at %s and can reconnect', async (endpoint) => {
+    localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, 'saved-session');
+    vi.mocked(hasOfflineVideos).mockReturnValue(true);
+    vi.mocked(authApi.capabilities).mockReset().mockResolvedValue(capabilities());
+    vi.mocked(authApi.me).mockResolvedValue(currentUser());
+    vi.mocked(authApi[endpoint]).mockRejectedValueOnce(offline());
+    renderApp();
+
+    const retry = await screen.findByRole('button', { name: 'Retry from local player' });
+    expect(screen.queryByText('alex')).toBeNull();
+    expect(setOfflineOwner).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(await screen.findByText('alex')).toBeTruthy();
+    expect(setOfflineOwner).toHaveBeenCalledWith('user-1');
+  });
+
+  it('clears local access when the server rejects the saved session', async () => {
+    localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, 'expired');
+    vi.mocked(hasOfflineVideos).mockReturnValue(true);
+    vi.mocked(authApi.capabilities).mockReset().mockResolvedValue(capabilities());
+    renderApp();
+    expect(await screen.findByText('login screen')).toBeTruthy();
+    expect(setOfflineOwner).toHaveBeenCalledWith(null);
+    expect(screen.queryByText('Retry from local player')).toBeNull();
+  });
+
   it('offers an explicit proxy cookie retry on 419 and keeps the existing bearer', async () => {
+    vi.mocked(hasOfflineVideos).mockReturnValue(true);
     localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, 'existing');
     vi.mocked(authApi.capabilities).mockReset()
       .mockRejectedValueOnce(new ApiError('HTTP 419', 419))

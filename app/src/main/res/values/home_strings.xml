@@ -1,0 +1,11 @@
+<resources>
+    <string name="home_search">Search your library</string>
+    <string name="home_continue">Continue watching</string>
+    <string name="home_view_all">View all</string>
+    <string name="home_on_now">On now</string>
+    <string name="home_guide">TV guide</string>
+    <string name="home_details">Details</string>
+    <string name="home_left">%1$s left</string>
+    <string name="home_favorite_error">Could not update favorites.</string>
+    <string name="home_featured">Featured title %1$d</string>
+</resources>

@@ -12,7 +12,7 @@ import { LibraryProvider, useLibrary } from './library';
 import { prefetchReachableScreens } from './prefetch';
 import { PlayerNavigationProvider } from './player/PlayerNavigation';
 import {
-  AuthProvider, AuthReturnHandler, RequireAdmin, RequireAuth, useAuth,
+  AuthProvider, AuthReturnHandler, OfflineScreen, RequireAdmin, RequireAuth, useAuth,
 } from './auth/AuthProvider';
 
 // Screens are feature boundaries. In particular, the watch route owns hls.js,
@@ -188,6 +188,7 @@ export function App() {
         <AppErrorBoundary>
           <Suspense fallback={<RouteFallback />}>
             <Routes>
+              <Route path="/offline" element={<RequireAuth><OfflineScreen /></RequireAuth>} />
               <Route path="/login" element={<LoginScreen />} />
               <Route path="/setup" element={<SetupScreen />} />
               <Route path="/activate" element={<ActivateScreen />} />

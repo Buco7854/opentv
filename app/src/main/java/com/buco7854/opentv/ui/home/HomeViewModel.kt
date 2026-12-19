@@ -8,14 +8,25 @@ import com.buco7854.opentv.core.log.rethrowCancellation
 import com.buco7854.opentv.OpenTvApp
 import com.buco7854.opentv.R
 import com.buco7854.opentv.core.model.Playlist
+import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.diag.ErrorLog
 import com.buco7854.opentv.hub.HubUnauthorizedException
+import com.buco7854.opentv.source.CatalogItem
 import com.buco7854.opentv.source.SourceId
+import com.buco7854.opentv.source.valueOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CatalogSourceEntry(
@@ -72,6 +83,63 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
+
+    private val feedState = MutableStateFlow<HomeFeed?>(null)
+    internal val feed: StateFlow<HomeFeed?> = feedState
+
+    // The shell retains this ViewModel for playlist management. Only an active
+    // Home destination should resolve its rows or collect playback changes.
+    internal fun watchHome(source: SourceId): Job {
+        feedState.value = HomeFeed(source)
+        val catalog = HomeCatalog(graph, source)
+        return viewModelScope.launch(Dispatchers.IO) {
+            suspend fun change(block: (HomeFeed) -> HomeFeed) {
+                currentCoroutineContext().ensureActive()
+                feedState.update { if (it?.source == source) block(it) else it }
+            }
+            suspend fun <T> read(block: suspend () -> T): T? = try {
+                block()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                change { it.copy(failed = true, signedOut = it.signedOut || e is HubUnauthorizedException) }
+                null
+            }
+            launch {
+                val favorites = read { catalog.favorites() }
+                change { it.copy(favorites = favorites?.keys) }
+                val live = favorites?.live.orEmpty().ifEmpty {
+                    read { catalog.firstPage(ChannelKind.LIVE) }.orEmpty()
+                }.distinctBy { it.ref.homeKey }
+                change { it.copy(live = live) }
+                // Schedule text is optional, and never holds back the channel logos.
+                val decorated = read { catalog.withGuide(live) } ?: live
+                change { it.copy(live = decorated) }
+            }
+            graph.catalogProgressUpdates.updates.filter { it.source == source }
+                .map { Unit }.onStart { emit(Unit) }.collectLatest {
+                    val recent = read { catalog.recent() }.orEmpty()
+                    val movies = if (recent.isEmpty()) {
+                        read { catalog.firstPage(ChannelKind.MOVIE) }.orEmpty().map { HomeTitle(it) }
+                    } else emptyList()
+                    change { it.copy(recent = recent, movies = movies, loading = false) }
+                }
+        }
+    }
+
+    internal fun setHomeFavorite(source: SourceId, item: CatalogItem, favorite: Boolean) {
+        viewModelScope.launch {
+            val saved = graph.catalogFor(source).setFavorite(item.ref, favorite).valueOrNull()
+            if (saved == null) {
+                _message.value = str(R.string.home_favorite_error)
+                return@launch
+            }
+            val key = item.ref.homeKey
+            feedState.update { current ->
+                if (current?.source != source || current.favorites == null) current
+                else current.copy(favorites = if (saved) current.favorites + key else current.favorites - key)
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {

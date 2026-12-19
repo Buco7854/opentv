@@ -4,51 +4,58 @@
 
 @layer components {
   .auth-page {
-    @apply flex min-h-dvh flex-col items-center justify-center px-6 py-10;
-    background: var(--c-bg);
+    @apply flex min-h-dvh flex-col items-center justify-center;
+    padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    background: linear-gradient(110deg, #0d0a1333, #08080da6), url('./dusk.svg') center / cover, var(--c-bg);
   }
-
-  .auth-container { @apply flex w-full max-w-[380px] flex-col; }
-  .auth-identity { @apply mb-9 flex flex-col gap-1; }
-  .auth-brand { @apply flex items-center gap-2.5; }
-  .auth-brand .mark {
-    @apply grid size-6 place-items-center text-on-surface;
-    color: var(--c-fg);
+  .auth-container {
+    @apply flex w-full flex-col;
+    max-width: 424px;
+    min-width: 0;
+    padding: clamp(22px, 4vw, 36px);
+    border-radius: clamp(20px, 3vw, 28px);
+    background-color: color-mix(in srgb, var(--c-panel) 92%, transparent);
+    border: 1px solid var(--c-hairline);
+    backdrop-filter: blur(26px);
+    box-shadow: 0 22px 74px #0003;
   }
-  .auth-brand .mark .icon { @apply size-5; stroke-width: 1.8; }
-  .auth-brand .word {
-    font: 600 20px/1 var(--font-sans);
-    letter-spacing: -0.5px;
+  .auth-identity { @apply mb-7 flex flex-col items-center gap-2; }
+  .auth-brand { @apply flex items-center gap-2; }
+  .auth-brand .mark { color: var(--accent-warm); }
+  .auth-brand .mark .icon { width: 30px; height: 30px; stroke-width: 1.8; }
+  .auth-brand .word { font: 730 24px/1 var(--font-sans); letter-spacing: -.055em; }
+  .auth-server {
+    text-align: center;
+    color: var(--c-fg2);
+    overflow-wrap: anywhere;
+    font: var(--type-body-small);
   }
-
-  .auth-server { @apply pl-[34px] text-on-surface-variant; overflow-wrap: anywhere; font: var(--type-body-small); }
   .auth-password-field { position: relative; }
   .auth-password-field .field > input { padding-right: 56px; }
   .auth-password-toggle { @apply absolute right-0.5 bottom-0.5 grid size-11 place-items-center rounded-md text-on-surface-variant; }
   .auth-password-toggle .icon { @apply size-[18px]; }
   .auth-password-toggle:hover { color: var(--c-fg); background: var(--c-press); }
-  .auth-head { @apply mb-6 flex flex-col gap-1.5; }
+  .auth-head { @apply mb-7 flex flex-col gap-2 text-center; }
   .auth-head .eyebrow {
     @apply text-on-surface-variant;
     font: var(--type-label-small);
 
   }
-  .auth-head h1 { font: var(--type-headline-medium); letter-spacing: -0.4px; }
-  .auth-head p { @apply text-on-surface-variant; font: var(--type-body-medium); }
+  .auth-head h1 { font: 650 clamp(25px, 4vw, 30px)/1.18 var(--font-sans); letter-spacing: -.05em; text-wrap: balance; }
+  .auth-head p { @apply text-on-surface-variant; font: var(--type-body-medium); text-wrap: pretty; }
 
   .auth-step { @apply flex flex-col gap-3; }
-  .auth-step > .btn { min-height: 48px; border-radius: 8px; }
-  /* Sign-in has one reading edge and one primary action. Alternate methods keep
-     their own space instead of turning the form into a stack of equal choices. */
-  .auth-login { gap: 20px; }
+  .auth-step > .btn, .auth-methods .btn { height: auto; min-height: 48px; padding: 12px 16px; border-radius: 30px; }
+  .auth-login { gap: 16px; }
   .auth-login .field { display: flex; flex-direction: column; gap: 8px; }
   .auth-login .field > label { position: static; order: -1; font: var(--type-label-large); color: var(--c-fg); }
   .auth-login .field > input { height: 48px; padding-top: 0; border-radius: 8px; }
   .auth-login .field > input:focus-visible { box-shadow: inset 0 0 0 2px var(--c-focus); }
   .auth-methods { display: flex; flex-direction: column; gap: 12px; }
-  .auth-methods .btn { height: auto; min-height: 48px; padding: 12px 16px; border-radius: 8px; }
+  .auth-methods .tonal { border: 1px solid var(--c-hairline); }
+  .auth-method-link:hover { background: var(--c-press); }
   .auth-alternatives { display: grid; gap: 12px; border-top: 1px solid var(--c-hairline); padding-top: 16px; }
-  .auth-alternatives h2 { color: var(--c-fg2); font: var(--type-label-large); }
+  .auth-alternatives h2 { text-align: center; color: var(--c-fg2); font: var(--type-label-large); }
   .auth-method-link { display: flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 8px; border-radius: 8px; font: var(--type-label-large); text-align: center; }
   .auth-method-link .icon { width: 18px; height: 18px; flex: none; }
   .auth-choices { @apply flex flex-col gap-2; }
@@ -57,7 +64,8 @@
 
   .auth-row { @apply flex items-center gap-2; }
   .auth-row .btn { @apply flex-1; }
-  .auth-foot { @apply mt-6 flex flex-col items-center gap-1; }
+  .auth-foot { @apply mt-4 flex flex-col items-center gap-1; border-top: 1px solid var(--c-hairline); padding-top: 10px; }
+  .auth-foot:empty { display: none; }
   .auth-foot .link {
     @apply flex min-h-11 items-center rounded-lg px-2.5 py-2 text-center text-on-surface-variant;
     font: var(--type-label-large);
@@ -142,14 +150,15 @@
   .link-card .actions { @apply flex flex-wrap items-center gap-2; }
   .link-card .actions .btn { @apply w-auto; }
 
-  .security-card { @apply flex flex-col gap-4 rounded-2xl p-5; background: var(--c-panel); }
+  .security-card { @apply flex flex-col gap-4 rounded-2xl p-5; background: var(--c-panel); border: 1px solid var(--c-hairline); }
+  .security-card .btn { border-radius: 24px; }
   .security-page { max-width: 760px; margin: 0 auto; }
   .security-content { display: flex; flex-direction: column; gap: 16px; padding: 0 24px 24px; }
   .security-card > .head > .logo-box { width: 24px; height: 24px; border-radius: 0; background: transparent; }
-  .security-card > .head > .logo-box .icon { width: 20px; height: 20px; color: var(--c-fg2); }
+  .security-card > .head > .logo-box .icon { width: 20px; height: 20px; color: var(--accent-warm); }
   .security-card .head { @apply flex items-start gap-3.5; }
   .security-card .head .body { @apply min-w-0 flex-1; }
-  .security-card .head .title { font: var(--type-title-medium); letter-spacing: -0.1px; }
+  .security-card .head .title { font: var(--type-title-medium); letter-spacing: -.03em; }
   .security-card .head .sub { @apply mt-0.5 text-on-surface-variant; font: var(--type-body-small); }
   .security-card .actions { @apply flex flex-wrap gap-2; }
   .security-card .actions .btn { @apply w-auto; max-width: 100%; height: auto; min-height: 44px; padding-top: 10px; padding-bottom: 10px; }
@@ -167,7 +176,15 @@
 @layer components {
   .auth-page-flow { justify-content: flex-start; padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
   .auth-page-flow .auth-container { max-width: 520px; }
-  .auth-page-flow .auth-identity { margin-bottom: 28px; }
+  @media (max-width: 400px) {
+    .auth-container { padding: 22px 16px; }
+    .auth-codes { grid-template-columns: 1fr; }
+    .security-card { padding: 16px; }
+  }
+  @media (max-height: 640px) {
+    .auth-page-flow .auth-identity { margin-bottom: 16px; }
+    .auth-page-flow .auth-head { margin-bottom: 14px; }
+  }
   .link-approval-content { min-width: 0; }
   .link-approval-content .link-question { overflow-wrap: anywhere; }
   .link-device { display: flex; align-items: flex-start; gap: 12px; }

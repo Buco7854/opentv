@@ -684,7 +684,7 @@ private fun AccountInfoDto.toCatalogAccount() = ProviderAccountInfo(
 private const val REFRESH_POLL_INTERVAL_MS = 500L
 private const val MAX_FAVORITE_DECORATION_CHANNELS = 1_000
 
-private fun ChannelDto.toCatalogItem(progress: Float?, imageUrl: String?) = CatalogItem(
+internal fun ChannelDto.toCatalogItem(progress: Float?, imageUrl: String?) = CatalogItem(
     ref = ContentRef.HubContent(contentId),
     title = name,
     imageUrl = imageUrl,

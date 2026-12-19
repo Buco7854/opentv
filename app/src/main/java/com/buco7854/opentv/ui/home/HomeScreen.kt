@@ -44,10 +44,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.buco7854.opentv.R
 import com.buco7854.opentv.core.model.Playlist
+import com.buco7854.opentv.core.model.ChannelKind
+import com.buco7854.opentv.source.CatalogItem
 import com.buco7854.opentv.source.SourceId
 import com.buco7854.opentv.source.encode
 import com.buco7854.opentv.ui.components.OtvButton
@@ -60,6 +63,12 @@ import com.buco7854.opentv.ui.components.focusHighlight
 /** Home is a stable library overview. Opening a source is always an explicit action. */
 @Composable
 fun HomeScreen(
+    activeSource: SourceId?,
+    onSearch: (SourceId) -> Unit,
+    onLive: (SourceId) -> Unit,
+    onPlay: (SourceId, CatalogItem, Boolean) -> Unit,
+    onOpen: (SourceId, CatalogItem) -> Unit,
+    onSignIn: (SourceId) -> Unit,
     onOpenSource: (SourceId) -> Unit,
     onConnectHub: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
@@ -70,6 +79,14 @@ fun HomeScreen(
     val unreachableHubs by viewModel.unreachableHubs.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val feed by viewModel.feed.collectAsStateWithLifecycle()
+    val sources = homeSources(playlists, catalogSources)
+    val selected = activeSource?.takeIf { id -> sources.any { it.sourceId == id } }
+    var retry by remember { mutableStateOf(0) }
+    LifecycleResumeEffect(selected, retry) {
+        val job = selected?.let(viewModel::watchHome)
+        onPauseOrDispose { job?.cancel() }
+    }
     val snackbar = remember { SnackbarHostState() }
     var showAdd by remember { mutableStateOf(false) }
 
@@ -82,7 +99,7 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         HomeLibrary(
-            sources = homeSources(playlists, catalogSources),
+            sources = sources,
             loading = playlists == null || catalogSourcesLoading,
             unreachableHubs = unreachableHubs,
             busy = busy,
@@ -90,6 +107,20 @@ fun HomeScreen(
             onConnectHub = onConnectHub,
             onAddPlaylist = { showAdd = true },
             onRetry = viewModel::retryCatalogSources,
+            showcase = selected?.let { source ->
+                @Composable {
+                    HomeShowcase(
+                        feed = feed?.takeIf { it.source == source } ?: HomeFeed(source),
+                        onSearch = { onSearch(source) },
+                        onLive = { onLive(source) },
+                        onOpen = { onOpen(source, it) },
+                        onPlay = { onPlay(source, it, it.kind == ChannelKind.LIVE) },
+                        onFavorite = { item, favorite -> viewModel.setHomeFavorite(source, item, favorite) },
+                        onRetry = { retry++ },
+                        onSignIn = { onSignIn(source) },
+                    )
+                }
+            },
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
@@ -119,16 +150,21 @@ internal fun HomeLibrary(
     onConnectHub: () -> Unit,
     onAddPlaylist: () -> Unit,
     onRetry: () -> Unit,
+    showcase: (@Composable () -> Unit)? = null,
 ) {
+    val inset = if (LocalConfiguration.current.screenWidthDp < 640) 16.dp else 24.dp
     LazyVerticalGrid(
         columns = GridCells.Adaptive(300.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.widthIn(max = 1180.dp).fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = if (LocalConfiguration.current.screenWidthDp < 640) 16.dp else 24.dp, vertical = 24.dp),
+        contentPadding = PaddingValues(top = if (showcase == null) 24.dp else 0.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (showcase != null) {
+            item(key = "featured", span = { GridItemSpan(maxLineSpan) }) { showcase() }
+        }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = inset, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     stringResource(if (sources.isEmpty()) R.string.home_library_title else R.string.home_your_playlists),
                     style = MaterialTheme.typography.titleLarge,
@@ -148,7 +184,7 @@ internal fun HomeLibrary(
         if (sources.isNotEmpty()) {
             items(sources, key = { it.sourceId.encode() }) { source ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = inset).heightIn(min = 76.dp)
                         .focusHighlight(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .clickable(role = Role.Button, onClick = { onOpenSource(source.sourceId) })
@@ -184,7 +220,7 @@ internal fun HomeLibrary(
         }
         if (loading) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodyMedium)
                 }
@@ -192,14 +228,14 @@ internal fun HomeLibrary(
         }
         if (unreachableHubs > 0) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
+                Column(Modifier.padding(horizontal = inset)) {
                     Text(stringResource(R.string.home_some_servers_unreachable), style = MaterialTheme.typography.bodyMedium)
                     OtvTextButton(onClick = onRetry) { Text(stringResource(R.string.hub_retry)) }
                 }
             }
         }
         if (!loading || sources.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Box {
+            Box(Modifier.padding(horizontal = inset)) {
                 Column(Modifier.widthIn(max = 400.dp).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (sources.isEmpty() && unreachableHubs == 0) {
                         OtvButton(onClick = onConnectHub, enabled = !busy, modifier = Modifier.fillMaxWidth()) {

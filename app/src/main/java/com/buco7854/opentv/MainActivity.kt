@@ -10,9 +10,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import com.buco7854.opentv.ui.shell.LibraryRail
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -26,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.navigation.NavHostController
@@ -316,20 +316,16 @@ fun AppShell(
         }
     }
 
+    val choosePlaylist = { panelOpen = false; playlistPickerOpen = true }
     Scaffold(
         contentWindowInsets = if (playing) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            if (!dockHidden) {
+            if (!dockHidden && !wideNavigation) {
                 OpenTvMasthead(
-                    hasActivePlaylist = activeSource != null,
-                    activeSection = activeSection,
                     playlistTitle = sourceTitle,
                     canChoosePlaylist = sources.isNotEmpty(),
-                    onHome = { navigateSection(Routes.HOME) },
-                    onChoosePlaylist = { panelOpen = false; playlistPickerOpen = true },
-                    onOpenPanel = { playlistPickerOpen = false; panelOpen = true },
-                    onSection = openSection,
-                    wide = wideNavigation,
+                    onHome = { openSection(DockSection.HOME) },
+                    onChoosePlaylist = choosePlaylist,
                 )
             }
         },
@@ -344,14 +340,30 @@ fun AppShell(
             }
         },
     ) { padding ->
-        androidx.compose.foundation.layout.Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            androidx.compose.foundation.layout.Box(Modifier.then(if (dockHidden) Modifier else Modifier.widthIn(max = 1180.dp)).fillMaxSize()) {
+        Row(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+            if (!dockHidden && wideNavigation) {
+                LibraryRail(
+                    playlistTitle = sourceTitle,
+                    canChoosePlaylist = sources.isNotEmpty(),
+                    hasActivePlaylist = activeSource != null,
+                    activeSection = activeSection,
+                    onChoosePlaylist = choosePlaylist,
+                    onSection = openSection,
+                    onBrowse = { kind -> activeSource?.let { navigateSection(Routes.browse(it, kind)) } },
+                    onDownloads = { navigateSection(Routes.DOWNLOADS) },
+                    onSettings = { navigateSection(Routes.SETTINGS) },
+                    downloadsActive = route == Routes.DOWNLOADS,
+                    settingsActive = route == Routes.SETTINGS,
+                )
+            }
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxSize()) {
                 AppNav(
                     nav,
                     onActivePlaylist = viewModel::setActivePlaylist,
                     sourceAvailability = sourceAvailability,
                     browseKinds = browseKinds,
                     libraryViewModel = libraryViewModel,
+                    activeSource = activeSource,
                     onBrowseKindChanged = { source, kind ->
                         browseKinds = HashMap(browseKinds).apply { put(source.encode(), kind) }
                     },
@@ -413,6 +425,7 @@ internal fun AppNav(
     sourceAvailability: CatalogSourceAvailability?,
     browseKinds: Map<String, Int>,
     libraryViewModel: HomeViewModel,
+    activeSource: SourceId?,
     onBrowseKindChanged: (SourceId, Int) -> Unit,
 ) {
     // Quick fades instead of the default slow cross-fade.
@@ -455,6 +468,14 @@ internal fun AppNav(
         },
     )
 
+    fun playItem(source: SourceId, item: CatalogItem, live: Boolean) {
+        targetFor(
+            sourceId = source, item = item, live = live,
+            localPlaylistId = (source as? SourceId.LocalPlaylist)?.playlistId ?: -1L,
+            localTvgId = item.tvgId,
+        )?.let { nav.navigate(Routes.player(it)) }
+    }
+
     NavHost(
         navController = nav,
         startDestination = Routes.HOME,
@@ -465,6 +486,18 @@ internal fun AppNav(
     ) {
         composable(Routes.HOME) {
             HomeScreen(
+                activeSource = activeSource,
+                onSearch = { nav.navigate(Routes.search(it)) },
+                onLive = { nav.navigate(Routes.browse(it, ChannelKind.LIVE)) },
+                onPlay = ::playItem,
+                onOpen = { source, item ->
+                    when (item.kind) {
+                        ChannelKind.SERIES -> nav.navigate(Routes.episode(source, item.ref))
+                        ChannelKind.MOVIE -> nav.navigate(Routes.movie(source, item.ref))
+                        else -> playItem(source, item, true)
+                    }
+                },
+                onSignIn = { nav.navigate(signInRoute(it)) },
                 viewModel = libraryViewModel,
                 onOpenSource = { source ->
                     if (source is SourceId.LocalPlaylist) {
@@ -590,25 +623,10 @@ internal fun AppNav(
                         ChannelKind.SERIES ->
                             if (item.seriesId != null) nav.navigate(Routes.xtreamSeries(source, item))
                             else nav.navigate(Routes.series(source, item))
-                        else -> targetFor(
-                            sourceId = source,
-                            item = item,
-                            live = true,
-                            localPlaylistId = (source as? SourceId.LocalPlaylist)?.playlistId ?: -1L,
-                            localTvgId = item.tvgId,
-                        )?.let { nav.navigate(Routes.player(it)) }
+                        else -> playItem(source, item, true)
                     }
                 },
-                onPlay = { source, item, live ->
-                    targetFor(
-                        sourceId = source,
-                        item = item,
-                        live = live,
-                        localPlaylistId =
-                            (source as? SourceId.LocalPlaylist)?.playlistId ?: -1L,
-                        localTvgId = item.tvgId,
-                    )?.let { nav.navigate(Routes.player(it)) }
-                },
+                onPlay = ::playItem,
                 onPlayHubCatchup = { source, item, programme ->
                     val hub = source as? SourceId.Hub ?: return@AllFavoritesScreen
                     val content =

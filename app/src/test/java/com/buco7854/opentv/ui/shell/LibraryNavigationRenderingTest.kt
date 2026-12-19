@@ -27,6 +27,7 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -68,6 +69,8 @@ import com.buco7854.opentv.ui.browse.FilterField
 import com.buco7854.opentv.ui.components.ScreenHeader
 import com.buco7854.opentv.ui.home.CatalogSourceEntry
 import com.buco7854.opentv.ui.home.HomeLibrary
+import com.buco7854.opentv.data.prefs.PlayerSettings
+import com.buco7854.opentv.ui.settings.ThemePicker
 import com.buco7854.opentv.ui.theme.OpenTvDesign
 import java.io.File
 import java.time.Duration
@@ -90,6 +93,22 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LibraryNavigationRenderingTest {
+    @Test
+    fun `theme previews expose a single selection and support touch`() {
+        var theme by mutableStateOf(PlayerSettings.THEME_DARK)
+        render("settings-previews", content = {
+            ThemePicker(theme) { theme = it }
+        }).use { screen ->
+            fun selected(label: String) = screen.clickableText(label).config[SemanticsProperties.Selected]
+            assertTrue(selected("Dark"))
+            assertFalse(selected("Light"))
+            screen.tap(screen.clickableText("Light"))
+            assertEquals(PlayerSettings.THEME_LIGHT, theme)
+            assertFalse(selected("Dark"))
+            assertTrue(selected("Light"))
+        }
+    }
+
     @Test
     fun `phone nav hover stays separated from the selected neighbor and touch opens its destination`() {
         var selected: DockSection? = null
@@ -130,13 +149,13 @@ class LibraryNavigationRenderingTest {
     fun `TV nav focus does not grow into its neighbors and remote activation opens the next destination`() {
         var selected: DockSection? = null
         render("nav-tv", width = 1280, height = 720, keyboard = true, content = { Scene(wide = true, onSection = { selected = it }) }).use { screen ->
-            screen.assertSpacedTargets(listOf("Home", "Browse", "Favorites", "Search", "More"), 12f)
+            screen.assertSpacedTargets(listOf("Home", "Browse", "Favorites", "Search", "More"), 12f, vertical = true)
             val homeBefore = screen.destination("Home").boundsInRoot
             screen.focus(screen.destination("Home"))
             screen.awaitFocusRing(screen.destination("Home"))
             screen.capture("nav-tv-focus-home")
             assertEquals(homeBefore, screen.destination("Home").boundsInRoot)
-            screen.key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
             assertTrue(screen.destination("Browse").config.getOrNull(SemanticsProperties.Focused) == true)
             screen.awaitFocusRing(screen.destination("Browse"))
             screen.capture("nav-tv-focus-browse")
@@ -416,7 +435,7 @@ class LibraryNavigationRenderingTest {
             CatalogItem(ContentRef.LocalUrl("https://test.invalid/$index", index.toLong() + 1), "Title $index", null, kind, group)
         } else emptyList()
         Scaffold(
-            topBar = { OpenTvMasthead(true, DockSection.BROWSE, "Family library", true, {}, {}, {}, {}, false) },
+            topBar = { OpenTvMasthead("Family library", true, {}, {}) },
             bottomBar = { OpenTvDock(true, DockSection.BROWSE, {}, {}) },
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
@@ -444,7 +463,7 @@ class LibraryNavigationRenderingTest {
         onToggle: () -> Unit = {},
     ) {
         Scaffold(
-            topBar = { OpenTvMasthead(true, DockSection.BROWSE, "Family library", true, {}, {}, {}, {}, wide) },
+            topBar = { if (!wide) OpenTvMasthead("Family library", true, {}, {}) },
             bottomBar = { if (!wide) OpenTvDock(true, DockSection.BROWSE, {}, {}) },
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -467,10 +486,14 @@ class LibraryNavigationRenderingTest {
         onHome: () -> Unit = {},
     ) {
         Scaffold(
-            topBar = { OpenTvMasthead(hasPlaylist, DockSection.HOME, "Family library", hasPlaylist, onHome, onChoose, {}, onSection, wide) },
+            topBar = { if (!wide) OpenTvMasthead("Family library", hasPlaylist, onHome, onChoose) },
             bottomBar = { if (!wide) OpenTvDock(hasPlaylist, DockSection.HOME, {}, onSection) },
         ) { padding ->
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.padding(padding).fillMaxSize()) {
+                if (wide) LibraryRail(
+                    "Family library", hasPlaylist, hasPlaylist, DockSection.HOME, onChoose,
+                    onSection, {}, {}, {}, downloadsActive = false, settingsActive = false,
+                )
                 HomeLibrary(listOf(CatalogSourceEntry(SourceId.LocalPlaylist(1), "Family library", itemCount = 240)), false, 0, false, {}, {}, {}, {})
             }
         }
@@ -594,10 +617,14 @@ class LibraryNavigationRenderingTest {
                 it.config.getOrNull(SemanticsProperties.Role) in setOf(Role.Tab, Role.Button) &&
                 it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
         }
-        fun assertSpacedTargets(labels: List<String>, gap: Float) {
+        fun assertSpacedTargets(labels: List<String>, gap: Float, vertical: Boolean = false) {
             val targets = labels.map(::destination)
             targets.forEach { assertTrue(it.boundsInRoot.width >= 48f && it.boundsInRoot.height >= 48f) }
-            targets.zipWithNext().forEach { (left, right) -> assertTrue("Crowded $left / $right", right.boundsInRoot.left - left.boundsInRoot.right >= gap - .1f) }
+            targets.zipWithNext().forEach { (first, second) ->
+                val distance = if (vertical) second.boundsInRoot.top - first.boundsInRoot.bottom
+                    else second.boundsInRoot.left - first.boundsInRoot.right
+                assertTrue("Crowded $first / $second", distance >= gap - .1f)
+            }
         }
         fun focus(node: SemanticsNode) {
             view.requestFocus()

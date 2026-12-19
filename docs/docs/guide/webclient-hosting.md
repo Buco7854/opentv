@@ -181,9 +181,13 @@ caches for metadata.
   GPU, use a hardware encoder such as `h264_qsv` or `h264_nvenc`. Live channels
   rely on the browser plus an on-demand audio-only transcode, so an unusual live
   video codec may still fail there.
-- **Downloads** are stored on the server (the `/data` volume), not on the
-  browser's device. Use the save button on a finished download to copy it to the
-  device you are browsing from.
+- **Downloads** start on the server in the `/data` volume. In a supported browser
+  over HTTPS, choose **Save offline** on a completed download, keep the page open
+  until the copy finishes, then open **On this device**. If you installed OpenTV
+  on your Home Screen, save from that app. Offline playback needs a format the
+  browser can decode directly. Signing out or changing accounts clears access
+  to local copies, and browsers can reclaim storage. **Save to device** exports
+  a separate file for use outside OpenTV.
 - The **User-Agent** and download settings are server-wide (they affect how the
   server talks to your provider), not per-browser.
 

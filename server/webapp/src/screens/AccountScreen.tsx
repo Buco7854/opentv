@@ -1,6 +1,7 @@
 // Xtream account: connections hero + detail rows. Open and refresh request live
 // data, while a labelled cached response keeps the screen useful through an outage.
 
+import './server-activity.css';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { api, AccountInfo } from '../api';
@@ -69,7 +70,7 @@ export function AccountScreen() {
         <EmptyState title={t('account.noApiTitle')} subtitle={t('account.noApiSub')} />
       )}
       {isXtream && (
-        <div className="mx-5 pb-8">
+        <div className="provider-account">
           {info === null ? (
             <p className={`mt-10 type-body-medium ${error ? 'text-error' : 'text-on-surface-variant'}`}>
               {error ?? t('account.loading')}

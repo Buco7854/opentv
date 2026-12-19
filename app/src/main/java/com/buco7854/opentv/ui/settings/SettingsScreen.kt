@@ -40,6 +40,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import com.buco7854.opentv.ui.components.SectionTabs
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
@@ -76,6 +78,15 @@ private fun languageLabel(code: String): String =
     else Locale.forLanguageTag(code)
         .getDisplayLanguage(LocalConfiguration.current.locales[0])
         .replaceFirstChar { it.uppercase() }
+
+private enum class SettingsSection(val title: Int) {
+    APPEARANCE(R.string.settings_appearance),
+    PLAYBACK(R.string.settings_playback),
+    TRACKS(R.string.settings_tracks),
+    SUBTITLES(R.string.player_subtitles),
+    DOWNLOADS(R.string.common_downloads),
+    NETWORK(R.string.settings_network),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,111 +132,105 @@ fun SettingsScreen(
             }
             return@Scaffold
         }
-        Column(
-            Modifier
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp)
-        ) {
-            SectionCard(stringResource(R.string.settings_appearance)) {
-                ChipSetting(
-                    label = stringResource(R.string.settings_theme),
-                    options = listOf(
-                        PlayerSettings.THEME_SYSTEM to stringResource(R.string.settings_auto),
-                        PlayerSettings.THEME_DARK to stringResource(R.string.settings_theme_dark),
-                        PlayerSettings.THEME_LIGHT to stringResource(R.string.settings_theme_light),
-                    ),
-                    selected = current.themeMode,
-                    onSelect = { value -> update { copy(themeMode = value) } },
-                    hint = stringResource(R.string.settings_theme_hint),
-                )
+        var selected by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE) }
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            SectionTabs(SettingsSection.entries, selected, 16.dp, { selected = it }) { section, color ->
+                Text(stringResource(section.title), color = color, style = MaterialTheme.typography.labelLarge)
             }
-
-            SectionCard(stringResource(R.string.settings_tracks)) {
-                LanguagePicker(
-                    label = stringResource(R.string.settings_preferred_audio),
-                    value = current.preferredAudioLang,
-                    onSelect = { value -> update { copy(preferredAudioLang = value) } },
-                )
-                Spacer(Modifier.height(12.dp))
-                LanguagePicker(
-                    label = stringResource(R.string.settings_preferred_subtitles),
-                    value = current.preferredTextLang,
-                    onSelect = { value -> update { copy(preferredTextLang = value) } },
-                )
-                Hint(stringResource(R.string.settings_tracks_hint))
-            }
-
-            SectionCard(stringResource(R.string.settings_playback)) {
-                ChipSetting(
-                    label = stringResource(R.string.settings_seek_step),
-                    options = listOf(5, 10, 30).map { it to stringResource(R.string.settings_seconds, it) },
-                    selected = current.seekSeconds,
-                    onSelect = { value -> update { copy(seekSeconds = value) } },
-                )
-                SettingDivider()
-                ChipSetting(
-                    label = stringResource(R.string.settings_buffering),
-                    options = listOf(
-                        PlayerSettings.BUFFER_FAST_START to stringResource(R.string.settings_buffer_fast),
-                        PlayerSettings.BUFFER_BALANCED to stringResource(R.string.settings_buffer_balanced),
-                        PlayerSettings.BUFFER_STABLE to stringResource(R.string.settings_buffer_stable),
-                    ),
-                    selected = current.bufferPreset,
-                    onSelect = { value -> update { copy(bufferPreset = value) } },
-                    hint = stringResource(R.string.settings_buffer_hint),
-                )
-                SettingDivider()
-                ChipSetting(
-                    label = stringResource(R.string.settings_video_scaling),
-                    // androidx.media3.ui.AspectRatioFrameLayout: FIT = 0, FILL = 3, ZOOM = 4
-                    options = listOf(
-                        0 to stringResource(R.string.player_scale_fit),
-                        4 to stringResource(R.string.player_scale_zoom),
-                        3 to stringResource(R.string.player_scale_stretch),
-                    ),
-                    selected = current.resizeMode,
-                    onSelect = { value -> update { copy(resizeMode = value) } },
-                )
-                SettingDivider()
-                SwitchSetting(
-                    label = stringResource(R.string.settings_decoder_fallback),
-                    description = stringResource(R.string.settings_decoder_fallback_desc),
-                    checked = current.decoderFallback,
-                    onChange = { value -> update { copy(decoderFallback = value) } },
-                )
-            }
-
-            SectionCard(stringResource(R.string.common_downloads)) {
-                ChipSetting(
-                    label = stringResource(R.string.settings_simultaneous_downloads),
-                    options = listOf(
-                        PlayerSettings.DOWNLOADS_AUTO to stringResource(R.string.settings_auto),
-                        1 to "1", 2 to "2", 3 to "3",
-                    ),
-                    selected = current.downloadLimit,
-                    onSelect = { value -> update { copy(downloadLimit = value) } },
-                    hint = stringResource(R.string.settings_downloads_hint),
-                )
-                SettingDivider()
-                DownloadLocationSetting(current = current, update = update)
-                SettingDivider()
-                MoveDownloadsSetting(
-                    state = moveDownloads,
-                    onMove = viewModel::moveDownloads,
-                )
-            }
-
-            SectionCard(stringResource(R.string.settings_network)) {
-                UserAgentSetting(current = current, update = update)
-            }
-
-            SectionCard(stringResource(R.string.player_subtitles)) {
-                SubtitleStyleControls(
-                    style = current.subtitleStyle,
-                    onChange = { value -> update { copy(subtitleStyle = value) } },
-                )
+            key(selected) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)
+                ) {
+                    SectionCard(stringResource(if (selected == SettingsSection.APPEARANCE) R.string.settings_theme else selected.title)) {
+                        when (selected) {
+                            SettingsSection.APPEARANCE -> {
+                                ThemePicker(current.themeMode) { value -> update { copy(themeMode = value) } }
+                                Hint(stringResource(R.string.settings_theme_hint))
+                            }
+                            SettingsSection.TRACKS -> {
+                                LanguagePicker(
+                                    label = stringResource(R.string.settings_preferred_audio),
+                                    value = current.preferredAudioLang,
+                                    onSelect = { value -> update { copy(preferredAudioLang = value) } },
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                LanguagePicker(
+                                    label = stringResource(R.string.settings_preferred_subtitles),
+                                    value = current.preferredTextLang,
+                                    onSelect = { value -> update { copy(preferredTextLang = value) } },
+                                )
+                                Hint(stringResource(R.string.settings_tracks_hint))
+                            }
+                            SettingsSection.PLAYBACK -> {
+                                ChipSetting(
+                                    label = stringResource(R.string.settings_seek_step),
+                                    options = listOf(5, 10, 30).map { it to stringResource(R.string.settings_seconds, it) },
+                                    selected = current.seekSeconds,
+                                    onSelect = { value -> update { copy(seekSeconds = value) } },
+                                )
+                                SettingDivider()
+                                ChipSetting(
+                                    label = stringResource(R.string.settings_buffering),
+                                    options = listOf(
+                                        PlayerSettings.BUFFER_FAST_START to stringResource(R.string.settings_buffer_fast),
+                                        PlayerSettings.BUFFER_BALANCED to stringResource(R.string.settings_buffer_balanced),
+                                        PlayerSettings.BUFFER_STABLE to stringResource(R.string.settings_buffer_stable),
+                                    ),
+                                    selected = current.bufferPreset,
+                                    onSelect = { value -> update { copy(bufferPreset = value) } },
+                                    hint = stringResource(R.string.settings_buffer_hint),
+                                )
+                                SettingDivider()
+                                ChipSetting(
+                                    label = stringResource(R.string.settings_video_scaling),
+                                    // androidx.media3.ui.AspectRatioFrameLayout: FIT = 0, FILL = 3, ZOOM = 4
+                                    options = listOf(
+                                        0 to stringResource(R.string.player_scale_fit),
+                                        4 to stringResource(R.string.player_scale_zoom),
+                                        3 to stringResource(R.string.player_scale_stretch),
+                                    ),
+                                    selected = current.resizeMode,
+                                    onSelect = { value -> update { copy(resizeMode = value) } },
+                                )
+                                SettingDivider()
+                                SwitchSetting(
+                                    label = stringResource(R.string.settings_decoder_fallback),
+                                    description = stringResource(R.string.settings_decoder_fallback_desc),
+                                    checked = current.decoderFallback,
+                                    onChange = { value -> update { copy(decoderFallback = value) } },
+                                )
+                            }
+                            SettingsSection.DOWNLOADS -> {
+                                ChipSetting(
+                                    label = stringResource(R.string.settings_simultaneous_downloads),
+                                    options = listOf(
+                                        PlayerSettings.DOWNLOADS_AUTO to stringResource(R.string.settings_auto),
+                                        1 to "1", 2 to "2", 3 to "3",
+                                    ),
+                                    selected = current.downloadLimit,
+                                    onSelect = { value -> update { copy(downloadLimit = value) } },
+                                    hint = stringResource(R.string.settings_downloads_hint),
+                                )
+                                SettingDivider()
+                                DownloadLocationSetting(current = current, update = update)
+                                SettingDivider()
+                                MoveDownloadsSetting(
+                                    state = moveDownloads,
+                                    onMove = viewModel::moveDownloads,
+                                )
+                            }
+                            SettingsSection.NETWORK -> {
+                                UserAgentSetting(current = current, update = update)
+                            }
+                            SettingsSection.SUBTITLES -> {
+                                SubtitleStyleControls(
+                                    style = current.subtitleStyle,
+                                    onChange = { value -> update { copy(subtitleStyle = value) } },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
