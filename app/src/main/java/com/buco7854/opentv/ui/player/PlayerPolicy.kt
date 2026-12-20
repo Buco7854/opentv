@@ -17,6 +17,9 @@ internal fun formatPlaybackClock(milliseconds: Long): String {
     }
 }
 
+internal fun initialResizeMode(portrait: Boolean, preferred: Int): Int =
+    if (portrait) AspectRatioFrameLayout.RESIZE_MODE_FIT else preferred
+
 internal fun nextResizeMode(current: Int): Int = when (current) {
     AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL

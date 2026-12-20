@@ -7,7 +7,7 @@ import { api, Channel, GuideEntry } from '../api';
 import { Icon } from '../components/Icons';
 import { IconBtn } from '../components/Primitives';
 import { t } from '../i18n';
-import { useCssVars } from '../lib/cssVars';
+import { useCssVar } from '../lib/cssVars';
 import { prefs } from '../preferences';
 import { SubtitleStyle } from './PlaybackSheets';
 import { formatPlaybackTime } from './playbackPolicy';
@@ -63,7 +63,7 @@ export function PlayerOverlays({
   onClose: () => void;
   onOpenWatchTogether: () => void;
 }) {
-  const cueScale = useCssVars<HTMLSpanElement>({ '--cue-scale': subStyle.scale });
+  const cueScale = useCssVar<HTMLSpanElement>('--cue-scale', subStyle.scale);
   return (
     <>
       {cueText && (

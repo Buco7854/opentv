@@ -1,6 +1,10 @@
 package com.buco7854.opentv.ui.shell
 
 import android.app.Application
+import com.buco7854.opentv.ui.hub.AdminNavigation
+import com.buco7854.opentv.ui.hub.HubArea
+import com.buco7854.opentv.ui.hub.Panel
+import com.buco7854.opentv.ui.hub.PanelList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.text.AnnotatedString
 import com.buco7854.opentv.source.CatalogItem
@@ -125,13 +129,13 @@ class LibraryNavigationRenderingTest {
         var settings = false
         val member = HubSource(2, "Local", "https://local.example", "one", "alex", "USER", 1)
         val admin = HubSource(3, "Cinema", "https://tv.example", "two", "alex", "ADMIN", 1)
-        var opened: String? = null
+        var opened: Pair<Long, HubArea>? = null
         render("more-fr", width = 320, height = 640) {
             MoreMenuContent(onSettings = { settings = true }, onDownloads = {}, onLog = {},
-                hubs = listOf(member, admin), activeHubId = admin.id, openPage = { _, url -> opened = url })
+                hubs = listOf(member, admin), activeHubId = admin.id, openPage = { hub, area -> opened = hub.id to area })
         }.use { screen ->
             screen.tap(screen.destination("Administration"))
-            assertEquals("https://tv.example/admin", opened)
+            assertEquals(admin.id to HubArea.ADMIN, opened)
             screen.tap(screen.destination("Réglages"))
             assertTrue(settings)
             assertTrue(screen.hasText("Téléchargements"))
@@ -337,6 +341,42 @@ class LibraryNavigationRenderingTest {
             screen.capture("nav-tv-focus-browse")
             screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals(DockSection.BROWSE, selected)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
+    fun `native administration fits narrow French phones`() {
+        var selected: Panel? = null
+        render("admin-fr", width = 320, height = 640) {
+            PanelList { item { AdminNavigation { selected = it } } }
+        }.use { screen ->
+            listOf("Utilisateurs", "Playlists par défaut", "Demandes SSO en attente", "Lectures en cours").forEach {
+                val bounds = screen.destination(it).boundsInRoot
+                assertTrue(bounds.left >= 0f && bounds.right <= 320f && bounds.height >= 48f)
+            }
+            screen.tap(screen.destination("Lectures en cours"))
+            assertEquals(Panel.PLAYBACK, selected)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-television-mdpi")
+    fun `TV administrators can reach a native panel with the remote`() {
+        var selected: Panel? = null
+        render("admin-tv", width = 960, height = 540, keyboard = true) {
+            PanelList { item { AdminNavigation { selected = it } } }
+        }.use { screen ->
+            screen.focus(screen.destination("Users"))
+            screen.awaitFocusRing(screen.destination("Users"))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            assertTrue(screen.destination("Default playlists").config.getOrNull(SemanticsProperties.Focused) == true)
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals(Panel.TEMPLATE, selected)
+            repeat(4) { screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals(Panel.SETTINGS, selected)
+            screen.capture("admin-tv-focus")
         }
     }
 
@@ -644,7 +684,8 @@ class LibraryNavigationRenderingTest {
                 BrowseScrollPosition(source, kind, if (layout == ScrollLayout.CATEGORIES) null else group, layout == ScrollLayout.POSTERS) {
                     when (layout) {
                         ScrollLayout.CATEGORIES -> BrowseCategories(rows.map { CatalogGroup(it.title, 1) }, null, header, status) {}
-                        ScrollLayout.POSTERS -> PosterGrid(rows.map { PosterItem(it.ref.toString(), null, it.title, null) }, kindIcon(kind), {},
+                        ScrollLayout.POSTERS -> PosterGrid(rows, kindIcon(kind), {},
+                            keyOf = { it.ref.toString() }, poster = { PosterItem(it.ref.toString(), null, it.title, null) },
                             hasMore = hasMore, onLoadMore = onLoadMore, header = header, status = status)
                         ScrollLayout.LIVE, ScrollLayout.MOVIES -> ChannelList(source, rows, emptyMap(), emptySet(), emptyMap(), emptySet(), {}, {}, null, null,
                             hasMore, false, onLoadMore, header, status)

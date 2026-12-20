@@ -561,44 +561,44 @@ const apiFetch = (path: string, options?: RequestInit) =>
   browserApiHttp.raw(path, options);
 
 function listChannels(
-  id: number, kind: number, group: string, offset: number, limit: number, filter?: string,
+  id: number, kind: number, group: string, offset: number, limit: number, filter?: string, signal?: AbortSignal,
 ): Promise<ListingPage<ChannelListItem>>;
 /** Compatibility signature for existing API test doubles; production callers always page. */
 function listChannels(id: number, kind: number, group: string): Promise<ChannelListItem[]>;
 function listChannels(
-  id: number, kind: number, group: string, offset = 0, limit = 50, filter = '',
+  id: number, kind: number, group: string, offset = 0, limit = 50, filter = '', signal?: AbortSignal,
 ): Promise<ListingPage<ChannelListItem> | ChannelListItem[]> {
   return catalogRead<ListingPage<ChannelListItem>>(
     `/playlists/${id}/channels?kind=${kind}&group=${encodeURIComponent(group)}`
-    + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`,
+    + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`, { signal },
   );
 }
 
 function listSeriesGroups(
-  id: number, group: string, offset: number, limit: number, filter?: string,
+  id: number, group: string, offset: number, limit: number, filter?: string, signal?: AbortSignal,
 ): Promise<ListingPage<SeriesGroup>>;
 /** Compatibility signature for existing API test doubles; production callers always page. */
 function listSeriesGroups(id: number, group: string): Promise<SeriesGroup[]>;
 function listSeriesGroups(
-  id: number, group: string, offset = 0, limit = 50, filter = '',
+  id: number, group: string, offset = 0, limit = 50, filter = '', signal?: AbortSignal,
 ): Promise<ListingPage<SeriesGroup> | SeriesGroup[]> {
   return catalogRead<ListingPage<SeriesGroup>>(
     `/playlists/${id}/series-groups?group=${encodeURIComponent(group)}`
-    + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`,
+    + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`, { signal },
   );
 }
 
 function listXtreamSeries(
-  id: number, category: string, offset: number, limit: number, filter?: string,
+  id: number, category: string, offset: number, limit: number, filter?: string, signal?: AbortSignal,
 ): Promise<ListingPage<XtreamSeriesListItem>>;
 /** Compatibility signature for existing API test doubles; production callers always page. */
 function listXtreamSeries(id: number, category: string): Promise<XtreamSeriesListItem[]>;
 function listXtreamSeries(
-  id: number, category: string, offset = 0, limit = 50, filter = '',
+  id: number, category: string, offset = 0, limit = 50, filter = '', signal?: AbortSignal,
 ): Promise<ListingPage<XtreamSeriesListItem> | XtreamSeriesListItem[]> {
   return catalogRead<ListingPage<XtreamSeriesListItem>>(
     `/playlists/${id}/xtream-series?category=${encodeURIComponent(category)}`
-    + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`,
+    + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`, { signal },
   );
 }
 
@@ -606,7 +606,7 @@ export const api = {
   serverInfo: () => j<ServerInfoDto>('/server-info'),
   playlists: () => catalogRead<Playlist[]>('/playlists'),
   playlistCapabilities: (id: number) =>
-    j<PlaylistCapabilities>(`/playlists/${id}/capabilities`),
+    catalogRead<PlaylistCapabilities>(`/playlists/${id}/capabilities`),
   playlistEdit: (id: number) => j<PlaylistEdit>(`/playlists/${id}/edit`),
   addPlaylist: (req: PlaylistUpsertRequest) => j<Playlist>('/playlists', post(req)),
   updatePlaylist: (id: number, req: PlaylistUpdateRequest) =>
@@ -627,7 +627,7 @@ export const api = {
   refreshJobStatus: (id: number, refreshId: string) =>
     j<PlaylistRefreshJob>(`/playlists/${id}/refresh-jobs/${encodeURIComponent(refreshId)}`),
   clearProgress: (id: number) => j<null>(`/playlists/${id}/clear-progress`, { method: 'POST' }),
-  playlistDetail: (id: number) => j<PlaylistDetail>(`/playlists/${id}`),
+  playlistDetail: (id: number) => catalogRead<PlaylistDetail>(`/playlists/${id}`),
   groups: (id: number, kind: number) => catalogRead<GroupCount[]>(`/playlists/${id}/groups?kind=${kind}`),
   channels: listChannels,
   seriesGroups: listSeriesGroups,
@@ -648,13 +648,13 @@ export const api = {
     j<AccountInfo>(`/playlists/${id}/account?force=${force}`, undefined, provider),
   setGroupKind: (id: number, groupTitle: string, kind: number | null) =>
     j<null>(`/playlists/${id}/group-kind`, put({ groupTitle, kind })),
-  favorites: (id: number) => j<Favorite[]>(`/playlists/${id}/favorites`),
+  favorites: (id: number) => catalogRead<Favorite[]>(`/playlists/${id}/favorites`),
   addFavorite: (id: number, contentId: string) =>
     j<null>(`/playlists/${id}/favorites`, put({ contentId })),
   removeFavorite: (id: number, contentId: string) =>
     j<null>(`/playlists/${id}/favorites?contentId=${encodeURIComponent(contentId)}`, { method: 'DELETE' }),
   favoritesResolved: (id: number) => catalogRead<FavoritesResolved>(`/playlists/${id}/favorites/resolved`),
-  userFavoritesResolved: () => j<UserFavoritesResolved>('/favorites/resolved'),
+  userFavoritesResolved: () => catalogRead<UserFavoritesResolved>('/favorites/resolved'),
   episodes: (id: number, seriesKey: string, offset: number, limit: number, season?: number) =>
     j<EpisodePage>(
       `/playlists/${id}/series/${encodeURIComponent(seriesKey)}/episodes`
@@ -664,8 +664,8 @@ export const api = {
     j<XtreamSeriesDetail>(`/playlists/${id}/xseries/${encodeURIComponent(seriesId)}`),
   channel: (ref: ContentRef) => catalogRead<Channel>(contentPath(ref)),
   episodeNeighbors: (contentId: string) =>
-    j<EpisodeNeighbors>(`/content/${encodeURIComponent(contentId)}/episode-neighbors`),
-  guide: (ref: ContentRef) => j<GuideEntry[]>(`${contentPath(ref)}/guide`),
+    catalogRead<EpisodeNeighbors>(`/content/${encodeURIComponent(contentId)}/episode-neighbors`),
+  guide: (ref: ContentRef, signal?: AbortSignal) => j<GuideEntry[]>(`${contentPath(ref)}/guide`, { signal }),
   vodInfo: (ref: ContentRef, enrich = true) =>
     j<Metadata>(`${contentPath(ref)}/vod-info?enrich=${enrich}`),
   meta: (type: 'movie' | 'series', title: string) =>
@@ -688,7 +688,7 @@ export const api = {
       `/remux/${encodeURIComponent(id)}?sid=${encodeURIComponent(leaseId)}&g=${encodeURIComponent(grant)}`,
       { method: 'DELETE', keepalive: true },
     ).catch(() => {}),
-  createPlayback: (request: PlaybackCreateRequest) => j<PlaybackLease>('/playback', post(request)),
+  createPlayback: (request: PlaybackCreateRequest) => j<PlaybackLease>('/playback', post(request), { timeoutMs: INTERACTIVE_READ_MS }),
   playbackSocketUrl: async (id: string) => {
     const access = await j<MediaGrant>(
       `/playback/${encodeURIComponent(id)}/ws-token`,
@@ -703,7 +703,9 @@ export const api = {
       { ...post(body), keepalive: true },
     ),
   playbackEnd: (id: string) =>
-    apiFetch(`/playback/${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true }).catch(() => {}),
+    browserApiHttp.raw(`/playback/${encodeURIComponent(id)}`, {
+      method: 'DELETE', keepalive: true,
+    }, { timeoutMs: 2_500 }).catch(() => {}),
   refreshMediaGrant: (id: string) =>
     j<MediaGrant>(`/playback/${encodeURIComponent(id)}/media-grant`, { method: 'POST' }),
   /** Who else is watching this content, and whether the provider is at its limit. */
@@ -744,7 +746,7 @@ export const api = {
     j<null>(`/playback/${encodeURIComponent(hostId)}/kick`, post({ targetId })),
   sessionLeave: (id: string) =>
     j<null>(`/playback/${encodeURIComponent(id)}/leave`, { method: 'POST', keepalive: true }),
-  adminPlayback: () => j<Session[]>('/admin/playback'),
+  adminPlayback: (signal?: AbortSignal) => catalogRead<Session[]>('/admin/playback', { signal }),
   adminPlaybackCommand: (id: string, command: SessionCommandInput) =>
     j<null>(`/admin/playback/${encodeURIComponent(id)}/command`, post(command)),
   adminPlaybackEnd: (id: string) =>
@@ -756,10 +758,10 @@ export const api = {
     j<null>('/resume', put({ contentId, positionMs: 0, durationMs: 0, watched: true })),
   deleteResume: (contentId: string) =>
     j<null>(`/resume?contentId=${encodeURIComponent(contentId)}`, { method: 'DELETE' }),
-  settings: () => j<Settings>('/settings'),
+  settings: () => catalogRead<Settings>('/settings'),
   saveSettings: (s: Settings, keepalive = false) =>
     j<null>('/settings', { ...put(s), keepalive }),
-  downloads: () => j<Download[]>('/downloads'),
+  downloads: () => catalogRead<Download[]>('/downloads'),
   enqueueDownload: (contentId: string) => j<Message>('/downloads', post({ contentId })),
   pauseDownload: (id: string) => j<null>(`/downloads/${encodeURIComponent(id)}/pause`, { method: 'POST' }),
   resumeDownload: (id: string) => j<null>(`/downloads/${encodeURIComponent(id)}/resume`, { method: 'POST' }),

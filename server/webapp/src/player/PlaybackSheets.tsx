@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { Icon } from '../components/Icons';
 import { Segmented, Sheet } from '../components/Primitives';
 import { t } from '../i18n';
-import { useCssVars } from '../lib/cssVars';
+import { useCssVar } from '../lib/cssVars';
 
 export function MenuSheet({
   title, options, selected, onPick, onDismiss, container, emptyText, headerAction,
@@ -47,7 +47,7 @@ export function SubtitleStyleSheet({ value, onChange, onDismiss, container }: {
   onDismiss: () => void;
   container?: Element | null;
 }) {
-  const previewScale = useCssVars<HTMLSpanElement>({ '--cue-scale': value.scale });
+  const previewScale = useCssVar<HTMLSpanElement>('--cue-scale', value.scale);
   return (
     <Sheet onDismiss={onDismiss} container={container}
            header={<h3 className="sheet-title">{t('player.subtitleStyle')}</h3>}>

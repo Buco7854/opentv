@@ -60,6 +60,8 @@ import com.buco7854.opentv.ui.home.HomeScreen
 import com.buco7854.opentv.ui.home.HomeViewModel
 import com.buco7854.opentv.ui.home.homeSources
 import com.buco7854.opentv.ui.hub.HubSettingsScreen
+import com.buco7854.opentv.ui.hub.HubArea
+import com.buco7854.opentv.ui.hub.HubManagementScreen
 import com.buco7854.opentv.ui.hub.HubSignInScreen
 import com.buco7854.opentv.ui.player.PipController
 import com.buco7854.opentv.ui.player.PlayerScreen
@@ -164,6 +166,7 @@ object Routes {
             "&l=${target.live}" +
             "&x=${Uri.encode(target.encode())}"
     }
+    internal fun management(hubId: Long, area: HubArea) = "hub/$hubId/${area.name}"
     fun hubSettings(hubId: Long) = "hub/$hubId"
     const val DOWNLOADS = "downloads"
     const val LOG = "log"
@@ -378,6 +381,7 @@ fun AppShell(
         MoreMenu(
             activeHubId = (activeSource as? SourceId.Hub)?.hubId,
             onDismiss = { moreOpen = false },
+            openPage = { hub, area -> nav.navigate(Routes.management(hub.id, area)) },
             onSettings = { nav.navigate(Routes.SETTINGS) },
             onDownloads = { nav.navigate(Routes.DOWNLOADS) },
             onLog = { nav.navigate(Routes.LOG) },
@@ -556,6 +560,17 @@ internal fun AppNav(
                     nav.navigate(Routes.hubSignIn(entry.arguments!!.getLong("hubId")))
                 },
                 onOpenPlaylistAccount = { nav.navigate(Routes.account(it)) },
+                openPage = { hub, area -> nav.navigate(Routes.management(hub.id, area)) },
+            )
+        }
+        composable(
+            route = "hub/{hubId}/{area}",
+            arguments = listOf(navArgument("hubId") { type = NavType.LongType }),
+        ) { entry ->
+            HubManagementScreen(
+                hubId = entry.arguments!!.getLong("hubId"),
+                area = HubArea.valueOf(requireNotNull(entry.arguments!!.getString("area"))),
+                onBack = { nav.popBackStack() },
             )
         }
         composable(Routes.LOG) {

@@ -1,6 +1,7 @@
 package com.buco7854.opentv.ui.player
 
 import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
@@ -74,15 +75,16 @@ internal class PlayerSystemController(
 @Composable
 internal fun rememberPlayerSystemController(player: Player): PlayerSystemController {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val pipSupported = remember(context) {
         context.packageManager.hasSystemFeature(
             android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE,
         )
     }
-    return remember(context, player, pipSupported) {
+    return remember(context, activity, player, pipSupported) {
         PlayerSystemController(
             context = context,
-            activity = context as? Activity,
+            activity = activity,
             player = player,
             pipSupported = pipSupported,
         )
@@ -166,7 +168,7 @@ internal fun PlayerSystemEffects(
 /** Window settings belong to the playback destination, across individual episode sessions. */
 @Composable
 internal fun PlayerWindowEffects() {
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     val view = LocalView.current
     DisposableEffect(activity, view) {
         val window = activity?.window

@@ -26,6 +26,11 @@ import com.buco7854.opentv.hub.HubEndpoints
 import com.buco7854.opentv.hub.HubUnreachableException
 import com.buco7854.opentv.hub.hubFailure
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.buco7854.opentv.hub.HubApi
+import com.buco7854.opentv.hub.HubCredentials
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -93,36 +98,44 @@ class HubClientPlaybackApi(
 ) : HubPlaybackApi {
     override val baseUrl: String get() = client.baseUrl
 
+    // Keystore access and JSON decoding also happen outside the main thread.
+    // Only control calls use this budget. Probing and remux have their own lifecycle.
+    private suspend fun <T : Any> control(block: suspend HubApi.(HubCredentials) -> T): T =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(8_000) { client.call(block) }
+                ?: throw HubUnreachableException("Playback control timed out")
+        }
+
     override suspend fun createLease(request: PlaybackCreateRequest): PlaybackLeaseDto =
-        client.call { createLease(it, request) }
+        control { createLease(it, request) }
 
     override suspend fun heartbeat(
         leaseId: String,
         heartbeat: SessionHeartbeatDto,
-    ): HeartbeatResponseDto = client.call { heartbeat(it, leaseId, heartbeat) }
+    ): HeartbeatResponseDto = control { heartbeat(it, leaseId, heartbeat) }
 
     override suspend fun webSocketAccess(leaseId: String): WebSocketAccessDto =
-        client.call { webSocketAccess(it, leaseId) }
+        control { webSocketAccess(it, leaseId) }
 
     override suspend fun sync(leaseId: String, state: SyncStateDto) {
-        client.call { sync(it, leaseId, state) }
+        control { sync(it, leaseId, state) }
     }
 
     override suspend fun watchIntent(leaseId: String): WatchIntentResponse =
-        client.call { intent(it, leaseId) }
+        control { intent(it, leaseId) }
 
     override suspend fun watchAlone(leaseId: String) {
-        client.call { watchAlone(it, leaseId) }
+        control { watchAlone(it, leaseId) }
     }
 
     override suspend fun requestJoin(leaseId: String, peerId: String) {
-        client.call {
+        control {
             roomAction(it, leaseId, "join-request", JoinRequestBody.serializer(), JoinRequestBody(peerId))
         }
     }
 
     override suspend fun answerJoin(leaseId: String, requestId: String, accept: Boolean) {
-        client.call {
+        control {
             roomAction(
                 it,
                 leaseId,
@@ -134,7 +147,7 @@ class HubClientPlaybackApi(
     }
 
     override suspend fun requestControl(leaseId: String) {
-        client.call {
+        control {
             roomAction(
                 it,
                 leaseId,
@@ -146,7 +159,7 @@ class HubClientPlaybackApi(
     }
 
     override suspend fun grantControl(leaseId: String, peerId: String, grant: Boolean) {
-        client.call {
+        control {
             roomAction(
                 it,
                 leaseId,
@@ -158,7 +171,7 @@ class HubClientPlaybackApi(
     }
 
     override suspend fun setControl(leaseId: String, targetId: String, grant: Boolean) {
-        client.call {
+        control {
             roomAction(
                 it,
                 leaseId,
@@ -170,13 +183,13 @@ class HubClientPlaybackApi(
     }
 
     override suspend fun kick(leaseId: String, targetId: String) {
-        client.call {
+        control {
             roomAction(it, leaseId, "kick", KickBody.serializer(), KickBody(targetId))
         }
     }
 
     override suspend fun setRoomAudio(leaseId: String, audioTrackIndex: Int) {
-        client.call {
+        control {
             roomAction(
                 it,
                 leaseId,
@@ -188,7 +201,7 @@ class HubClientPlaybackApi(
     }
 
     override suspend fun ready(leaseId: String, generation: Long) {
-        client.call {
+        control {
             roomAction(
                 it,
                 leaseId,
@@ -200,11 +213,11 @@ class HubClientPlaybackApi(
     }
 
     override suspend fun leaveRoom(leaseId: String) {
-        client.call { roomAction(it, leaseId, "leave") }
+        control { roomAction(it, leaseId, "leave") }
     }
 
     override suspend fun refreshMediaGrant(leaseId: String): HubMediaGrant {
-        val issued: MediaGrantDto = client.call { mediaGrant(it, leaseId) }
+        val issued: MediaGrantDto = control { mediaGrant(it, leaseId) }
         return HubMediaGrant(
             token = issued.token,
             expiresAtMs = issued.expiresAtMs,
@@ -239,7 +252,7 @@ class HubClientPlaybackApi(
     }
 
     override suspend fun endLease(leaseId: String) {
-        client.call { endLease(it, leaseId) }
+        control { endLease(it, leaseId) }
     }
 
     private fun resolve(url: String) = if (url.startsWith("http://") || url.startsWith("https://")) {

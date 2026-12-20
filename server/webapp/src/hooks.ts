@@ -123,7 +123,7 @@ export function usePaged<T>(items: T[], resetKey: unknown): {
  * the current page determines the LIMIT/OFFSET passed to its loader.
  */
 export function useServerPaged<T>(
-  loader: (offset: number, limit: number) => Promise<ListingPage<T>>,
+  loader: (offset: number, limit: number, signal: AbortSignal) => Promise<ListingPage<T>>,
   resetKey: unknown,
 ): {
   pageItems: T[];
@@ -145,7 +145,7 @@ export function useServerPaged<T>(
     ));
   }, [resetKey]);
   const request = useAsync(
-    async () => ({ page, resetKey, pageSize, result: await loader(page * pageSize, pageSize) }),
+    async signal => ({ page, resetKey, pageSize, result: await loader(page * pageSize, pageSize, signal) }),
     [resetKey, page, pageSize],
   );
   const response = request.data;
@@ -176,7 +176,7 @@ export function useServerPaged<T>(
 }
 
 /** Load-once helper with a reload trigger. */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): {
+export function useAsync<T>(fn: (signal: AbortSignal) => Promise<T>, deps: unknown[]): {
   data: T | null; error: string | null; loading: boolean; reload: () => void;
 } {
   const [data, setData] = useState<T | null>(null);
@@ -186,28 +186,28 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): {
   const latest = useRef(fn);
   latest.current = fn;
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     // Route parameters identify the result. Never render a previous route's
     // data while its replacement is loading (especially for playback routes).
     setData(null);
     setLoading(true);
     setError(null);
-    latest.current().then(
+    latest.current(controller.signal).then(
       (next) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setData(next);
           setLoading(false);
         }
       },
       (cause: unknown) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           // Same words a toast would use: LoadFailed is the inline surface for this one.
           setError(errorMessage(cause));
           setLoading(false);
         }
       },
     );
-    return () => { cancelled = true; };
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);

@@ -1,8 +1,8 @@
 package com.buco7854.opentv.ui.player
 
-import android.app.Activity
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -57,6 +57,7 @@ fun PlayerScreen(
     onPlayTarget: (PlayerTarget) -> Unit,
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val viewModel = playerViewModel(target)
@@ -80,7 +81,7 @@ fun PlayerScreen(
 
     DisposableEffect(viewModel) {
         onDispose {
-            val changingConfigurations = (context as? Activity)?.isChangingConfigurations == true
+            val changingConfigurations = activity?.isChangingConfigurations == true
             if (shouldClosePlayerOnDispose(changingConfigurations)) viewModel.closePlayer()
         }
     }
@@ -119,16 +120,14 @@ fun PlayerScreen(
     }
 
     val initial = bootstrap
-    if (initial == null) {
-        BackHandler(onBack = ::closeLeaseAndGoBack)
-        Box(Modifier.fillMaxSize().background(Color.Black))
-        return
-    }
     val mediaSource = playbackSource
-    if (mediaSource == null) {
+    if (initial == null || mediaSource == null) {
         BackHandler(onBack = ::closeLeaseAndGoBack)
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (problem == null) {
+                Box(Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                    PlayerIconButton(PlayerGlyphs.Back, stringResource(R.string.common_back), ::closeLeaseAndGoBack)
+                }
                 CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center).size(44.dp),
                     color = Color.White,
@@ -245,7 +244,10 @@ fun PlayerScreen(
     var controlsFocused by remember(session) { mutableStateOf(false) }
     var interactionNonce by remember(session) { mutableIntStateOf(0) }
     var scrubFraction by remember(session) { mutableStateOf<Float?>(null) }
-    var resizeMode by remember(session) { mutableIntStateOf(initial.settings.resizeMode) }
+    val portrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    var resizeMode by remember(session, portrait) {
+        mutableIntStateOf(initialResizeMode(portrait, settings.resizeMode))
+    }
     var hint by remember(session) { mutableStateOf<String?>(null) }
     var videoSurface by remember(session) { mutableStateOf<VideoSurface?>(null) }
     var showGuide by remember(session) { mutableStateOf(false) }
@@ -491,7 +493,7 @@ fun PlayerScreen(
                     onChangeScale = {
                         resizeMode = nextResizeMode(resizeMode)
                         hint = scaleHintFor(resizeMode, context)
-                        viewModel.saveResizeMode(resizeMode)
+                        if (!portrait) viewModel.saveResizeMode(resizeMode)
                         markInteraction()
                     },
                     onEnterPip = systemController::enterPictureInPicture,

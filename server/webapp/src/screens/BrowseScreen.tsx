@@ -87,11 +87,11 @@ export function BrowseScreen() {
   const listingFilter = filter.trim();
   const listingKey = `${playlistId}:${tab}:${group}:${listingFilter.toLowerCase()}`;
   const pagedChannels = useServerPaged(
-    async (offset, limit) => {
+    async (offset, limit, signal) => {
       if (group == null || tab === ChannelKind.SERIES) {
         return { items: [], total: 0, offset, limit };
       }
-      return api.channels(playlistId, tab, group, offset, limit, listingFilter);
+      return api.channels(playlistId, tab, group, offset, limit, listingFilter, signal);
     },
     `channels:${listingKey}`,
   );
@@ -133,20 +133,20 @@ export function BrowseScreen() {
     return () => { cancelled = true; };
   }, [canRefreshInApp, playlistId, reloadGuideIds]);
   const pagedSeries = useServerPaged(
-    async (offset, limit) => {
+    async (offset, limit, signal) => {
       if (group == null || tab !== ChannelKind.SERIES || isXtreamNative) {
         return { items: [], total: 0, offset, limit };
       }
-      return api.seriesGroups(playlistId, group, offset, limit, listingFilter);
+      return api.seriesGroups(playlistId, group, offset, limit, listingFilter, signal);
     },
     `series:${listingKey}:${isXtreamNative}`,
   );
   const pagedXtream = useServerPaged(
-    async (offset, limit) => {
+    async (offset, limit, signal) => {
       if (group == null || tab !== ChannelKind.SERIES || !isXtreamNative) {
         return { items: [], total: 0, offset, limit };
       }
-      return api.xtreamSeries(playlistId, group, offset, limit, listingFilter);
+      return api.xtreamSeries(playlistId, group, offset, limit, listingFilter, signal);
     },
     `xtream:${listingKey}:${isXtreamNative}`,
   );

@@ -4,6 +4,7 @@
 import type Hls from 'hls.js';
 import type mpegts from 'mpegts.js';
 import { MutableRefObject, RefObject, useEffect, useRef } from 'react';
+import { createCueReader } from './cueReader';
 import { matchingTrack, type TrackChoices } from './playbackChoices';
 import { t } from '../i18n';
 import { prefs } from '../preferences';
@@ -188,6 +189,7 @@ export function useMediaElement(opts: {
   useEffect(() => {
     const video = videoRef.current!;
     let last: string | undefined;
+    const readCues = createCueReader();
     const tick = () => {
       const list = video.textTracks;
       const now = video.currentTime;
@@ -197,14 +199,7 @@ export function useMediaElement(opts: {
         if (!track || track.mode === 'disabled' || (track.kind !== 'captions' && track.kind !== 'subtitles')) continue;
         const cues = track.cues;
         if (!cues || !cues.length) continue;
-        const parts: string[] = [];
-        for (let j = 0; j < cues.length; j++) {
-          const cue = cues[j] as VTTCue;
-          // TextTrackCueList is ordered by start time. Include overlapping dialogue.
-          if (cue.startTime > now) break;
-          if (cue.endTime > now) parts.push(cue.text ?? '');
-        }
-        text = parts.join('\n');
+        text = readCues(cues, now);
         if (text) break;
       }
       if (text !== last) {

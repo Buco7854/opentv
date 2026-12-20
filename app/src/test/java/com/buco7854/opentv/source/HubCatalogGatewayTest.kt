@@ -137,6 +137,8 @@ class HubCatalogGatewayTest {
         }
         val gateway = HubCatalogGateway(SourceId.Hub(3, 7), backend)
 
+        assertEquals(setOf("favorite-1"), gateway.favoriteKeys().successValue())
+        assertEquals(0, backend.resumeCalls)
         val favorites = gateway.favorites().successValue()
         assertEquals(listOf("Favorite"), favorites.items.map { it.title })
         assertEquals(ContentRef.HubContent("favorite-1"), favorites.items.single().ref)

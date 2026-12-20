@@ -374,9 +374,9 @@
     <string name="hub_remove_download_after_pull_description">Off by default because the server file may be shared with other users.</string>
     <string name="hub_open_account">Your account</string>
     <string name="hub_opens_in_browser">Opens in your browser</string>
-    <string name="hub_open_account_description">Manage security, watch progress and signed-in devices in a browser.</string>
+    <string name="hub_open_account_description">Security, watch history and signed-in devices</string>
     <string name="hub_open_admin">Administration</string>
-    <string name="hub_open_admin_description">Manage users, playlists and activity in a browser.</string>
+    <string name="hub_open_admin_description">Users, playlists and server activity</string>
     <string name="hub_open_sessions">Now watching</string>
     <string name="hub_open_in_browser_qr">Scan to open on your phone</string>
     <string name="hub_handoff_rejected">The server offered a link outside its own address, so it wasn\'t opened.</string>

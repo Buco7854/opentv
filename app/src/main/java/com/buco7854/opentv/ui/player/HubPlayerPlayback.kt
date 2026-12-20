@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -219,7 +221,7 @@ internal class DefaultHubPlayerPlayback(
         if (closed.get()) return false
         mutableState.value = HubPlaybackState.Preparing
         val client = graph.hubs.clientFor(hubId)
-        if (client == null || !client.isSignedIn) {
+        if (client == null || !withContext(Dispatchers.IO) { client.isSignedIn }) {
             mutableState.value = HubPlaybackState.SignedOut
             return false
         }

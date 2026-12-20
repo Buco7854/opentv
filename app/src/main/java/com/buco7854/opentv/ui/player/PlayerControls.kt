@@ -507,7 +507,7 @@ private fun TransportButton(
 }
 
 @Composable
-private fun PlayerIconButton(
+internal fun PlayerIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,

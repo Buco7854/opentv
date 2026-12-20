@@ -185,7 +185,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     let active = true;
     window.addEventListener('storage', onStorage);
-    void initialize(() => active);
+    // An installed app opened in airplane mode can immediately show only
+    // this session's saved videos. Explicit retries always check the server.
+    if (!navigator.onLine && browserAccessToken() && hasOfflineVideos()) {
+      setOffline(true);
+      setPhase('error');
+    } else {
+      void initialize(() => active);
+    }
     return () => {
       active = false;
       refreshGeneration.current++;

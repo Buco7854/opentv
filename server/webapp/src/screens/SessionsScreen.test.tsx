@@ -52,6 +52,29 @@ describe('SessionsScreen polling', () => {
     vi.mocked(api.adminPlayback).mockReset();
   });
 
+  it('shows a retry on initial failure and stops polling while hidden', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      vi.mocked(api.adminPlayback).mockRejectedValueOnce(new Error('offline')).mockResolvedValue([activeSession]);
+      const view = render(<SessionsScreen />);
+      await act(async () => {});
+      fireEvent.click(view.getByRole('button', { name: 'Retry' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(view.getByText('Test movie')).toBeTruthy();
+      hidden.mockReturnValue(true);
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(api.adminPlayback).toHaveBeenCalledTimes(2);
+      hidden.mockReturnValue(false);
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => {});
+      expect(api.adminPlayback).toHaveBeenCalledTimes(3);
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('does not schedule another protected poll after unmount', async () => {
     const request = deferred<[]>();
     vi.mocked(api.adminPlayback).mockReturnValue(request.promise);

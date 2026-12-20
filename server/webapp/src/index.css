@@ -1067,16 +1067,25 @@
      Jellyfin place them; a small clearance when the (now slim) control bar
      is shown so it isn't covered. */
   .player-subs {
+    --cue-base: 3.2vh;
     @apply pointer-events-none absolute inset-x-0 z-[5] flex flex-col items-center px-[6%] text-center;
     bottom: max(5%, env(safe-area-inset-bottom));
     transition: bottom 0.2s ease;
   }
-  .player-subs.chrome { bottom: 13%; }
-  @media (max-width: 720px) { .player-subs.chrome { bottom: 15%; } }
+  /* Use the same long edge in either phone orientation. Scale the chosen
+     base afterwards so the full subtitle slider range stays effective. */
+  @media (max-width: 600px), (max-height: 600px) {
+    .player-subs { --cue-base: clamp(18px, 2.6vmax, 22px); }
+  }
+  /* The seek row and controls keep their height on short landscape screens. */
+  .player-subs.chrome { bottom: max(13%, calc(5rem + env(safe-area-inset-bottom))); }
+  @media (max-width: 720px) {
+    .player-subs.chrome { bottom: max(15%, calc(4.375rem + env(safe-area-inset-bottom))); }
+  }
   .player-subs .cue {
     @apply inline-block max-w-full leading-snug text-white;
     font-family: var(--font-sans);
-    font-size: calc(var(--cue-scale, 1) * 3.2vh);
+    font-size: calc(var(--cue-scale, 1) * var(--cue-base));
     font-weight: 500;
     white-space: pre-wrap;
   }

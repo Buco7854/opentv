@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +47,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val PLAYBACK_HISTORY_TIMEOUT_MS = 2_500L
 
 internal data class PlayerBootstrap(
     val settings: PlayerSettings,
@@ -229,14 +234,18 @@ private class HubPlayerDataSource(
     override suspend fun episodeSeriesKey(target: PlayerTarget): String? {
         val episode = target as? PlayerTarget.HubContent ?: return null
         if (!episode.episode) return null
-        return graph.hubs.clientFor(source.hubId)?.call { content(it, episode.contentId) }?.seriesKey
+        return withContext(Dispatchers.IO) {
+            graph.hubs.clientFor(source.hubId)?.call { content(it, episode.contentId) }?.seriesKey
+        }
     }
 
     override suspend fun episodeTargets(target: PlayerTarget): EpisodeTargets {
         val episode = target as? PlayerTarget.HubContent ?: return EpisodeTargets()
         if (!episode.episode) return EpisodeTargets()
         val client = graph.hubs.clientFor(source.hubId) ?: return EpisodeTargets()
-        val neighbors = client.call { episodeNeighbors(it, episode.contentId) }
+        val neighbors = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(8_000) { client.call { episodeNeighbors(it, episode.contentId) } }
+        } ?: return EpisodeTargets()
         return EpisodeTargets(
             neighbors.previous?.let { episode.copy(contentId = it.contentId, title = it.title) },
             neighbors.next?.let { episode.copy(contentId = it.contentId, title = it.title) },
@@ -278,12 +287,14 @@ private class HubPlayerDataSource(
             HubProgressCredentialBinding(client),
         )
         return try {
-            val point = client.call { resume(it) }.firstOrNull { it.contentId == content.contentId }
+            val point = withContext(Dispatchers.IO) {
+                client.call { resume(it) }.firstOrNull { it.contentId == content.contentId }
+            }
             val progress = point?.let {
                 if (it.watched) 1f else ResumeRepository.storedProgress(it.positionMs, it.durationMs)
             }
             watched.set(progress == 1f)
-            if (progress != null && progress < 1f) point?.positionMs else null
+            if (progress != null && progress < 1f) point.positionMs else null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
@@ -338,7 +349,9 @@ internal class PlayerViewModel(
     private val source: PlayerDataSource,
     val target: PlayerTarget,
     hubPlaybackFactory: ((CoroutineScope) -> HubPlayerPlayback)? = null,
-    private val capabilityReporter: () -> ReportedCapabilities = MediaCapabilityReporter::report,
+    private val capabilityReporter: suspend () -> ReportedCapabilities = {
+        withContext(Dispatchers.Default) { MediaCapabilityReporter.report() }
+    },
     private val choiceStore: PlayerPrefs? = null,
     choiceScope: CoroutineScope? = null,
 ) : ViewModel() {
@@ -360,7 +373,7 @@ internal class PlayerViewModel(
             is PlayerTarget.HubCatchUp -> return null
         }
         val key = seriesKey ?: try {
-            source.episodeSeriesKey(target)
+            withTimeoutOrNull(PLAYBACK_HISTORY_TIMEOUT_MS) { source.episodeSeriesKey(target) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -491,15 +504,15 @@ internal class PlayerViewModel(
             source.settings.collect { value ->
                 _settings.value = value
                 if (_bootstrap.value == null) {
+                    // Look up history while the parallel series preferences lookup runs.
+                    // Neither optional hub read may block playback for a provider timeout.
+                    val resume = when {
+                        !shouldTrackProgress(target) -> null
+                        target is PlayerTarget.LocalUrl -> source.resumePositionFor(target)
+                        else -> withTimeoutOrNull(PLAYBACK_HISTORY_TIMEOUT_MS) { source.resumePositionFor(target) }
+                    }
                     initialChoices.await()
-                    _bootstrap.value = PlayerBootstrap(
-                        settings = value,
-                        resumePositionMs = if (shouldTrackProgress(target)) {
-                            source.resumePositionFor(target) ?: 0L
-                        } else {
-                            0L
-                        },
-                    )
+                    _bootstrap.value = PlayerBootstrap(value, resume ?: 0L)
                 }
             }
         }
@@ -789,7 +802,8 @@ internal class PlayerViewModel(
     suspend fun closePlayerAndAwait() {
         val playback = hubPlayback ?: return
         if (!closed.compareAndSet(false, true)) return
-        playback.stopAndAwait()
+        // The application scope continues releasing the previous lease after navigation.
+        withTimeoutOrNull(2_500) { playback.stopAndAwait() }
     }
 
     override fun onCleared() {

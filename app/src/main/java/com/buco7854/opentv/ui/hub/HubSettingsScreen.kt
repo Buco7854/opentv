@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.CircularProgressIndicator
 import com.buco7854.opentv.source.SourceId
+import com.buco7854.opentv.source.catalogRead
 import com.buco7854.opentv.ui.home.CatalogSourceEntry
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.layout.padding
@@ -67,18 +68,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Settings for one connected server.
- *
- * Account and administration are deliberately not rebuilt natively: those are
- * rare, deliberate, keyboard-heavy tasks whose every future feature would
- * otherwise have to be mirrored here. They open the server's own pages in a
- * browser instead, and the administration entry only appears when the cached
- * role says this user has it.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HubSettingsScreen(
+internal fun HubSettingsScreen(
+    openPage: (HubSource, HubArea) -> Unit,
     hubId: Long,
     onBack: () -> Unit,
     onRemoved: () -> Unit,
@@ -87,7 +80,7 @@ fun HubSettingsScreen(
 ) {
     val graph = OpenTvApp.graph
     val accounts = graph.hubAccounts
-    val openPage = rememberHubPageOpener()
+    val openBrowser = rememberHubPageOpener()
     val backFocusRequester = remember { FocusRequester() }
     val removeCancelFocusRequester = remember { FocusRequester() }
     RequestInitialFocusOnTv(backFocusRequester)
@@ -100,10 +93,12 @@ fun HubSettingsScreen(
                     hubId = hubId,
                     observeSources = accounts.sources,
                     readSource = { graph.storage.hubSources.get(hubId) },
-                    refreshIdentity = { accounts.refresh(hubId) },
+                    refreshIdentity = {
+                        withContext(Dispatchers.IO) { catalogRead { checkNotNull(accounts.refresh(hubId)) } }
+                    },
                     loadPlaylists = {
                         val client = graph.hubs.clientFor(hubId) ?: error("Server session unavailable")
-                        client.call { playlists(it) }.map {
+                        withContext(Dispatchers.IO) { catalogRead { client.call { playlists(it) } } }.map {
                             CatalogSourceEntry(SourceId.Hub(hubId, it.id), it.name, itemCount = it.channelCount)
                         }
                     },
@@ -158,7 +153,7 @@ fun HubSettingsScreen(
                             state = workspace,
                             onRetry = viewModel::refresh,
                             onManage = if (hub.canAdminister) {
-                                { openPage(hub, HubEndpoints.webPath(hub.baseUrl, "/?manage=playlist")) }
+                                { openBrowser(hub, HubEndpoints.webPath(hub.baseUrl, "/?manage=playlist")) }
                             } else null,
                         ) { entry ->
                             ServerPlaylistActionsRow(
@@ -367,32 +362,29 @@ internal fun rememberHubPageOpener(): (HubSource, String) -> Unit {
 }
 
 @Composable
-internal fun ServerAccountLinks(hub: HubSource, openPage: (HubSource, String) -> Unit, compact: Boolean = false) {
+internal fun ServerAccountLinks(hub: HubSource, openPage: (HubSource, HubArea) -> Unit, compact: Boolean = false) {
     Card(Modifier.fillMaxWidth()) {
         Column {
             DestinationRow(
-                external = true,
                 icon = Icons.Outlined.Person,
                 title = stringResource(R.string.hub_open_account),
                 description = if (compact) null else stringResource(R.string.hub_open_account_description),
-                onClick = { openPage(hub, HubEndpoints.webSecurity(hub.baseUrl)) },
+                onClick = { openPage(hub, HubArea.ACCOUNT) },
             )
             if (hub.canAdminister) {
                 HorizontalDivider()
                 DestinationRow(
-                    external = true,
                     icon = Icons.Outlined.AdminPanelSettings,
                     title = stringResource(R.string.hub_open_admin),
                     description = if (compact) null else stringResource(R.string.hub_open_admin_description),
-                    onClick = { openPage(hub, HubEndpoints.webAdmin(hub.baseUrl)) },
+                    onClick = { openPage(hub, HubArea.ADMIN) },
                 )
                 HorizontalDivider()
                 DestinationRow(
-                    external = true,
                     icon = Icons.Outlined.Devices,
                     title = stringResource(R.string.hub_open_sessions),
                     description = null,
-                    onClick = { openPage(hub, HubEndpoints.webSessions(hub.baseUrl)) },
+                    onClick = { openPage(hub, HubArea.PLAYBACK) },
                 )
             }
         }

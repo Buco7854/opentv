@@ -39,11 +39,12 @@ import com.buco7854.opentv.ui.components.DestinationRow
 import com.buco7854.opentv.ui.components.OtvTextButton
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.hub.ServerAccountLinks
-import com.buco7854.opentv.ui.hub.rememberHubPageOpener
+import com.buco7854.opentv.ui.hub.HubArea
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MoreMenu(
+    openPage: (HubSource, HubArea) -> Unit,
     activeHubId: Long?,
     onDismiss: () -> Unit,
     onSettings: () -> Unit,
@@ -51,7 +52,6 @@ internal fun MoreMenu(
     onLog: () -> Unit,
 ) {
     val hubs by OpenTvApp.graph.hubAccounts.sources.collectAsStateWithLifecycle(initialValue = emptyList())
-    val openPage = rememberHubPageOpener()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -64,7 +64,7 @@ internal fun MoreMenu(
             onLog = { onDismiss(); onLog() },
             hubs = hubs,
             activeHubId = activeHubId,
-            openPage = openPage,
+            openPage = { hub, area -> onDismiss(); openPage(hub, area) },
         )
     }
 }
@@ -76,7 +76,7 @@ internal fun MoreMenuContent(
     onLog: () -> Unit,
     hubs: List<HubSource>,
     activeHubId: Long?,
-    openPage: (HubSource, String) -> Unit,
+    openPage: (HubSource, HubArea) -> Unit,
 ) {
     val initialFocus = remember { FocusRequester() }
     RequestInitialFocusOnTv(initialFocus)
@@ -95,7 +95,7 @@ internal fun MoreMenuContent(
 
 /** Switching the account here never changes the playlist being browsed. */
 @Composable
-private fun AccountMenu(hubs: List<HubSource>, activeHubId: Long?, openPage: (HubSource, String) -> Unit) {
+private fun AccountMenu(hubs: List<HubSource>, activeHubId: Long?, openPage: (HubSource, HubArea) -> Unit) {
     var selected by remember(activeHubId) { mutableStateOf(activeHubId) }
     val hub = hubs.find { it.id == selected } ?: hubs.first()
     val label = hub.accountLabel

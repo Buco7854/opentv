@@ -67,6 +67,33 @@ private fun <T> serverBody(serializer: KSerializer<T>, value: T) =
     SERVER_JSON.encodeToString(serializer, value)
 
 class HubApiTest {
+    @Test
+    fun managementUsesSessionBoundEndpointsAndEscapesIds() = runTest {
+        val transport = FakeTransport(ok("[]"), ok("[]"), ok(""), ok(""), ok(""))
+        val management = HubManagement(HubApi(transport), HubCredentials(BASE, "session"))
+        management.sessions(null)
+        management.progress("some/user")
+        management.revoke(null, "old?session")
+        management.assign("user", listOf(1, 2))
+        management.stop("id#1")
+        assertEquals(listOf(
+            "GET /auth/sessions", "GET /admin/users/some%2Fuser/progress",
+            "DELETE /auth/sessions/old%3Fsession", "POST /admin/users/user/playlists",
+            "DELETE /admin/playback/id%231",
+        ), transport.seen.map { "${it.method} ${it.url.removePrefix("$BASE/api/v1")}" })
+        assertEquals("""{"playlistIds":[1,2]}""", transport.seen[3].body)
+        assertTrue(transport.seen.all { it.headers["Authorization"] == "Bearer session" })
+        assertFailsWith<IllegalArgumentException> { management.removeUser("..") }
+        assertEquals(5, transport.seen.size)
+    }
+
+    @Test
+    fun managementPropagatesPermissionFailures() = runTest {
+        val transport = FakeTransport(HttpResponseSpec(403, emptyMap(), """{"code":"admin_required"}"""))
+        val management = HubManagement(HubApi(transport), HubCredentials(BASE, "member"))
+        assertFailsWith<HubForbiddenException> { management.users() }
+    }
+
 
     @Test
     fun playlistDetailUsesTheNonPrivilegedPlaylistEndpoint() = runTest {

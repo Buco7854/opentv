@@ -419,13 +419,13 @@ class HubApi(
 
     // ---- Plumbing ---------------------------------------------------------
 
-    private suspend fun <R> get(c: HubCredentials, url: String, serializer: KSerializer<R>): R =
+    internal suspend fun <R> get(c: HubCredentials, url: String, serializer: KSerializer<R>): R =
         json.decodeFromString(serializer, send(c, "GET", url, null).bodyText)
 
-    private suspend fun <R> getList(c: HubCredentials, url: String, serializer: KSerializer<R>): List<R> =
+    internal suspend fun <R> getList(c: HubCredentials, url: String, serializer: KSerializer<R>): List<R> =
         json.decodeFromString(ListSerializer(serializer), send(c, "GET", url, null).bodyText)
 
-    private suspend fun <T, R> post(
+    internal suspend fun <T, R> post(
         c: HubCredentials,
         url: String,
         requestSerializer: KSerializer<T>,
@@ -444,10 +444,10 @@ class HubApi(
         send(c, "PUT", url, body(requestSerializer, value)).bodyText,
     )
 
-    private suspend fun <R> postEmpty(c: HubCredentials, url: String, serializer: KSerializer<R>): R =
+    internal suspend fun <R> postEmpty(c: HubCredentials, url: String, serializer: KSerializer<R>): R =
         json.decodeFromString(serializer, send(c, "POST", url, null).bodyText)
 
-    private suspend fun <T> postNoContent(c: HubCredentials, url: String, serializer: KSerializer<T>, value: T) {
+    internal suspend fun <T> postNoContent(c: HubCredentials, url: String, serializer: KSerializer<T>, value: T) {
         send(c, "POST", url, body(serializer, value))
     }
 
@@ -465,9 +465,9 @@ class HubApi(
         return json.decodeFromString(AuthFlowDto.serializer(), response.bodyText)
     }
 
-    private fun <T> body(serializer: KSerializer<T>, value: T) = json.encodeToString(serializer, value)
+    internal fun <T> body(serializer: KSerializer<T>, value: T) = json.encodeToString(serializer, value)
 
-    private suspend fun send(
+    internal suspend fun send(
         c: HubCredentials,
         method: String,
         url: String,

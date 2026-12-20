@@ -99,7 +99,7 @@ function OfflinePlayer({ video }: { video: OfflineVideo }) {
   if (!url) return <Spinner />;
   return (
     <video src={url} controls playsInline autoPlay aria-label={video.title}
-      className="w-full aspect-video rounded-xl bg-black max-h-[75dvh]"
+      className="w-full aspect-video object-contain rounded-xl bg-black max-h-[75dvh]"
       onError={() => setError(t('offline.unsupported'))} />
   );
 }

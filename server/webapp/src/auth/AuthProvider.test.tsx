@@ -98,6 +98,24 @@ describe('RequireAuth', () => {
     expect(setOfflineOwner).toHaveBeenCalledWith('user-1');
   });
 
+  it('launches saved videos immediately in airplane mode and allows an explicit reconnect', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, 'saved-session');
+      vi.mocked(hasOfflineVideos).mockReturnValue(true);
+      vi.mocked(authApi.capabilities).mockReset().mockResolvedValue(capabilities());
+      vi.mocked(authApi.me).mockResolvedValue(currentUser());
+      renderApp();
+      const retry = await screen.findByRole('button', { name: 'Retry from local player' });
+      expect(authApi.capabilities).not.toHaveBeenCalled();
+      expect(authApi.me).not.toHaveBeenCalled();
+      fireEvent.click(retry);
+      expect(await screen.findByText('alex')).toBeTruthy();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
   it('clears local access when the server rejects the saved session', async () => {
     localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, 'expired');
     vi.mocked(hasOfflineVideos).mockReturnValue(true);

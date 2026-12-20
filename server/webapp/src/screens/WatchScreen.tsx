@@ -6,16 +6,7 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { api, ChannelKind } from '../api';
 import { t } from '../i18n';
 import { useAsync } from '../hooks';
-import { PlaybackErrorBoundary, PlayerSurface, PlayRequest } from '../player/PlayerProvider';
-
-// Player's own surface while resolving, so it reads as the player loading.
-function WatchLoading() {
-  return (
-    <div className="player-frame" role="status" aria-label={t('common.working')}>
-      <div className="player-spinner" aria-hidden />
-    </div>
-  );
-}
+import { PlaybackErrorBoundary, PlayerLoading, PlayerSurface, PlayRequest } from '../player/PlayerProvider';
 
 // Close returns back, falling back to home for deep-links.
 function useClose() {
@@ -47,7 +38,8 @@ function Resolved<T>({ state, title, subtitle, children }: {
   subtitle: string;
   children: (value: T) => ReactNode;
 }) {
-  if (state.loading) return <WatchLoading />;
+  const close = useClose();
+  if (state.loading) return <PlayerLoading onClose={close} />;
   if (state.data == null) return <WatchUnavailable title={title} subtitle={state.error ?? subtitle} />;
   return <>{children(state.data)}</>;
 }
@@ -120,16 +112,13 @@ export function WatchCatchupScreen() {
   const channelId = p.channelId ?? '';
   const startMs = Number(p.startMs);
   const endMs = Number(p.endMs);
-  const state = useAsync(async () => {
-    const [channel, guide] = await Promise.all([
-      api.channel(channelId),
-      api.guide(channelId).catch(() => []),
-    ]);
-    return { channel, title: guide.find((g) => g.startMs === startMs)?.title };
-  }, [channelId, startMs, endMs]);
+  const state = useAsync(() => api.channel(channelId), [channelId]);
+  // The guide only decorates the title. Start playback as soon as the channel resolves.
+  const guide = useAsync(signal => api.guide(channelId, signal), [channelId]);
+  const title = guide.data?.find(entry => entry.startMs === startMs)?.title;
   return (
     <Resolved state={state} title={t('player.unavailableTitle')} subtitle={t('player.unavailableSub')}>
-      {({ channel, title }) => (
+      {(channel) => (
         <Stage request={{
           contentId: channel.contentId,
           title: title ? `${channel.name} · ${title}` : channel.name,

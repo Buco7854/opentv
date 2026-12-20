@@ -20,7 +20,7 @@ import com.buco7854.opentv.source.CatalogLoadError
 import com.buco7854.opentv.source.CatalogProgramme
 import com.buco7854.opentv.source.CatalogResult
 import com.buco7854.opentv.source.ContentRef
-import com.buco7854.opentv.source.DEFAULT_CATALOG_PAGE_SIZE
+import com.buco7854.opentv.source.favoriteKey
 import com.buco7854.opentv.source.ServerPageSnapshot
 import com.buco7854.opentv.source.ServerPagedState
 import com.buco7854.opentv.source.SourceId
@@ -30,6 +30,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -122,6 +124,7 @@ class BrowseViewModel private constructor(
     private var pagerCollection: Job? = null
     private var listingGeneration = 0L
     private var groupsGeneration = 0L
+    private var groupsJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -332,6 +335,7 @@ class BrowseViewModel private constructor(
                             .map { rows -> rows.map { it.toCatalogItem() } }
                     }
                 }
+                .flowOn(Dispatchers.Default)
                 .collect { items ->
                     mutableCatalog.value = mutableCatalog.value.copy(
                         items = items,
@@ -376,7 +380,7 @@ class BrowseViewModel private constructor(
                 }
         }
         viewModelScope.launch {
-            filter.debounce(250).drop(1).collectLatest {
+            filter.drop(1).debounce(250).collectLatest {
                 group.value?.let { selected -> loadGatewayListing(tab.value, selected) }
             }
         }
@@ -388,7 +392,8 @@ class BrowseViewModel private constructor(
 
     private fun loadGroups(kind: Int) {
         val requestGeneration = ++groupsGeneration
-        viewModelScope.launch {
+        groupsJob?.cancel()
+        groupsJob = viewModelScope.launch {
             mutableCatalog.value = mutableCatalog.value.copy(loading = true, error = null)
             when (val result = safeCall { gateway.groups(kind) }) {
                 is CatalogResult.Success -> {
@@ -468,29 +473,10 @@ class BrowseViewModel private constructor(
     private fun reloadFavorites() {
         if (graph != null && sourceId is SourceId.LocalPlaylist) return
         viewModelScope.launch {
-            val items = mutableListOf<CatalogItem>()
-            while (true) {
-                when (val result = safeCall {
-                    gateway.favorites(items.size, DEFAULT_CATALOG_PAGE_SIZE)
-                }) {
-                    is CatalogResult.Success -> {
-                        items += result.value.items
-                        if (items.size >= result.value.total || result.value.items.isEmpty()) {
-                            mutableFavoriteKeys.value =
-                                items.mapTo(mutableSetOf(), ::favoriteKey)
-                            return@launch
-                        }
-                    }
-                    CatalogResult.SignedOut -> {
-                        if (sourceId is SourceId.Hub) {
-                            fail(CatalogLoadError.SignedOut)
-                        }
-                        return@launch
-                    }
-                    CatalogResult.Unreachable, is CatalogResult.Failed -> {
-                        return@launch
-                    }
-                }
+            when (val result = safeCall { gateway.favoriteKeys() }) {
+                is CatalogResult.Success -> mutableFavoriteKeys.value = result.value
+                CatalogResult.SignedOut -> if (sourceId is SourceId.Hub) fail(CatalogLoadError.SignedOut)
+                CatalogResult.Unreachable, is CatalogResult.Failed -> Unit
             }
         }
     }
@@ -550,16 +536,6 @@ class BrowseViewModel private constructor(
 
     private fun setCount(kind: Int, count: Int) {
         mutableContentCounts.value = mutableContentCounts.value + (kind to count)
-    }
-
-    private fun favoriteKey(item: CatalogItem): String = when (val ref = item.ref) {
-        is ContentRef.HubContent -> ref.contentId
-        is ContentRef.LocalUrl -> when {
-            item.kind == ChannelKind.SERIES -> item.seriesId?.let { "x:$it" }
-                ?: item.seriesKey
-                ?: ref.url
-            else -> ref.url
-        }
     }
 
     private fun str(resId: Int, vararg args: Any): String =

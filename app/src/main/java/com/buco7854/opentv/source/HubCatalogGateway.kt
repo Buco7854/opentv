@@ -59,8 +59,11 @@ class HubCatalogGateway internal constructor(
         this(source, RegistryHubCatalogBackend(source, registry))
 
     override suspend fun traits(): SourceTraits = catalogRead {
-        val detail = backend.detail()
-        val capabilities = backend.capabilities().toCatalogCapabilities()
+        val (detail, capabilities) = coroutineScope {
+            val details = async { backend.detail() }
+            val permissions = backend.capabilities().toCatalogCapabilities()
+            details.await() to permissions
+        }
         val edit = if (PlaylistOperation.EDIT in capabilities.operations) {
             backend.edit()
         } else {
@@ -291,6 +294,11 @@ class HubCatalogGateway internal constructor(
 
     override suspend fun guideIds(tvgIds: Set<String>): CatalogResult<Set<String>> = hubCall {
         backend.guideIds(tvgIds.toList()).toSet()
+    }
+
+    // A heart needs only the stable id. Resolved favorites also fetch history and guide data.
+    override suspend fun favoriteKeys(): CatalogResult<Set<String>> = hubCall {
+        catalogRead { backend.favorites() }.mapTo(mutableSetOf(), FavoriteDto::contentId)
     }
 
     override suspend fun favorites(offset: Int, limit: Int): CatalogResult<Page<CatalogItem>> =

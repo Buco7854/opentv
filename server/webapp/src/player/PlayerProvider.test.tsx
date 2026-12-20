@@ -64,6 +64,82 @@ describe('playback lease ownership', () => {
     vi.restoreAllMocks();
   });
 
+  it('uses fit on portrait entry and keeps the landscape preference after a manual override', async () => {
+    storage.write('resizeMode', 'stretch');
+    const orientation = Object.assign(new EventTarget(), { matches: true });
+    const match = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation(query =>
+      query === '(orientation: portrait)' ? orientation as MediaQueryList : match(query));
+    try {
+      const { container } = render(<PlayerSurface request={request} onClose={vi.fn()} onPlayCatchup={vi.fn()} />);
+      const scaling = await screen.findByRole('button', { name: 'Video scaling' });
+      const video = container.querySelector('video')!;
+      expect(video.className).toBe('');
+      fireEvent.click(scaling);
+      fireEvent.click(screen.getByText('Zoom'));
+      expect(video.className).toBe('zoom');
+      expect(storage.read('resizeMode')).toBe('stretch');
+      const rotate = (portrait: boolean) => act(() => {
+        orientation.matches = portrait;
+        orientation.dispatchEvent(new Event('change'));
+      });
+      rotate(false);
+      expect(video.className).toBe('stretch');
+      rotate(true);
+      expect(video.className).toBe('');
+    } finally {
+      storage.remove('resizeMode');
+    }
+  });
+
+  it('allows immediate exit while a lease is pending and releases it on late arrival', async () => {
+    let resolve!: (value: PlaybackLease) => void;
+    const issued = new Promise<PlaybackLease>(done => { resolve = done; });
+    vi.mocked(api.createPlayback).mockReturnValueOnce(issued);
+    const close = vi.fn();
+    const view = render(<PlayerSurface request={request} onClose={close} onPlayCatchup={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(close).toHaveBeenCalledOnce();
+    view.unmount();
+    resolve(leaseNumbered(42));
+    await waitFor(() => expect(endedLeases()).toEqual(['lease-42']));
+  });
+
+  it('applies saved and adjusted subtitle sizes after gaps between cues', async () => {
+    storage.write('subScale', '1.3');
+    try {
+      const { container } = render(<PlayerSurface request={request} onClose={vi.fn()} onPlayCatchup={vi.fn()} />);
+      await screen.findByRole('button', { name: 'Subtitles' });
+      const video = container.querySelector('video')!;
+      Object.defineProperty(video, 'textTracks', { value: [{
+        kind: 'subtitles', mode: 'hidden', cues: [
+          { startTime: 1, endTime: 2, text: 'First' },
+          { startTime: 3, endTime: 4, text: 'Second' },
+        ],
+      }] });
+      const seek = (seconds: number) => {
+        video.currentTime = seconds;
+        fireEvent.seeked(video);
+      };
+      const scale = () => container.querySelector<HTMLElement>('.player-subs .cue')?.style.getPropertyValue('--cue-scale');
+
+      seek(1);
+      expect(await screen.findByText('First')).toBeTruthy();
+      expect(scale()).toBe('1.3');
+      fireEvent.click(screen.getByRole('button', { name: 'Subtitles' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Subtitle style' }));
+      fireEvent.change(container.querySelector('.sub-slider')!, { target: { value: '170' } });
+      expect(scale()).toBe('1.7');
+      seek(2);
+      expect(container.querySelector('.player-subs')).toBeNull();
+      seek(3);
+      expect(await screen.findByText('Second')).toBeTruthy();
+      expect(scale()).toBe('1.7');
+    } finally {
+      for (const key of ['subScale', 'subStyle', 'subBold']) storage.remove(key);
+    }
+  });
+
   it('opens the native iPhone player when element fullscreen is unavailable', async () => {
     const { container } = render(<PlayerSurface request={request} onClose={vi.fn()} onPlayCatchup={vi.fn()} />);
     const button = await screen.findByRole('button', { name: 'Fullscreen' });

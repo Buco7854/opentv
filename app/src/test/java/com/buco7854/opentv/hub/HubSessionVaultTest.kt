@@ -1,6 +1,8 @@
 package com.buco7854.opentv.hub
 
 import android.content.SharedPreferences
+import com.buco7854.opentv.contract.CurrentUserDto
+import com.buco7854.opentv.ui.hub.ManagementSession
 import com.buco7854.opentv.core.model.HubSource
 import com.buco7854.opentv.core.net.HttpResponseSpec
 import com.buco7854.opentv.core.net.HttpTransport
@@ -32,6 +34,28 @@ class HubSessionVaultTest {
     }
 
     private val vault = HubSessionVault(FakePrefs(), cipher)
+
+    @Test
+    fun adminConfirmationCannotActAsAReplacementAccount() = runTest {
+        val requests = mutableListOf<String>()
+        val client = HubClient(
+            7, HubSource(7, "Home", "https://hub.example", addedMs = 1),
+            HubApi(HttpTransport { request ->
+                requests += request.url
+                HttpResponseSpec(200, emptyMap(), "[]")
+            }), vault,
+        )
+        client.storeToken("initial-session")
+        val session = ManagementSession(
+            client, client.credentialGenerationSnapshot(),
+            CurrentUserDto("one", "alex", "Alex", "ADMIN", "PASSWORD", "NATIVE", "s1", emptyList(), true),
+        )
+        assertTrue(session.request { users() }.isEmpty())
+        client.storeToken("replacement-session")
+        val result = runCatching { session.request { removeUser("two") } }
+        assertTrue(result.isFailure)
+        assertEquals(listOf("https://hub.example/api/v1/admin/users"), requests)
+    }
 
     @Test
     fun queuedProgressWriteCannotUseAReplacementCredentialGeneration() = runTest {

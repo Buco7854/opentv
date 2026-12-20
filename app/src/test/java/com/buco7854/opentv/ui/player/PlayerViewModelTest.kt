@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -48,6 +49,16 @@ class PlayerViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `a stalled hub history read cannot leave a black player indefinitely`() = runTest(dispatcher) {
+        val source = FakePlayerDataSource(stallHistory = true)
+        val viewModel = PlayerViewModel(source, HUB_VOD_TARGET)
+        advanceUntilIdle()
+        assertEquals(listOf(HUB_VOD_TARGET), source.resumeRequests)
+        assertEquals(PlayerBootstrap(source.settings.value, 0L), viewModel.bootstrap.value)
+        assertEquals(2_500L, testScheduler.currentTime)
     }
 
     @Test
@@ -618,7 +629,7 @@ class PlayerViewModelTest {
         capabilityReporter = { ReportedCapabilities(emptyList(), emptyList()) },
     )
 
-    private class FakePlayerDataSource : PlayerDataSource {
+    private class FakePlayerDataSource(val stallHistory: Boolean = false) : PlayerDataSource {
         override val settings = MutableStateFlow(PlayerSettings(seekSeconds = 20))
         val channel = Channel(
             playlistId = PLAYLIST_ID,
@@ -663,6 +674,7 @@ class PlayerViewModelTest {
 
         override suspend fun resumePositionFor(target: PlayerTarget): Long {
             resumeRequests += target
+            if (stallHistory) awaitCancellation()
             return RESUME_POSITION_MS
         }
 

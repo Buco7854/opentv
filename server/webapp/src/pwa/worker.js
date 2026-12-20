@@ -27,21 +27,39 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+// A radio can stay connected while a navigation hangs. Only the verified, public
+// shell can win this race. Session checks still run inside the application.
+async function navigate(request) {
+  const index = () => caches.match('/index.html', { cacheName });
+  let timer;
+  const fallback = new Promise(resolve => {
+    timer = setTimeout(async () => {
+      const cached = await index().catch(() => undefined);
+      if (cached) resolve(cached);
+    }, 3_000);
+  });
+  try {
+    return await Promise.race([fetch(request), fallback]);
+  } catch (error) {
+    const cached = await index();
+    if (!cached) throw error;
+    return cached;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || request.headers.has('authorization') || request.headers.has('range')) return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Only network failures may open the offline shell. Do not mask HTTP errors,
-  // authentication redirects or API calls. Never write runtime responses to Cache Storage.
+  // HTTP responses (including errors and redirects) pass through unchanged.
+  // Never write runtime responses to Cache Storage.
   if (request.mode === 'navigate') {
     if (appRoutes.has(url.pathname.split('/')[1])) {
-      event.respondWith(fetch(request).catch(async (error) => {
-        const index = await caches.match('/index.html', { cacheName });
-        if (!index) throw error;
-        return index;
-      }));
+      event.respondWith(navigate(request));
     }
     return;
   }

@@ -49,10 +49,12 @@ class PosterItem(
 
 /** Portrait-card grid: the alternative to row lists for movies and series. */
 @Composable
-fun PosterGrid(
-    items: List<PosterItem>,
+fun <T> PosterGrid(
+    items: List<T>,
     fallback: ImageVector,
-    onClick: (id: String) -> Unit,
+    onClick: (T) -> Unit,
+    keyOf: (T) -> String,
+    poster: @Composable (T) -> PosterItem,
     hasMore: Boolean = false,
     loadingMore: Boolean = false,
     onLoadMore: () -> Unit = {},
@@ -74,8 +76,8 @@ fun PosterGrid(
                 }
             }
         } else {
-            items(items, key = { "catalog-item:${it.id}" }) { item ->
-                PosterCard(item = item, fallback = fallback, onClick = { onClick(item.id) })
+            items(items, key = { "catalog-item:${keyOf(it)}" }) { item ->
+                PosterCard(item = poster(item), fallback = fallback, onClick = { onClick(item) })
             }
             if (hasMore) {
                 item(key = "catalog-page-${items.size}", span = { GridItemSpan(maxLineSpan) }) {

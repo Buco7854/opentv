@@ -1,8 +1,19 @@
 package com.buco7854.opentv.source
 
 import com.buco7854.opentv.core.model.Metadata
+import com.buco7854.opentv.core.model.ChannelKind
 
 const val DEFAULT_CATALOG_PAGE_SIZE = 50
+
+internal fun favoriteKey(item: CatalogItem): String = when (val ref = item.ref) {
+    is ContentRef.HubContent -> ref.contentId
+    is ContentRef.LocalUrl -> when {
+        item.kind == ChannelKind.SERIES -> item.seriesId?.let { "x:$it" }
+            ?: item.seriesKey
+            ?: ref.url
+        else -> ref.url
+    }
+}
 
 interface CatalogGateway {
     val source: SourceId
@@ -85,6 +96,24 @@ interface CatalogGateway {
     suspend fun search(query: String): CatalogResult<CatalogSearchResult>
     suspend fun nowAiring(tvgIds: Set<String>): CatalogResult<Map<String, CatalogProgramme>>
     suspend fun guideIds(tvgIds: Set<String>): CatalogResult<Set<String>>
+
+    suspend fun favoriteKeys(): CatalogResult<Set<String>> {
+        val keys = mutableSetOf<String>()
+        var offset = 0
+        while (true) {
+            when (val result = favorites(offset, DEFAULT_CATALOG_PAGE_SIZE)) {
+                is CatalogResult.Success -> {
+                    val page = result.value
+                    page.items.mapTo(keys, ::favoriteKey)
+                    offset += page.items.size
+                    if (offset >= page.total || page.items.isEmpty()) return CatalogResult.Success(keys)
+                }
+                CatalogResult.SignedOut -> return CatalogResult.SignedOut
+                CatalogResult.Unreachable -> return CatalogResult.Unreachable
+                is CatalogResult.Failed -> return result
+            }
+        }
+    }
 
     suspend fun favorites(
         offset: Int = 0,

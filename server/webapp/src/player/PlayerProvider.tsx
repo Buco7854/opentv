@@ -100,6 +100,19 @@ interface PlayerSurfaceProps {
   onPlayCatchup: (channelId: number, startMs: number, endMs: number) => void;
 }
 
+export function PlayerLoading({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="player-frame">
+      <div className="player-ui">
+        <div className="top">
+          <IconBtn name="back" label={t('common.back')} onClick={onClose} />
+        </div>
+      </div>
+      <div className="player-spinner" role="status" aria-label={t('common.working')} />
+    </div>
+  );
+}
+
 export function PlayerSurface(props: PlayerSurfaceProps) {
   const { request, onClose } = props;
   const [lease, setLease] = useState<PlaybackLease | null>(null);
@@ -214,13 +227,7 @@ export function PlayerSurface(props: PlayerSurfaceProps) {
       </div>
     );
   }
-  if (!lease) {
-    return (
-      <div className="player-frame" role="status" aria-label={t('common.working')}>
-        <div className="player-spinner" aria-hidden />
-      </div>
-    );
-  }
+  if (!lease) return <PlayerLoading onClose={onClose} />;
   return (
     <LeasedPlayerSurface
       key={lease.id}
@@ -230,6 +237,22 @@ export function PlayerSurface(props: PlayerSurfaceProps) {
       endLease={endLease}
     />
   );
+}
+
+// Zoom is useful for a landscape display but crops most of a film in portrait.
+// Manual portrait overrides last until rotation or the next title.
+function useVideoScale() {
+  const orientation = useMemo(() => window.matchMedia('(orientation: portrait)'), []);
+  const [scale, setScale] = useState(() => orientation.matches ? 'fit' : prefs.resizeMode);
+  useEffect(() => {
+    const reset = () => setScale(orientation.matches ? 'fit' : prefs.resizeMode);
+    orientation.addEventListener('change', reset);
+    return () => orientation.removeEventListener('change', reset);
+  }, [orientation]);
+  return [scale, (mode: string) => {
+    if (!orientation.matches) prefs.resizeMode = mode;
+    setScale(mode);
+  }] as const;
 }
 
 function LeasedPlayerSurface({
@@ -268,7 +291,7 @@ function LeasedPlayerSurface({
   const [menu, setMenu] = useState<PlayerMenu | null>(null);
   const [wtMenu, setWtMenu] = useState(false);
   const [guideChannel, setGuideChannel] = useState<Channel | null>(null);
-  const [scale, setScale] = useState(prefs.resizeMode);
+  const [scale, setScale] = useVideoScale();
   const [subStyle, setSubStyle] = useState<SubtitleStyle>({
     scale: prefs.subScale, style: prefs.subStyle, bold: prefs.subBold,
   });
@@ -426,7 +449,7 @@ function LeasedPlayerSurface({
   const diagnoseNativeError = useCallback(async () => {
     const url = activeUrlRef.current;
     try {
-      const response = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+      const response = await fetch(url, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(2_500) });
       if (!response.ok) {
         if (response.status === 409) {
           setError(t('error.sameContentAlreadyPlaying'));
@@ -729,7 +752,6 @@ function LeasedPlayerSurface({
                    selected={SCALE_MODES.indexOf(scale as typeof SCALE_MODES[number])}
                    onPick={(i) => {
                      const mode = SCALE_MODES[i] ?? 'fit';
-                     prefs.resizeMode = mode;
                      setScale(mode);
                    }}
                    onDismiss={() => setMenu(null)} container={rootRef.current} />

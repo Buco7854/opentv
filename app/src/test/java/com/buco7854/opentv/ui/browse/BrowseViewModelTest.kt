@@ -27,6 +27,23 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowseViewModelTest {
     @Test
+    fun `a filter typed immediately after opening a group still reaches the server`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val gateway = CatalogGatewayFake(SourceId.Hub(3, 9))
+            val viewModel = BrowseViewModel(gateway.source, gateway)
+            viewModel.seedFromRoute(ChannelKind.MOVIE, "Cinema")
+            runCurrent()
+            assertEquals(1, gateway.channelRequests.size)
+            viewModel.filter.value = "news"
+            advanceUntilIdle()
+            assertEquals(2, gateway.channelRequests.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun `returning to a seeded category keeps its filter while selecting another clears it`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

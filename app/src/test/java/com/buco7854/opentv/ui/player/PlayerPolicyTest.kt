@@ -12,6 +12,14 @@ import org.junit.Test
 class PlayerPolicyTest {
 
     @Test
+    fun `portrait starts uncropped and landscape keeps the saved mode`() {
+        val zoom = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FIT, initialResizeMode(true, zoom))
+        assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FIT, initialResizeMode(true, AspectRatioFrameLayout.RESIZE_MODE_FILL))
+        assertEquals(zoom, initialResizeMode(false, zoom))
+    }
+
+    @Test
     fun `clock formatting handles negative short and long positions`() {
         assertEquals("0:00", formatPlaybackClock(-1))
         assertEquals("1:05", formatPlaybackClock(65_000))

@@ -5,8 +5,9 @@
 On a phone, open **More → Your account** to manage security, watch progress
 and signed-in devices. On desktop, select your name in the sidebar. On Android,
 check the server name in **More** before opening your account. If several servers
-are connected, you can switch accounts here without changing playlists. Account
-controls open in a browser. On a TV, scan the QR code with your phone.
+are connected, you can switch accounts here without changing playlists. Android
+shows watch history and signed-in devices in the app. Security settings open
+in a browser. On a TV, scan the security QR code with your phone.
 
 **Watch progress** lists your saved positions by title. Remove a position to
 start that title from the beginning, or clear all saved progress. Entries whose

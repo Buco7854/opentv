@@ -18,7 +18,7 @@ function worker() {
   };
   const clients = { claim: vi.fn() };
   runInNewContext(readFileSync('src/pwa/worker.js', 'utf8'), {
-    REVISION: 'build', SHELL: shell, URL, fetch, caches,
+    REVISION: 'build', SHELL: shell, URL, fetch, caches, setTimeout, clearTimeout,
     Request: class {
       constructor(readonly url: string, readonly options: RequestInit) {}
     },
@@ -75,6 +75,28 @@ describe('OpenTV offline shell', () => {
     for (const path of ['/', '/offline', '/downloads', '/watch/123', '/browse/12?tab=movies']) {
       await expect(load(path, { mode: 'navigate' })).resolves.toBe('cached');
       expect(caches.match).toHaveBeenLastCalledWith('/index.html', { cacheName });
+    }
+  });
+
+  it('opens the installed shell on a stalled navigation but keeps waiting after cache eviction', async () => {
+    vi.useFakeTimers();
+    try {
+      const { load, fetch, caches } = worker();
+      fetch.mockReturnValueOnce(new Promise(() => {}));
+      const launch = load('/watch/123', { mode: 'navigate' });
+      await vi.advanceTimersByTimeAsync(3000);
+      await expect(launch).resolves.toBe('cached');
+      caches.match.mockResolvedValueOnce(undefined);
+      let resolve!: (value: string) => void;
+      const network = new Promise<string>(done => { resolve = done; });
+      fetch.mockReturnValueOnce(network);
+      const uncached = load('/', { mode: 'navigate' });
+      await vi.advanceTimersByTimeAsync(3000);
+      resolve('network');
+      await expect(uncached).resolves.toBe('network');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

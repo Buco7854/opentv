@@ -1,4 +1,4 @@
-import { browserApiHttp, post } from '../api/http';
+import { browserApiHttp, INTERACTIVE_READ_MS, post } from '../api/http';
 import type { DownloadStatus } from '../api';
 import type { ClientKind } from '../auth/types';
 
@@ -86,7 +86,8 @@ export interface ResetUser { setupToken: string }
 export interface PlaylistIds { playlistIds: number[] }
 export interface AdminBlobCancellation { affectedUserIds: string[] }
 
-const j = <T>(path: string, init?: RequestInit) => browserApiHttp.json<T>(path, init);
+const j = <T>(path: string, init?: RequestInit) =>
+  browserApiHttp.json<T>(path, init, init?.method ? undefined : { timeoutMs: INTERACTIVE_READ_MS });
 const remove = (path: string) => j<null>(path, { method: 'DELETE' });
 const userPath = (userId: string) => `/admin/users/${encodeURIComponent(userId)}`;
 

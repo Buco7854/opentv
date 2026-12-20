@@ -58,24 +58,24 @@ reconstructing those rules locally. For source-panel actions, a capability can
 instead direct the operation to the server's browser UI, which lets a future
 server move it without an Android release.
 
-Account settings and the broader server administration UI still open the
-server's own pages in a browser, so those security and deployment controls stay
-in one place. The app opens only pages on that server's own origin. On Android
-11 and newer it checks browser availability before offering the handoff; the app
-declares HTTP and HTTPS browser intents for Android's package-visibility rules.
+Open **More** and check the server name. Switching accounts here leaves your
+current playlist selected. You can also reach the same controls through
+**Manage playlists and servers → Connected servers** in the playlist selector.
 
-Open the playlist selector, then **Manage playlists and servers → Connected servers**.
-Choose your server to see its playlists, connection and account actions. **On this
-device** contains only local playlists. For account and admin shortcuts, tap
-**More** and check the selected server name.
+- **Your account** shows watch history and signed-in devices. Remove a saved
+  position, clear your history or sign out other devices while keeping this one.
+  Password, passkey and two-step verification settings open on the server’s
+  website. On a TV, scan the QR code with your phone.
+- **Administration** lets administrators manage users, assign playlists, set
+  defaults for new accounts, approve pending SSO requests, manage shared
+  downloads and change server settings. When creating a local account, leave
+  the password empty to display a one-time activation QR code. Only share it
+  with the intended user.
+- **Now watching** lets administrators pause, resume, message or stop a stream.
+  The list updates automatically while open.
 
-The server workspace includes **Your account**, with sections for security,
-watch progress and signed-in devices. You can remove saved progress, sign out a
-device, or sign out every other session while keeping the current browser signed
-in. Administrators also have **Administration** and **Now watching**. On a TV,
-where a browser is awkward or absent, the app shows a QR code to open the page on
-your phone. The browser has its own session; the app appears separately in the
-session list, so signing it out asks the app to sign in again.
+These controls use the selected server account. Local playlists, device settings
+and local downloads work independently of a server.
 
 ## Watching
 

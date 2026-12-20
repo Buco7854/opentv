@@ -68,6 +68,8 @@ import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.core.model.Download
 import com.buco7854.opentv.download.downloadIdentityKey
 import com.buco7854.opentv.source.CatalogGroup
+import com.buco7854.opentv.source.DetailProgressState
+import com.buco7854.opentv.source.favoriteKey
 import com.buco7854.opentv.source.CatalogGuideEntry
 import com.buco7854.opentv.source.CatalogItem
 import com.buco7854.opentv.source.CatalogLoadError
@@ -95,7 +97,9 @@ import com.buco7854.opentv.ui.components.SourceLoadFailed
 import com.buco7854.opentv.ui.components.SourceSignedOut
 import com.buco7854.opentv.ui.components.SourceUnreachable
 import com.buco7854.opentv.ui.components.sourceViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -123,10 +127,6 @@ fun BrowseScreen(
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val groups = catalog.groups
     val progress = if (tab == ChannelKind.MOVIE && group != null) catalogWatchProgress(sourceId) else null
-    val items = remember(catalog.items, progress) {
-        if (progress == null) catalog.items
-        else catalog.items.map { it.copy(progress = progress.progressFor(it)) }
-    }
     val nowAiring by viewModel.nowAiring.collectAsStateWithLifecycle()
     val guideIds by viewModel.guideIds.collectAsStateWithLifecycle()
     val downloadsByUrl by viewModel.downloadsByUrl.collectAsStateWithLifecycle()
@@ -158,6 +158,8 @@ fun BrowseScreen(
     // Filters the currently-shown list (categories at the root, items inside one).
     val filter by viewModel.filter.collectAsStateWithLifecycle()
 
+    val items = filteredRows(catalog.items, filter) { it.title }
+    val shownGroups = filteredRows(groups, if (group == null) filter else "") { it.name }
     val resources = LocalResources.current
     val download: (CatalogItem) -> Unit = viewModel::download
 
@@ -236,13 +238,11 @@ fun BrowseScreen(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             BrowseScrollPosition(sourceId, tab, group, gridView) {
-                val f = filter.trim()
-                fun matches(s: String) = f.isBlank() || s.contains(f, ignoreCase = true)
                 val hasMore = catalog.error == null && catalog.hasMore
                 when {
                     group == null -> BrowseCategories(
                         header = header, status = status,
-                        groups = groups.filter { matches(it.name) },
+                        groups = shownGroups,
                         // Xtream categories come from the panel; only M3U guessing needs correcting.
                         onCorrect = if (isXtreamNative || !correctionOffered) {
                             null
@@ -252,109 +252,50 @@ fun BrowseScreen(
                         onSelect = viewModel::selectGroup,
                     )
 
-                    // Native Xtream playlists list the panel's series catalog.
-                    tab == ChannelKind.SERIES && isXtreamNative -> {
-                        val shown = items.filter { matches(it.title) }
-                        if (gridView) {
-                            PosterGrid(
-                                header = header, status = status,
-                                items = shown.map {
-                                    PosterItem(it.ref.encode(), it.imageUrl, it.title, it.genre)
-                                },
-                                fallback = kindIcon(ChannelKind.SERIES),
-                                onClick = { id ->
-                                    shown.firstOrNull { it.ref.encode() == id }
-                                        ?.let(onOpenXtreamSeries)
-                                },
-                                hasMore = hasMore,
-                                loadingMore = catalog.loading,
-                                onLoadMore = viewModel::loadMore,
-                            )
-                        } else {
-                            XtreamSeriesList(
-                                header = header, status = status,
-                                series = shown,
-                                favoriteKeys = favoriteKeys,
-                                onToggleFavorite = {
-                                    viewModel.toggleFavorite(
-                                        it,
-                                    )
-                                },
-                                onSelect = onOpenXtreamSeries,
-                                hasMore = hasMore,
-                                loadingMore = catalog.loading,
-                                onLoadMore = viewModel::loadMore,
-                            )
-                        }
-                    }
-
-                    // Series open their own page (poster, season picker, episodes).
-                    tab == ChannelKind.SERIES -> {
-                        val shown = items.filter { matches(it.title) }
-                        if (gridView) {
-                            PosterGrid(
-                                header = header, status = status,
-                                items = shown.map {
-                                    PosterItem(
-                                        it.ref.encode(), it.imageUrl, it.title,
-                                        seriesEpisodeCount(it.count)?.let { episodes ->
-                                            pluralStringResource(
-                                                R.plurals.details_episode_count,
-                                                episodes,
-                                                episodes,
-                                            )
-                                        },
-                                    )
-                                },
-                                fallback = kindIcon(ChannelKind.SERIES),
-                                onClick = { id ->
-                                    shown.firstOrNull { it.ref.encode() == id }
-                                        ?.let(onOpenSeries)
-                                },
-                                hasMore = hasMore,
-                                loadingMore = catalog.loading,
-                                onLoadMore = viewModel::loadMore,
-                            )
-                        } else {
-                            SeriesList(
-                                header = header, status = status,
-                                series = shown,
-                                favoriteKeys = favoriteKeys,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onSelect = onOpenSeries,
-                                hasMore = hasMore,
-                                loadingMore = catalog.loading,
-                                onLoadMore = viewModel::loadMore,
-                            )
-                        }
-                    }
-
-                    tab == ChannelKind.MOVIE && gridView -> PosterGrid(
-                        header = header, status = status,
-                        items = items.filter { matches(it.title) }.map {
+                    gridView && tab != ChannelKind.LIVE -> PosterGrid(
+                        header = header, status = status, items = items,
+                        keyOf = { it.ref.encode() },
+                        poster = { item ->
+                            val subtitle = when {
+                                tab == ChannelKind.MOVIE -> null
+                                isXtreamNative -> item.genre
+                                else -> seriesEpisodeCount(item.count)?.let {
+                                    pluralStringResource(R.plurals.details_episode_count, it, it)
+                                }
+                            }
                             PosterItem(
-                                it.ref.encode(),
-                                it.imageUrl,
-                                it.title,
-                                null,
-                                tags = mediaTags(it.title, 1),
-                                watchProgress = it.progress,
+                                item.ref.encode(), item.imageUrl, item.title, subtitle,
+                                tags = if (tab == ChannelKind.MOVIE) mediaTags(item.title, 1) else emptyList(),
+                                watchProgress = progress?.progressFor(item),
                             )
                         },
-                        fallback = kindIcon(ChannelKind.MOVIE),
-                        onClick = { id ->
-                            items.firstOrNull { it.ref.encode() == id }?.let { onOpenMovie(it.ref) }
+                        fallback = kindIcon(tab),
+                        onClick = { item ->
+                            when {
+                                tab == ChannelKind.MOVIE -> onOpenMovie(item.ref)
+                                isXtreamNative -> onOpenXtreamSeries(item)
+                                else -> onOpenSeries(item)
+                            }
                         },
-                        hasMore = hasMore,
-                        loadingMore = catalog.loading,
-                        onLoadMore = viewModel::loadMore,
+                        hasMore = hasMore, loadingMore = catalog.loading, onLoadMore = viewModel::loadMore,
+                    )
+                    tab == ChannelKind.SERIES && isXtreamNative -> XtreamSeriesList(
+                        header = header, status = status, series = items, favoriteKeys = favoriteKeys,
+                        onToggleFavorite = viewModel::toggleFavorite, onSelect = onOpenXtreamSeries,
+                        hasMore = hasMore, loadingMore = catalog.loading, onLoadMore = viewModel::loadMore,
+                    )
+                    tab == ChannelKind.SERIES -> SeriesList(
+                        header = header, status = status, series = items, favoriteKeys = favoriteKeys,
+                        onToggleFavorite = viewModel::toggleFavorite, onSelect = onOpenSeries,
+                        hasMore = hasMore, loadingMore = catalog.loading, onLoadMore = viewModel::loadMore,
                     )
 
                     // Movies open a detail page with play/download; live plays directly.
                     else -> ChannelList(
                         header = header, status = status,
                         sourceId = sourceId,
-                        channels = items.filter { matches(it.title) },
+                        channels = items,
+                        progress = progress,
                         nowAiring = if (tab == ChannelKind.LIVE) nowAiring else emptyMap(),
                         guideIds = guideIds,
                         downloadsByUrl = if (tab == ChannelKind.MOVIE) downloadsByUrl else emptyMap(),
@@ -577,6 +518,22 @@ internal fun SeriesList(
     }
 }
 
+/** Local playlists can have thousands of rows. Keep the unfiltered list by reference. */
+@Composable
+private fun <T> filteredRows(rows: List<T>, filter: String, title: (T) -> String): List<T> {
+    val term = filter.trim()
+    if (term.isEmpty()) return rows
+    if (rows.size <= 200) return remember(rows, term) { rows.filter { title(it).contains(term, ignoreCase = true) } }
+    // Never carry another category's results into a new list.
+    var matches by remember(rows) { mutableStateOf(emptyList<T>()) }
+    LaunchedEffect(rows, term) {
+        matches = withContext(Dispatchers.Default) {
+            rows.filter { title(it).contains(term, ignoreCase = true) }
+        }
+    }
+    return matches
+}
+
 @Composable
 internal fun ChannelList(
     sourceId: SourceId,
@@ -594,6 +551,7 @@ internal fun ChannelList(
     onLoadMore: () -> Unit,
     header: (@Composable () -> Unit)? = null,
     status: (@Composable () -> Unit)? = null,
+    progress: DetailProgressState? = null,
 ) {
     CatalogList(
         itemCount = channels.size, header = header, status = status,
@@ -605,7 +563,7 @@ internal fun ChannelList(
     ) {
         items(channels, key = { "catalog-item:${it.ref.encode()}" }) { channel ->
             ChannelRow(
-                channel = channel,
+                channel = if (progress == null) channel else channel.copy(progress = progress.progressFor(channel)),
                 airing = channel.tvgId?.let { nowAiring[it] },
                 downloadState = downloadIdentityKey(sourceId, channel.ref)
                     ?.let { downloadsByUrl[it] },
@@ -655,16 +613,6 @@ private fun ChannelRow(
         onGuide = onGuide,
         guideHighlight = channel.hasCatchup,
     )
-}
-
-private fun favoriteKey(item: CatalogItem): String = when (val ref = item.ref) {
-    is ContentRef.HubContent -> ref.contentId
-    is ContentRef.LocalUrl -> when {
-        item.kind == ChannelKind.SERIES -> item.seriesId?.let { "x:$it" }
-            ?: item.seriesKey
-            ?: ref.url
-        else -> ref.url
-    }
 }
 
 /**

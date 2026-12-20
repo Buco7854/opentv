@@ -6,9 +6,9 @@
 import './server-activity.css';
 import { useEffect, useRef, useState } from 'react';
 import { api, RemuxDiag, Session } from '../api';
-import { ChannelLogo, EmptyState, Pill } from '../components/Common';
+import { ChannelLogo, EmptyState, LoadFailed, Pill } from '../components/Common';
 import { Dialog, IconBtn, ScreenHeader, Spinner, TextField } from '../components/Primitives';
-import { GENERIC, reportError, reportSuccess } from '../errors';
+import { errorMessage, GENERIC, reportError, reportSuccess } from '../errors';
 import { deviceLabel } from '../lib/format';
 import { getLocale, t } from '../i18n';
 import { WatchProgressBar } from '../components/WatchProgress';
@@ -73,6 +73,7 @@ function explain(stream: Session['stream']): string[] {
 }
 
 export function SessionsScreen() {
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [messaging, setMessaging] = useState<Session | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -99,28 +100,43 @@ export function SessionsScreen() {
   };
 
   useEffect(() => {
-    let active = true;
+    let request: AbortController | null = null;
     const tick = async () => {
-      clearTimeout(timer.current);
+      if (request || document.hidden) return;
+      const current = new AbortController();
+      request = current;
       try {
-        const next = await api.adminPlayback();
-        if (active) setSessions(reconcile(next));
-      } catch {
-        // A failed poll keeps the last roster on screen. Reporting it would raise a toast
-        // every few seconds for as long as the server is unreachable.
+        const next = await api.adminPlayback(current.signal);
+        if (!current.signal.aborted) {
+          setSessions(reconcile(next));
+          setLoadError(null);
+        }
+      } catch (cause) {
+        // Keep the last roster on transient failures. The first failure needs a way out.
+        if (!current.signal.aborted) setLoadError(errorMessage(cause));
+      } finally {
+        if (request === current) {
+          request = null;
+          schedulePoll.current(POLL_MS);
+        }
       }
-      if (active) timer.current = setTimeout(tick, POLL_MS);
+    };
+    const stop = () => {
+      clearTimeout(timer.current);
+      request?.abort();
+      request = null;
     };
     schedulePoll.current = (delay) => {
-      if (!active) return;
       clearTimeout(timer.current);
-      timer.current = setTimeout(tick, delay);
+      if (!document.hidden) timer.current = setTimeout(tick, delay);
     };
+    const visibility = () => document.hidden ? stop() : void tick();
+    document.addEventListener('visibilitychange', visibility);
     void tick();
     return () => {
-      active = false;
+      stop();
+      document.removeEventListener('visibilitychange', visibility);
       schedulePoll.current = () => {};
-      clearTimeout(timer.current);
     };
   }, []);
 
@@ -150,7 +166,9 @@ export function SessionsScreen() {
           : undefined}
       />
 
-      {sessions === null && <Spinner />}
+      {sessions === null && (loadError
+        ? <LoadFailed message={loadError} onRetry={() => schedulePoll.current(0)} />
+        : <Spinner />)}
       {sessions?.length === 0 && (
         <EmptyState title={t('sessions.emptyTitle')} subtitle={t('sessions.emptySub')} />
       )}

@@ -374,9 +374,9 @@
     <string name="hub_remove_download_after_pull_description">Désactivé par défaut, car le fichier du serveur peut être partagé avec d\'autres utilisateurs.</string>
     <string name="hub_open_account">Votre compte</string>
     <string name="hub_opens_in_browser">S\'ouvre dans votre navigateur</string>
-    <string name="hub_open_account_description">Gérez la sécurité, la progression de lecture et les appareils connectés dans un navigateur.</string>
+    <string name="hub_open_account_description">Sécurité, historique et appareils connectés</string>
     <string name="hub_open_admin">Administration</string>
-    <string name="hub_open_admin_description">Gérez les utilisateurs, les playlists et l\'activité dans un navigateur.</string>
+    <string name="hub_open_admin_description">Utilisateurs, playlists et activité du serveur</string>
     <string name="hub_open_sessions">Lectures en cours</string>
     <string name="hub_open_in_browser_qr">Scannez pour ouvrir sur votre téléphone</string>
     <string name="hub_handoff_rejected">Le serveur a proposé un lien en dehors de sa propre adresse ; il n\'a pas été ouvert.</string>

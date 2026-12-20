@@ -24,7 +24,10 @@ it('retains the selected page while its server response is pending', async () =>
   render(<Listing />);
   fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
   expect(screen.getByText('Loading page')).toBeTruthy();
-  await waitFor(() => expect(load.mock.calls).toEqual([[0, 50], [50, 50]]));
+  await waitFor(() => expect(load.mock.calls).toEqual([
+    [0, 50, expect.objectContaining({ aborted: true })],
+    [50, 50, expect.objectContaining({ aborted: false })],
+  ]));
   await act(async () => finishSecondPage(page(50, ['Second page item'])));
   expect(await screen.findByText('Second page item')).toBeTruthy();
   expect(screen.getByText('Page 2 of 2')).toBeTruthy();
