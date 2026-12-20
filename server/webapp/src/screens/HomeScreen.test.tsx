@@ -31,6 +31,21 @@ describe('HomeScreen library', () => {
     vi.spyOn(api, 'startRefreshJob').mockResolvedValue({ id: 'unused', status: 'SUCCEEDED', result: null });
   });
 
+  it('reserves the featured area and shelf while the library and recent viewing load', async () => {
+    let finish!: () => void;
+    vi.mocked(api.resumeAll).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve([{ contentId: 'film', positionMs: 200, durationMs: 1000, watched: false, updatedMs: 12 }]);
+    }));
+    const view = renderHome();
+    expect(view.container.querySelector('.feature-pending')).toBeTruthy();
+    await view.findByRole('heading', { name: 'Evening library' });
+    expect(view.container.querySelector('.shelf-pending')).toBeTruthy();
+    expect(view.container.querySelector('.spinner, .feature-body')).toBeNull();
+    finish();
+    expect(await view.findByRole('link', { name: 'Resume' })).toBeTruthy();
+    expect(view.container.querySelector('.feature-pending')).toBeNull();
+  });
+
   it('opens creation directly from the labeled Add playlist action, separate from existing sources', async () => {
     auth.role = 'ADMIN';
     const view = renderHome();
@@ -115,6 +130,15 @@ describe('HomeScreen library', () => {
     expect(api.channel).not.toHaveBeenCalledWith('6');
     expect(view.getAllByRole('progressbar')).toHaveLength(5);
     expect(view.getByRole('heading', { name: 'Evening library' })).toBeTruthy();
+  });
+
+  it('keeps playable titles when one recent lookup times out', async () => {
+    vi.mocked(api.resumeAll).mockResolvedValue(['missing', 'ready'].map(contentId => ({
+      contentId, positionMs: 200, durationMs: 1000, watched: false, updatedMs: 12,
+    })));
+    vi.mocked(api.channel).mockRejectedValueOnce(new ApiError('Timeout', 0, 'timeout'));
+    const view = renderHome();
+    expect((await view.findByRole('link', { name: 'Resume' })).getAttribute('href')).toBe('/watch/ready');
   });
 
   it('offers retry when recent title lookups fail instead of claiming nothing is unfinished', async () => {

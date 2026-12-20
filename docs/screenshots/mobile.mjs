@@ -24,6 +24,8 @@ try {
     }
 
     await open('/', '.live-tile');
+    await page.locator('.home-feature').waitFor();
+    assert.ok(!await page.locator('.feature-search').isVisible(), 'Search covers the featured artwork');
     await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
     const last = await page.locator('.library-source').last().boundingBox();
     const add = await page.locator('.library-add').boundingBox();
@@ -51,6 +53,8 @@ try {
     await page.locator('.dock .library-menu[aria-expanded="false"]').waitFor();
     await buttons.first().and(page.locator('[aria-current="page"]')).waitFor();
 
+    await open('/browse/1?t=1', '.category-grid');
+    assert.equal(await page.locator('.browse-context-toolbar').count(), 0, 'Category total repeated under tabs');
     await open('/movie/content-movie-1001', '.action-row .dl-slot');
     const play = await page.locator('.action-row .btn:not(.tonal)').first().boundingBox();
     const download = await page.locator('.action-row .dl-slot').first().boundingBox();

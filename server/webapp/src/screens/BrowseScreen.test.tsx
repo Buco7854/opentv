@@ -129,6 +129,8 @@ describe('BrowseScreen', () => {
 
     expect(view.getByTestId('query').textContent).toBe('?t=1');
     expect(view.getByText('Action')).toBeTruthy();
+    expect(view.getByRole('heading', { name: 'Browse' })).toBeTruthy();
+    expect(view.container.querySelector('.browse-context-toolbar')).toBeNull();
     expect(view.container.querySelector('button button')).toBeNull();
     expect(view.queryByText('Empty category')).toBeNull();
     view.unmount();

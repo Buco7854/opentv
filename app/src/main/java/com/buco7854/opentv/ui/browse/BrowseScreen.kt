@@ -148,9 +148,6 @@ fun BrowseScreen(
     }
     val gridView by viewModel.gridView.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()
-    val liveCount by viewModel.liveCount.collectAsStateWithLifecycle()
-    val movieCount by viewModel.movieCount.collectAsStateWithLifecycle()
-    val seriesCount by viewModel.seriesCount.collectAsStateWithLifecycle()
     val contentCounts by viewModel.contentCounts.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
 
@@ -200,25 +197,17 @@ fun BrowseScreen(
         viewModel.selectGroup(null)
     }
 
-    val shownCount = if (group != null) catalog.total else when (tab) {
-        ChannelKind.MOVIE -> movieCount
-        ChannelKind.SERIES -> seriesCount
-        else -> liveCount
-    }
+    val showSummary = group != null && (!singleGroup || filter.isNotBlank())
     val header: @Composable () -> Unit = {
         BrowseChrome(
-            title = (if (singleGroup) null else group) ?: stringResource(when (tab) {
-                ChannelKind.MOVIE -> R.string.common_movies
-                ChannelKind.SERIES -> R.string.common_series
-                else -> R.string.common_live
-            }),
+            title = (if (singleGroup) null else group) ?: stringResource(R.string.common_browse),
             kind = tab,
             counts = contentCounts,
-            summary = stringResource(when (tab) {
+            summary = if (showSummary) stringResource(when (tab) {
                 ChannelKind.MOVIE -> R.string.browse_movies_count
                 ChannelKind.SERIES -> R.string.browse_series_count
                 else -> R.string.browse_live_count
-            }, shownCount),
+            }, catalog.total) else null,
             gridView = gridView,
             filter = filter,
             showFilter = group != null || groups.isNotEmpty() || filter.isNotEmpty(),

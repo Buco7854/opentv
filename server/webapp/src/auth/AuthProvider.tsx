@@ -13,6 +13,7 @@ import {
   setProxyCookiesEnabled,
 } from '../api/http';
 import { Spinner } from '../components/Primitives';
+import { HomePending } from '../components/HomePending';
 import { hasOfflineVideos, setOfflineOwner } from '../offline/storage';
 import { clearUserActivitySnapshots, setServerSettingsAllowed } from '../hooks';
 import { authApi } from './api';
@@ -271,7 +272,10 @@ export function OfflineScreen() {
 export function RequireAuth({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const location = useLocation();
-  if (auth.phase === 'loading') return <Spinner />;
+  if (auth.phase === 'loading') {
+    return location.pathname === '/' && browserAccessToken()
+      ? <main className="shell-content"><HomePending /></main> : <Spinner />;
+  }
   if (auth.phase === 'error') {
     return (
       <AuthLayout title={tx('serviceUnavailableTitle')}>

@@ -4,6 +4,7 @@ import {
 } from 'react-router';
 import { EmptyState } from './components/Common';
 import { Dock } from './components/Dock';
+import { HomePending } from './components/HomePending';
 import { AppErrorBoundary, RouteErrorBoundary } from './components/ErrorBoundary';
 import { Icon } from './components/Icons';
 import { Spinner } from './components/Primitives';
@@ -43,6 +44,8 @@ const WatchCatchupScreen = lazy(() => import('./screens/WatchScreen').then((m) =
 const WatchDownloadScreen = lazy(() => import('./screens/WatchScreen').then((m) => ({ default: m.WatchDownloadScreen })));
 
 function RouteFallback() {
+  const { pathname } = useLocation();
+  if (pathname === '/') return <HomePending />;
   return <div className="spinner" role="status" aria-label={t('common.working')} />;
 }
 

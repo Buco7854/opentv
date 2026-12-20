@@ -98,12 +98,6 @@ class BrowseViewModel private constructor(
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage
 
-    private val mutableLiveCount = MutableStateFlow(0)
-    val liveCount: StateFlow<Int> = mutableLiveCount
-    private val mutableMovieCount = MutableStateFlow(0)
-    val movieCount: StateFlow<Int> = mutableMovieCount
-    private val mutableSeriesCount = MutableStateFlow(0)
-    val seriesCount: StateFlow<Int> = mutableSeriesCount
     private val mutableContentCounts = MutableStateFlow<Map<Int, Int>>(emptyMap())
     val contentCounts: StateFlow<Map<Int, Int>> = mutableContentCounts
 
@@ -556,11 +550,6 @@ class BrowseViewModel private constructor(
 
     private fun setCount(kind: Int, count: Int) {
         mutableContentCounts.value = mutableContentCounts.value + (kind to count)
-        when (kind) {
-            ChannelKind.MOVIE -> mutableMovieCount.value = count
-            ChannelKind.SERIES -> mutableSeriesCount.value = count
-            else -> mutableLiveCount.value = count
-        }
     }
 
     private fun favoriteKey(item: CatalogItem): String = when (val ref = item.ref) {

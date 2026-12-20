@@ -121,7 +121,7 @@ class BrowseViewModelTest {
                 listOf(CatalogGroup("News", 12), CatalogGroup("Sports", 4)),
                 viewModel.catalog.value.groups,
             )
-            assertEquals(16, viewModel.liveCount.value)
+            assertEquals(16, viewModel.contentCounts.value[ChannelKind.LIVE])
         } finally {
             Dispatchers.resetMain()
         }

@@ -53,12 +53,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,20 +70,6 @@ import com.buco7854.opentv.ui.theme.LocalOtvDark
 import com.buco7854.opentv.ui.theme.ViewingAccent
 
 internal val LibraryControlShape = RoundedCornerShape(14.dp)
-
-/** The same antenna-and-screen outline used by the web masthead. */
-private val OpenTvMark = ImageVector.Builder("OpenTV", 24.dp, 24.dp, 24f, 24f).apply {
-    path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.6f,
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        moveTo(17f, 2f); lineTo(12f, 7f); lineTo(7f, 2f)
-        moveTo(4f, 7f); horizontalLineTo(20f)
-        curveTo(21.1f, 7f, 22f, 7.9f, 22f, 9f)
-        verticalLineTo(20f); curveTo(22f, 21.1f, 21.1f, 22f, 20f, 22f)
-        horizontalLineTo(4f); curveTo(2.9f, 22f, 2f, 21.1f, 2f, 20f)
-        verticalLineTo(9f); curveTo(2f, 7.9f, 2.9f, 7f, 4f, 7f)
-        close()
-    }
-}.build()
 
 /** Shared with the web dock: subdued press tone, a contained focus ring, no growing targets. */
 internal data class LibraryControlStyle(
@@ -223,7 +206,7 @@ private fun LibraryBrand(onHome: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(OpenTvMark, null, Modifier.size(26.dp), tint = NavigationAccent)
+        Icon(painterResource(R.drawable.opentv_mark), null, Modifier.size(26.dp), tint = Color.Unspecified)
         Text("OpenTV", style = MaterialTheme.typography.titleMedium, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.6).sp)
     }
 }

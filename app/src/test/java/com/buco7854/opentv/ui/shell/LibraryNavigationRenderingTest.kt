@@ -329,6 +329,30 @@ class LibraryNavigationRenderingTest {
     }
 
     @Test
+    @Config(qualifiers = "fr-w384dp-h800dp-mdpi")
+    fun `category filter follows the totals directly on French phones`() {
+        render("browse-categories-fr-phone", width = 384, height = 800) {
+            Scaffold(
+                topBar = { OpenTvMasthead("Maestro", true, {}, {}) },
+                bottomBar = { OpenTvDock(true, DockSection.BROWSE, {}, {}) },
+            ) { padding ->
+                Box(Modifier.padding(padding).fillMaxSize()) {
+                    BrowseCategories(listOf(CatalogGroup("FR | GÉNÉRALISTE", 153), CatalogGroup("FR | CULTURE", 154)), null,
+                        header = {
+                            BrowseChrome("Parcourir", ChannelKind.LIVE,
+                                mapOf(ChannelKind.LIVE to 13641, ChannelKind.MOVIE to 35233, ChannelKind.SERIES to 5663),
+                                null, false, "", true, null, {}, null, {}, true)
+                        }, onSelect = {})
+                }
+            }
+        }.use { screen ->
+            val tabs = screen.destination("Direct").boundsInRoot
+            assertTrue(screen.field().boundsInRoot.top - tabs.bottom in 0f..24f)
+            assertTrue(screen.destination("Séries").boundsInRoot.right <= 384f)
+        }
+    }
+
+    @Test
     fun `Browse tabs retain zero and unknown counts and stay separated under focus`() {
         var chosen: Int? = null
         render("browse-tabs", keyboard = true) {

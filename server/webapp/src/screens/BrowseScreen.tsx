@@ -178,7 +178,9 @@ export function BrowseScreen() {
   const sectionNames = { [ChannelKind.LIVE]: t('nav.live'), [ChannelKind.MOVIE]: t('nav.movies'), [ChannelKind.SERIES]: t('nav.series') };
 
   const atRoot = group == null || singleGroup;
-  const title = (singleGroup ? null : group) ?? sectionNames[tab as 0 | 1 | 2] ?? t('browse.title');
+  const title = atRoot ? t('browse.title') : group;
+  const showSummary = group != null && (!singleGroup || !!listingFilter);
+  const showViewToggle = group != null && tab !== ChannelKind.LIVE;
 
   return (
     <>
@@ -196,22 +198,21 @@ export function BrowseScreen() {
           </button>
         ))}
       </nav>
-      <div className="browse-context-toolbar">
-        <div className="browse-meta">
+      {(showSummary || showViewToggle) && <div className="browse-context-toolbar">
+        {showSummary && <div className="browse-meta">
           <span>{t(tab === ChannelKind.LIVE ? 'browse.channelCount' : 'browse.categoryItems', {
-            count: group == null ? counts[tab as 0 | 1 | 2]
-              : tab !== ChannelKind.SERIES ? pagedChannels.total
+            count: tab !== ChannelKind.SERIES ? pagedChannels.total
                 : isXtreamNative ? pagedXtream.total : pagedSeries.total,
           })}</span>
-        </div>
+        </div>}
         <div className="browse-view-actions">
-          {group != null && tab !== ChannelKind.LIVE && (
+          {showViewToggle && (
             <IconBtn name={grid ? 'listView' : 'grid'}
                      label={grid ? t('browse.listView') : t('browse.gridView')} className="muted"
                      onClick={() => { prefs.gridBrowse = !grid; setGrid(!grid); }} />
           )}
         </div>
-      </div>
+      </div>}
       <div className="browse-toolbar">
       <SearchField
         placeholder={group == null ? t('browse.filterCategories') : t('browse.filterCategory')}

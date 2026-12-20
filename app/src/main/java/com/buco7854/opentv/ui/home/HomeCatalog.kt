@@ -38,6 +38,7 @@ internal data class HomeFeed(
     val live: List<CatalogItem> = emptyList(),
     val favorites: Set<String>? = null,
     val loading: Boolean = true,
+    val loadingLive: Boolean = loading,
     val signedOut: Boolean = false,
     val failed: Boolean = false,
 ) {

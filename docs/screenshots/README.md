@@ -38,5 +38,7 @@ playlist spacing, movie controls and the Now watching page without saving images
 
 Run `npm run brand` in this directory to rebuild the Android launcher and TV banner,
 web and Home Screen icons, docs logo, README banner and social preview. The generator
-shares one TV mark and uses the web sign-in landscape for the banners. Review the
-generated files with the source changes.
+uses the shared Vista artwork in `vista.mjs` for the SVGs and Android vectors,
+including a single-color silhouette for themed Android launchers. The README
+banner keeps the sign-in landscape. Review the generated files with the source
+changes.

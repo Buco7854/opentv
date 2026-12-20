@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Icon } from '../components/Icons';
+import { BrandMark } from '../components/Icons';
 import './auth.css';
 
 /**
@@ -21,7 +21,7 @@ export function AuthLayout({ eyebrow, title, subtitle, children, footer, flow = 
       <div className="auth-container">
         <div className="auth-identity">
           <div className="auth-brand">
-            <span className="mark"><Icon name="liveTv" /></span>
+            <span className="mark"><BrandMark /></span>
             <span className="word">OpenTV</span>
           </div>
           <p className="auth-server">{window.location.host}</p>

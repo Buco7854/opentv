@@ -1,4 +1,9 @@
 // Lucide line icons (plus a few solid glyphs). Keep names stable: referenced across screens.
+import mark from './opentv.svg';
+
+export function BrandMark() {
+  return <img className="icon" src={mark} alt="" />;
+}
 
 interface Glyph { svg: string; solid?: boolean }
 

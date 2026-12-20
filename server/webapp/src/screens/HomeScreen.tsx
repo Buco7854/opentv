@@ -5,7 +5,8 @@ import { api, Channel, ChannelKind, ChannelListItem, imgUrl, Playlist, ResumePoi
 import { ApiError } from '../api/http';
 import { asyncFallback, ChannelLogo, EmptyState } from '../components/Common';
 import { Icon } from '../components/Icons';
-import { ScreenHeader, Spinner } from '../components/Primitives';
+import { ScreenHeader } from '../components/Primitives';
+import { FeaturePending, HomePending, ShelfPending } from '../components/HomePending';
 import { PlaylistDialog } from '../components/PlaylistDialog';
 import { t } from '../i18n';
 import { useAsync, useFavorites, useNowAiring } from '../hooks';
@@ -24,7 +25,7 @@ export function HomeScreen() {
   const [adding, setAdding] = useState(false);
   const { user } = useAuth();
 
-  if (playlists === null && loading) return <Spinner />;
+  if (playlists === null && loading) return <HomePending />;
   if (playlists === null) {
     return <EmptyState title={t('playlists.loadFailedTitle')}
       subtitle={t('playlists.loadFailedSub', { message: error ?? '' })}
@@ -96,7 +97,8 @@ function FeaturedTitle({ active, titles, points, favoriteIds, toggle }: {
   const logo = title?.logo;
   return (
     <section className={live ? 'home-feature live-feature' : 'home-feature'} aria-label={t('home.library')}>
-      {logo && logo !== missing && <img className="feature-art" src={imgUrl(logo)} fetchPriority="high" alt=""
+      {logo && logo !== missing && <img key={logo} className="feature-art" src={imgUrl(logo)} fetchPriority="high" alt=""
+        onLoad={event => event.currentTarget.classList.add('ready')}
         onError={() => setMissing(logo)} />}
       <Link to={`/search/${active.id}`} className="feature-search"><Icon name="search" />{t('home.search')}</Link>
       <div className="feature-body">
@@ -167,8 +169,9 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
     // an empty library. Keep a recoverable error rather than hiding a network outage.
     const failure = rows.find((row) => row.status === 'rejected' &&
       !(row.reason instanceof ApiError && [404, 410].includes(row.reason.status)));
-    if (failure?.status === 'rejected') throw failure.reason;
-    return rows.flatMap((row) => row.status === 'fulfilled' ? [row.value] : []);
+    const available = rows.flatMap((row) => row.status === 'fulfilled' ? [row.value] : []);
+    if (!available.length && failure?.status === 'rejected') throw failure.reason;
+    return available;
   }, [playlists.map(({ id }) => id).join(':')]);
   const active = playlists.find(({ id }) => id === prefs.activePlaylist) ?? playlists[0]!;
   const { favoriteContentIds, toggleFavorite, live: favoriteLive, ready } = useFavorites(active.id, true);
@@ -177,17 +180,21 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
   const movies = useAsync(async () => needMovies ? firstGroup(active.id, ChannelKind.MOVIE) : null,
     [active.id, needMovies]);
   const live = useAsync(async () => favoriteLive?.length === 0
-    ? firstGroup(active.id, ChannelKind.LIVE) : [], [active.id, favoriteLive]);
+    ? firstGroup(active.id, ChannelKind.LIVE) : null, [active.id, favoriteLive]);
   const channels = favoriteLive?.length ? favoriteLive : live.data ?? [];
+  const livePending = !channels.length && live.data === null && !live.error;
   const points = new Map(recent.data?.map(({ channel, point }) => [channel.contentId, point]));
   const candidates = activeRecent.length ? activeRecent : movies.data?.length ? movies.data
     : needMovies && (movies.data || movies.error) ? channels : [];
   const ordered = [active, ...playlists.filter(({ id }) => id !== active.id)];
+  const featurePending = !candidates.length && (recent.loading ||
+    (needMovies && movies.data === null && !movies.error) || livePending);
 
   return (
-    <div className="library-home">
-      <FeaturedTitle key={active.id} active={active} titles={candidates.slice(0, 3)}
-        points={points} favoriteIds={ready ? favoriteContentIds : null} toggle={toggleFavorite} />
+    <div className="library-home" aria-busy={featurePending || livePending}>
+      {featurePending ? <FeaturePending /> :
+        <FeaturedTitle key={active.id} active={active} titles={candidates.slice(0, 3)}
+          points={points} favoriteIds={ready ? favoriteContentIds : null} toggle={toggleFavorite} />}
       <section className="library-section" aria-labelledby="continue-title">
         <div className="library-section-heading">
           <h2 id="continue-title">{t('home.continue')}</h2>
@@ -196,7 +203,7 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
             {t(expanded ? 'common.showLess' : 'home.viewAll')}<Icon name={expanded ? 'expandLess' : 'chevron'} />
           </button>}
         </div>
-        {asyncFallback(recent) ?? (recent.data?.length ? (
+        {recent.loading ? <ShelfPending heading={false} /> : asyncFallback(recent) ?? (recent.data?.length ? (
           <div className={expanded ? 'continue-grid home-shelf expanded' : 'continue-grid home-shelf'}>{recent.data.map(({ channel, point }) => (
             <Link className="continue-card" key={channel.contentId}
               to={detailsPath(channel)}>
@@ -214,7 +221,7 @@ function LibraryHome({ playlists, onAdd }: { playlists: Playlist[]; onAdd?: () =
         ) : <p className="library-inline-empty">{t('home.continueEmpty')}</p>)}
       </section>
 
-      <LiveShelf playlistId={active.id} channels={channels} />
+      {livePending ? <ShelfPending live /> : <LiveShelf playlistId={active.id} channels={channels} />}
       <section className="library-section library-sources" aria-labelledby="libraries-title">
         <div className="library-section-heading"><h2 id="libraries-title">{t('home.sources')}</h2></div>
         <div className="library-source-list">{ordered.map((playlist) => (

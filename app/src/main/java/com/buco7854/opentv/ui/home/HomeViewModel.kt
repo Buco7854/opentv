@@ -13,9 +13,11 @@ import com.buco7854.opentv.diag.ErrorLog
 import com.buco7854.opentv.hub.HubUnauthorizedException
 import com.buco7854.opentv.source.CatalogItem
 import com.buco7854.opentv.source.SourceId
+import com.buco7854.opentv.source.catalogRead
 import com.buco7854.opentv.source.valueOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +30,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 data class CatalogSourceEntry(
     val sourceId: SourceId,
@@ -97,8 +102,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 currentCoroutineContext().ensureActive()
                 feedState.update { if (it?.source == source) block(it) else it }
             }
-            suspend fun <T> read(block: suspend () -> T): T? = try {
-                block()
+            suspend fun <T : Any> read(block: suspend () -> T): T? = try {
+                if (source is SourceId.Hub) catalogRead(block) else block()
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 change { it.copy(failed = true, signedOut = it.signedOut || e is HubUnauthorizedException) }
@@ -110,7 +115,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val live = favorites?.live.orEmpty().ifEmpty {
                     read { catalog.firstPage(ChannelKind.LIVE) }.orEmpty()
                 }.distinctBy { it.ref.homeKey }
-                change { it.copy(live = live) }
+                change { it.copy(live = live, loadingLive = false) }
                 // Schedule text is optional, and never holds back the channel logos.
                 val decorated = read { catalog.withGuide(live) } ?: live
                 change { it.copy(live = decorated) }
@@ -149,49 +154,47 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 retryNonce,
             ) { local, hubs, _ -> local to hubs }.collectLatest { (local, hubs) ->
                 _catalogSourcesLoading.value = true
-                val entries = local.map {
+                val localEntries = local.map {
                     CatalogSourceEntry(SourceId.LocalPlaylist(it.id), it.name, itemCount = it.channelCount)
-                }.toMutableList()
-                _catalogSources.value = entries.toList()
-                var unreachable = 0
-                val unavailableIds = mutableSetOf<Long>()
-                hubs.forEach { hub ->
-                    val client = graph.hubs.clientFor(hub.id)
-                    if (client == null) {
-                        unreachable += 1
-                        unavailableIds += hub.id
-                        return@forEach
-                    }
-                    val playlists = try {
-                        client.call { playlists(it) }
-                    } catch (_: HubUnauthorizedException) {
-                        // HubRegistry owns the one redirect to reauthentication. Do not also
-                        // present an expired credential as an unreachable server while that
-                        // navigation event is being delivered.
-                        emptyList()
-                    } catch (error: Exception) {
-                        error.rethrowCancellation()
-                        ErrorLog.log("Hub playlists", error)
-                        unreachable += 1
-                        unavailableIds += hub.id
-                        emptyList()
-                    }
-                    playlists
-                        .forEach { playlist ->
-                            entries += CatalogSourceEntry(
-                                sourceId = SourceId.Hub(hub.id, playlist.id),
-                                title = playlist.name,
-                                hubName = hub.name,
-                                itemCount = playlist.channelCount,
-                            )
-                        }
-                    _catalogSources.value = entries.toList()
                 }
-                _catalogSources.value = entries
-                _unreachableHubs.value = unreachable
+                _catalogSources.value = localEntries
+                val unavailableIds = mutableSetOf<Long>()
+                val byHub = MutableList(hubs.size) { emptyList<CatalogSourceEntry>() }
+                // Publish fast servers immediately, keeping the final order stable.
+                // All result collection stays on Main. Only discovery runs on IO.
+                val slots = Semaphore(4)
+                coroutineScope {
+                    hubs.forEachIndexed { index, hub ->
+                        launch {
+                            val entries = slots.withPermit {
+                                withContext(Dispatchers.IO) { discoverHub(hub.id, hub.name) }
+                            }
+                            if (entries == null) unavailableIds += hub.id
+                            else byHub[index] = entries
+                            _catalogSources.value = localEntries + byHub.flatten()
+                        }
+                    }
+                }
+                _unreachableHubs.value = unavailableIds.size
                 _unreachableHubIds.value = unavailableIds
                 _catalogSourcesLoading.value = false
             }
+        }
+    }
+
+    private suspend fun discoverHub(id: Long, name: String): List<CatalogSourceEntry>? {
+        return try {
+            val client = graph.hubs.clientFor(id) ?: return null
+            catalogRead { client.call { playlists(it) } }.map { playlist ->
+                CatalogSourceEntry(SourceId.Hub(id, playlist.id), playlist.name, name, playlist.channelCount)
+            }
+        } catch (_: HubUnauthorizedException) {
+            // HubRegistry owns the redirect. Don't also report an unreachable server.
+            emptyList()
+        } catch (error: Exception) {
+            error.rethrowCancellation()
+            ErrorLog.log("Hub playlists", error)
+            null
         }
     }
 

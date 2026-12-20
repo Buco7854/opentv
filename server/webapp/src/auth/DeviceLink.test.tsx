@@ -126,9 +126,9 @@ describe('DeviceLinkScreen', () => {
     vi.mocked(authApi.linkPoll).mockResolvedValue(status('PENDING'));
     const view = renderStrictScreen();
 
-    await until(() => view.container.querySelector('img') !== null);
+    await until(() => view.container.querySelector('img.auth-qr') !== null);
 
-    expect(view.container.querySelector('img')?.src).toContain('data:image/png');
+    expect(view.container.querySelector<HTMLImageElement>('img.auth-qr')?.src).toContain('data:image/png');
     expect(authApi.linkStart).toHaveBeenCalledOnce();
   });
 
@@ -171,12 +171,12 @@ describe('DeviceLinkScreen', () => {
 
     await until(() => screen.queryByRole('button', { name: 'Show a new code' }) !== null);
     fireEvent.click(screen.getByRole('button', { name: 'Show a new code' }));
-    await until(() => view.container.querySelector('img')?.src.endsWith('NEW') === true);
-    expect(view.container.querySelector('img')?.src).toContain('NEW');
+    await until(() => view.container.querySelector<HTMLImageElement>('img.auth-qr')?.src.endsWith('NEW') === true);
+    expect(view.container.querySelector<HTMLImageElement>('img.auth-qr')?.src).toContain('NEW');
 
     oldQr.resolve('data:image/png;base64,OLD');
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(view.container.querySelector('img')?.src).toContain('NEW');
+    expect(view.container.querySelector<HTMLImageElement>('img.auth-qr')?.src).toContain('NEW');
   });
 });

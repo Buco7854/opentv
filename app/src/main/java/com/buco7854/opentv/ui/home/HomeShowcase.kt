@@ -33,8 +33,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,11 +48,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.buco7854.opentv.R
 import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.source.CatalogItem
 import com.buco7854.opentv.source.encode
-import com.buco7854.opentv.ui.components.OtvProgressBar
 import com.buco7854.opentv.ui.components.OtvTextButton
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.WatchProgressBar
@@ -70,7 +75,62 @@ private enum class HeroLayout(val alignment: Alignment, val textWidth: Float, va
     Phone(Alignment.BottomCenter, 1f, 124.dp, 24.dp),
     Wide(Alignment.CenterStart, .62f, 84.dp, 54.dp),
     // Keep the carousel controls level with Play so Down moves directly to the shelf.
-    Television(Alignment.BottomStart, .70f, 76.dp, 16.dp),
+    Television(Alignment.BottomStart, .70f, 76.dp, 16.dp);
+
+    fun height(screenHeight: Dp) = when (this) {
+        Television -> (screenHeight * .53f).coerceIn(240.dp, 386.dp)
+        Wide -> 386.dp
+        Phone -> (screenHeight * .46f).coerceIn(310.dp, 368.dp)
+    }
+}
+
+@Composable
+private fun heroLayout(width: Dp) = when {
+    isTelevision() && width >= 560.dp -> HeroLayout.Television
+    width >= 640.dp -> HeroLayout.Wide
+    else -> HeroLayout.Phone
+}
+
+/** Match the eventual hero and shelf without exposing fake titles or focus targets. */
+@Composable
+internal fun HomePending(modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.common_loading)
+    BoxWithConstraints(modifier.fillMaxWidth().semantics {
+        contentDescription = label
+        progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+    }) {
+        val layout = heroLayout(maxWidth)
+        val phone = layout == HeroLayout.Phone
+        val inset = if (phone) 16.dp else 24.dp
+        val available = maxWidth - inset * 2
+        val colors = MaterialTheme.colorScheme
+        val bar = Modifier.background(colors.surfaceContainerHigh, Tile)
+        Column(Modifier.fillMaxWidth().background(colors.background)) {
+            Column(
+                Modifier.fillMaxWidth().height(layout.height(LocalConfiguration.current.screenHeightDp.dp))
+                    .background(Brush.verticalGradient(listOf(colors.surfaceContainer, colors.background)))
+                    .padding(horizontal = inset, vertical = 48.dp),
+                horizontalAlignment = if (phone) Alignment.CenterHorizontally else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(16.dp, if (phone) Alignment.Bottom else Alignment.CenterVertically),
+            ) {
+                Spacer(Modifier.widthIn(max = 420.dp).fillMaxWidth(.65f).height(32.dp).then(bar))
+                Spacer(Modifier.widthIn(max = 220.dp).fillMaxWidth(.38f).height(14.dp).then(bar))
+                Spacer(Modifier.widthIn(max = 280.dp).fillMaxWidth(.48f).height(48.dp).background(colors.surfaceContainerHigh, CircleShape))
+            }
+            Spacer(Modifier.padding(start = inset, top = 32.dp, bottom = 22.dp).size(174.dp, 20.dp).then(bar))
+            val previewWidth = (available * .76f).coerceAtMost(310.dp)
+            Row(Modifier.padding(start = inset, end = if (phone) 0.dp else inset),
+                horizontalArrangement = Arrangement.spacedBy(if (phone) 12.dp else 18.dp)) {
+                if (phone) {
+                    val card = Modifier.height(previewWidth * 9 / 16).background(colors.surfaceContainer, Tile)
+                    Spacer(Modifier.width(previewWidth).then(card))
+                    Spacer(Modifier.weight(1f).then(card))
+                } else {
+                    repeat(4) { Spacer(Modifier.weight(1f).aspectRatio(16f / 9).background(colors.surfaceContainer, Tile)) }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -86,11 +146,7 @@ internal fun HomeShowcase(
 ) = key(feed.source.encode()) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth
-        val layout = when {
-            isTelevision() && width >= 560.dp -> HeroLayout.Television
-            width >= 640.dp -> HeroLayout.Wide
-            else -> HeroLayout.Phone
-        }
+        val layout = heroLayout(width)
         val tv = layout == HeroLayout.Television
         val wide = layout != HeroLayout.Phone
         val inset = if (wide) 24.dp else 16.dp
@@ -100,6 +156,10 @@ internal fun HomeShowcase(
         val shelf = if (tv) Modifier.padding(horizontal = inset) else Modifier
         val shelfPadding = PaddingValues(horizontal = if (tv) 0.dp else inset)
         val featured = feed.featured
+        if (featured.isEmpty() && (feed.loading || feed.loadingLive) && !feed.signedOut && !feed.failed) {
+            HomePending()
+            return@BoxWithConstraints
+        }
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Box(Modifier.fillMaxWidth()) {
                 if (featured.isNotEmpty()) {
@@ -146,8 +206,9 @@ internal fun HomeShowcase(
                         }
                     }
                 }
+                // Compact layouts already have a persistent Search destination in the dock.
                 val searchInk = if (featured.isEmpty()) MaterialTheme.colorScheme.onSurface else Color.White
-                Row(
+                if (wide) Row(
                     Modifier.padding(horizontal = inset, vertical = if (tv) 18.dp else 12.dp).widthIn(max = 370.dp)
                         .fillMaxWidth().heightIn(min = 46.dp).focusHighlight(CircleShape).clip(CircleShape)
                         .background(if (featured.isEmpty()) MaterialTheme.colorScheme.surfaceContainer else Color.Black.copy(alpha = .42f))
@@ -162,7 +223,6 @@ internal fun HomeShowcase(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (feed.loading && featured.isEmpty()) OtvProgressBar(Modifier.fillMaxWidth())
             if (feed.recent.isNotEmpty()) {
                 var expanded by rememberSaveable { mutableStateOf(false) }
                 val count = when {
@@ -197,7 +257,7 @@ internal fun HomeShowcase(
                     }
                 }
             }
-            if (feed.live.isNotEmpty()) {
+            if (feed.live.isNotEmpty() || (feed.loadingLive && !feed.failed)) {
                 RowHeading(stringResource(R.string.home_on_now), inset, stringResource(R.string.home_guide), onLive)
                 val widthPerChannel = when {
                     tv -> {
@@ -208,6 +268,12 @@ internal fun HomeShowcase(
                     else -> (available * .45f).coerceIn(150.dp, 200.dp)
                 }
                 LazyRow(shelf, contentPadding = shelfPadding, horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    if (feed.loadingLive && feed.live.isEmpty()) {
+                        items(6) {
+                            Spacer(Modifier.width(widthPerChannel).height(150.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainer, Tile))
+                        }
+                    }
                     items(feed.live, key = { it.ref.homeKey }) { item ->
                         LiveCard(item, widthPerChannel, feed.favorites?.contains(item.ref.homeKey) == true) { onPlay(item) }
                     }
@@ -244,11 +310,7 @@ private fun Hero(
     val wide = layout != HeroLayout.Phone
     val tv = layout == HeroLayout.Television
     val compact = !wide && config.screenWidthDp < 360
-    val height = when (layout) {
-        HeroLayout.Television -> (config.screenHeightDp.dp * .53f).coerceIn(240.dp, 386.dp)
-        HeroLayout.Wide -> 386.dp
-        HeroLayout.Phone -> (config.screenHeightDp.dp * .46f).coerceIn(310.dp, 368.dp)
-    }
+    val height = layout.height(config.screenHeightDp.dp)
     val shortTv = tv && config.screenHeightDp < 640
     val (titleSize, titleHeight) = when {
         shortTv -> 31.sp to 36.sp
@@ -264,8 +326,12 @@ private fun Hero(
         contentAlignment = layout.alignment,
     ) {
         if (!item.imageUrl.isNullOrBlank()) {
+            val context = LocalContext.current
             AsyncImage(
-                model = item.imageUrl, contentDescription = null,
+                model = remember(context, item.imageUrl) {
+                    ImageRequest.Builder(context).data(item.imageUrl).crossfade(200).build()
+                },
+                contentDescription = null,
                 contentScale = if (isLive) ContentScale.Fit else ContentScale.Crop,
                 alignment = androidx.compose.ui.BiasAlignment(0f, -.6f),
                 modifier = Modifier.matchParentSize().then(if (wide) Modifier.padding(start = 180.dp) else Modifier),

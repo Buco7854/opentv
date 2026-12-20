@@ -1,0 +1,40 @@
+.library-home {
+  --tile-gap: clamp(12px, 1.15vw, 22px);
+  --feature-height: clamp(386px, 32vw, 640px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.feature-pending {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  min-height: var(--feature-height);
+  padding: 48px var(--page-inset);
+  background: linear-gradient(155deg, var(--c-panel), var(--c-bg));
+}
+.feature-pending span, .shelf-pending span {
+  display: block;
+  border-radius: 12px;
+  background: var(--c-panel-top);
+}
+.feature-pending span { width: min(65%, 420px); height: 32px; }
+.feature-pending span:nth-child(2) { width: min(38%, 220px); height: 14px; }
+.feature-pending span:last-child { width: min(48%, 280px); height: 48px; border-radius: 32px; }
+.shelf-pending { margin-inline: var(--page-inset); }
+.library-section .shelf-pending { margin: 0; padding-block: 5px; }
+.shelf-pending > span { width: min(55%, 220px); height: 20px; margin-block: 12px 22px; }
+.shelf-pending > div { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 3 * var(--tile-gap)) / 4); gap: var(--tile-gap); overflow: hidden; }
+.shelf-pending > div span { aspect-ratio: 16/9; background: var(--c-panel); }
+.shelf-pending.live > div span { height: 150px; aspect-ratio: auto; }
+@media (max-width: 680px) {
+  .library-home { --feature-height: clamp(310px, 46svh, 368px); }
+  .feature-pending { align-items: center; justify-content: end; }
+  .shelf-pending > div { grid-auto-columns: min(76%, 310px); }
+  .shelf-pending.live > div { grid-auto-columns: clamp(150px, 45%, 200px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .feature-pending span, .shelf-pending span { animation: home-pulse 1.25s ease-in-out infinite alternate; }
+  @keyframes home-pulse { from { opacity: .48; } to { opacity: .9; } }
+}

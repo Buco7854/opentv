@@ -53,6 +53,8 @@ import com.buco7854.opentv.hub.HubSessionVault
 import com.buco7854.opentv.hub.HubUnauthorizedException
 import com.buco7854.opentv.hub.HubUnreachableException
 import com.buco7854.opentv.hub.TokenCipher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -66,6 +68,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HubCatalogGatewayTest {
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun slowProgressDoesNotBlockBrowseAndStalledPagesRemainRetryable() = runTest {
+        val backend = FakeHubBackend().apply { resumeDelay = 60_000 }
+        val gateway = HubCatalogGateway(SourceId.Hub(3, 7), backend)
+        gateway.channels(ChannelKind.MOVIE, "Movies").successValue()
+        assertTrue(testScheduler.currentTime < 2_000)
+        backend.pageDelay = 60_000
+        assertEquals(CatalogResult.Unreachable, gateway.channels(ChannelKind.MOVIE, "Movies"))
+        assertTrue(testScheduler.currentTime < 10_000)
+        backend.pageDelay = 0
+        backend.resumeDelay = 0
+        gateway.channels(ChannelKind.MOVIE, "Movies").successValue()
+    }
+
     @Test
     fun pagingMapsContentIdentityImageCapabilityAndResumeProgress() = runTest {
         val backend = FakeHubBackend().apply {
@@ -186,7 +203,7 @@ class HubCatalogGatewayTest {
     }
 
     @Test
-    fun productionAdapterMutatesTheHubAndNeverTheLocalStore() = runTest {
+    fun productionAdapterMutatesTheHubAndNeverTheLocalStore() = runBlocking {
         val store = ReadOnlyHubStore(HubSource(3, "Home", "https://hub.example", addedMs = 1))
         val transport = RecordingHubTransport()
         val vault = HubSessionVault(TestPrefs(), PlainCipher).apply { store(3, "session") }
@@ -259,7 +276,7 @@ class HubCatalogGatewayTest {
     }
 
     @Test
-    fun productionAdapterMapsAMissingHubRowToSignedOut() = runTest {
+    fun productionAdapterMapsAMissingHubRowToSignedOut() = runBlocking {
         val store = ReadOnlyHubStore(HubSource(99, "Other", "https://hub.example", addedMs = 1))
         val registry = HubRegistry(
             store,
@@ -787,6 +804,8 @@ private class FakeHubBackend : HubCatalogBackend {
     var episodeSeriesKey: String? = null
     var failure: Throwable? = null
     var decorationFailure: Throwable? = null
+    var pageDelay = 0L
+    var resumeDelay = 0L
     var resumeCalls = 0
     var resolvedFavoriteCalls = 0
     var contentCalls = 0
@@ -900,7 +919,10 @@ private class FakeHubBackend : HubCatalogBackend {
     }
 
     override suspend fun channels(kind: Int, group: String, offset: Int, limit: Int, filter: String) =
-        channelPage.also { channelRequest = ChannelRequest(kind, group, offset, limit, filter) }
+        channelPage.also {
+            delay(pageDelay)
+            channelRequest = ChannelRequest(kind, group, offset, limit, filter)
+        }
 
     override suspend fun seriesGroups(group: String, offset: Int, limit: Int, filter: String) =
         seriesGroupPage
@@ -939,7 +961,10 @@ private class FakeHubBackend : HubCatalogBackend {
     }
 
     override suspend fun resume() =
-        resumeRows.also { resumeCalls++ }
+        resumeRows.also {
+            delay(resumeDelay)
+            resumeCalls++
+        }
 
     override suspend fun content(contentId: String) =
         channel(contentId, "Detail").also { contentCalls++ }
@@ -994,7 +1019,7 @@ private class ReadOnlyHubStore(private val source: HubSource) : HubSourceStore {
 }
 
 private class RecordingHubTransport : HttpTransport {
-    val seen = mutableListOf<HttpRequestSpec>()
+    val seen = java.util.concurrent.CopyOnWriteArrayList<HttpRequestSpec>()
     override suspend fun execute(request: HttpRequestSpec): HttpResponseSpec {
         seen += request
         val decorationPost = request.method == "POST" &&

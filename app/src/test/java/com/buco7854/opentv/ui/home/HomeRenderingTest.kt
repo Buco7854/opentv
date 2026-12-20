@@ -95,7 +95,7 @@ class HomeRenderingTest {
     }
 
     @Test
-    fun `the showcase offers search resume details and live without opening a source`() {
+    fun `phone showcase leaves search to the dock and offers resume details and live`() {
         val source = SourceId.Hub(1, 2)
         val episode = CatalogItem(
             ContentRef.HubContent("episode"), "The long way home", null, ChannelKind.SERIES, "Drama",
@@ -117,7 +117,8 @@ class HomeRenderingTest {
             }
         }.use { screen ->
             assertNull(played)
-            for (label in listOf("Search your library", "Continue watching", "On now", "TV guide")) {
+            assertFalse(screen.hasText("Search your library"))
+            for (label in listOf("Continue watching", "On now", "TV guide")) {
                 assertTrue("Missing $label", screen.hasText(label))
             }
             fun click(label: String) {
@@ -180,7 +181,8 @@ class HomeRenderingTest {
         render("home-loading", dark = true) {
             HomeLibrary(emptyList(), loading = true, unreachableHubs = 0, busy = false, {}, {}, {}, {})
         }.use { screen ->
-            assertTrue(screen.hasText("Library"))
+            assertTrue(screen.nodes().any { it.config.contains(SemanticsProperties.ProgressBarRangeInfo) })
+            assertFalse(screen.hasText("Loading…"))
             assertFalse(screen.hasText("Connect a server"))
             assertFalse(screen.hasText("Add your first playlist"))
         }

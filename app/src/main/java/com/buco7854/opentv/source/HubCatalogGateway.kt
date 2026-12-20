@@ -39,7 +39,17 @@ import com.buco7854.opentv.hub.HubRegistry
 import com.buco7854.opentv.hub.HubUnauthorizedException
 import com.buco7854.opentv.hub.HubUnreachableException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+// Local hub reads must not inherit the provider timeout used for imports and enrichment.
+internal suspend fun <T : Any> catalogRead(block: suspend () -> T): T =
+    withTimeoutOrNull(8_000) { runCatching { block() } }?.getOrThrow()
+        ?: throw HubUnreachableException("Catalog request timed out")
 
 class HubCatalogGateway internal constructor(
     override val source: SourceId.Hub,
@@ -48,7 +58,7 @@ class HubCatalogGateway internal constructor(
     constructor(source: SourceId.Hub, registry: HubRegistry) :
         this(source, RegistryHubCatalogBackend(source, registry))
 
-    override suspend fun traits(): SourceTraits {
+    override suspend fun traits(): SourceTraits = catalogRead {
         val detail = backend.detail()
         val capabilities = backend.capabilities().toCatalogCapabilities()
         val edit = if (PlaylistOperation.EDIT in capabilities.operations) {
@@ -56,7 +66,7 @@ class HubCatalogGateway internal constructor(
         } else {
             null
         }
-        return SourceTraits(
+        SourceTraits(
             // Detail is entitled to every playlist viewer. Neither identity nor source type
             // may depend on administrator-only edit/category-correction capabilities.
             title = detail.playlist.name,
@@ -150,7 +160,7 @@ class HubCatalogGateway internal constructor(
         }
 
     override suspend fun groups(kind: Int): CatalogResult<List<CatalogGroup>> = hubCall {
-        backend.groups(kind).map { CatalogGroup(it.groupTitle, it.count) }
+        catalogRead { backend.groups(kind) }.map { CatalogGroup(it.groupTitle, it.count) }
     }
 
     override suspend fun channels(
@@ -160,8 +170,7 @@ class HubCatalogGateway internal constructor(
         limit: Int,
         filter: String,
     ): CatalogResult<Page<CatalogItem>> = hubCall {
-        val progress = progress()
-        val page = backend.channels(kind, group, offset, limit, filter)
+        val (page, progress) = withProgress { backend.channels(kind, group, offset, limit, filter) }
         Page(page.items.map { row ->
             CatalogItem(
                 ref = ContentRef.HubContent(row.contentId),
@@ -184,7 +193,7 @@ class HubCatalogGateway internal constructor(
         limit: Int,
         filter: String,
     ): CatalogResult<Page<CatalogItem>> = hubCall {
-        val page = backend.seriesGroups(group, offset, limit, filter)
+        val page = catalogRead { backend.seriesGroups(group, offset, limit, filter) }
         Page(page.items.map {
             CatalogItem(
                 ref = ContentRef.HubContent(it.contentId),
@@ -204,7 +213,7 @@ class HubCatalogGateway internal constructor(
         limit: Int,
         filter: String,
     ): CatalogResult<Page<CatalogItem>> = hubCall {
-        val page = backend.xtreamSeries(category, offset, limit, filter)
+        val page = catalogRead { backend.xtreamSeries(category, offset, limit, filter) }
         if (page.total > 0 || page.items.isNotEmpty()) {
             Page(page.items.map {
                 CatalogItem(
@@ -220,7 +229,7 @@ class HubCatalogGateway internal constructor(
                 )
             }, page.total)
         } else {
-            val groups = backend.seriesGroups(category, offset, limit, filter)
+            val groups = catalogRead { backend.seriesGroups(category, offset, limit, filter) }
             Page(groups.items.map {
                 CatalogItem(
                     ref = ContentRef.HubContent(it.contentId),
@@ -241,8 +250,7 @@ class HubCatalogGateway internal constructor(
         offset: Int,
         limit: Int,
     ): CatalogResult<Page<CatalogItem>> = hubCall {
-        val progress = progress()
-        val page = backend.episodes(seriesKey, season, offset, limit)
+        val (page, progress) = withProgress { backend.episodes(seriesKey, season, offset, limit) }
         Page(
             items = page.items.map {
                 CatalogItem(
@@ -265,8 +273,7 @@ class HubCatalogGateway internal constructor(
     }
 
     override suspend fun search(query: String): CatalogResult<CatalogSearchResult> = hubCall {
-        val progress = progress()
-        val result = backend.search(query)
+        val (result, progress) = withProgress { backend.search(query) }
         CatalogSearchResult(
             live = result.live.map { it.toCatalogItem(progress[it.contentId], image(it.logo)) },
             movies = result.movies.map { it.toCatalogItem(progress[it.contentId], image(it.logo)) },
@@ -288,8 +295,7 @@ class HubCatalogGateway internal constructor(
 
     override suspend fun favorites(offset: Int, limit: Int): CatalogResult<Page<CatalogItem>> =
         hubCall {
-            val progress = progress()
-            val resolved = backend.favoritesResolved()
+            val (resolved, progress) = withProgress { backend.favoritesResolved() }
             val items = buildList {
                 addAll(resolved.live.map {
                     it.toCatalogItem(progress[it.contentId], image(it.logo))
@@ -456,6 +462,20 @@ class HubCatalogGateway internal constructor(
         favorite
     }
 
+    // Browse can display a page without badges. Don't queue it behind the entire
+    // history, and let cancellation and authentication failures reach hubCall.
+    private suspend fun <T : Any> withProgress(load: suspend () -> T): Pair<T, Map<String, Float>> =
+        coroutineScope {
+            val progress = async {
+                try {
+                    withTimeoutOrNull(1_500) { progress() }.orEmpty()
+                } catch (_: HubUnreachableException) {
+                    emptyMap()
+                }
+            }
+            catalogRead(load) to progress.await()
+        }
+
     private suspend fun progress(): Map<String, Float> =
         backend.resume().mapNotNull {
             val progress = if (it.watched) 1f else ResumeRepository.storedProgress(it.positionMs, it.durationMs)
@@ -536,11 +556,13 @@ private class RegistryHubCatalogBackend(
     @Volatile
     private var cachedBaseUrl: String? = null
 
-    private suspend fun <T> call(block: suspend com.buco7854.opentv.hub.HubApi.(HubCredentials) -> T): T {
-        val client = client()
-        cachedBaseUrl = client.baseUrl
-        return client.call(block)
-    }
+    // HubApi decodes JSON on its caller's dispatcher after the network read.
+    private suspend fun <T> call(block: suspend com.buco7854.opentv.hub.HubApi.(HubCredentials) -> T): T =
+        withContext(Dispatchers.IO) {
+            val client = client()
+            cachedBaseUrl = client.baseUrl
+            client.call(block)
+        }
 
     override suspend fun capabilities() =
         call { playlistCapabilities(it, source.playlistId) }

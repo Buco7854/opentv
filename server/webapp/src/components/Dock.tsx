@@ -12,7 +12,7 @@ import { useDownloads } from '../hooks';
 import { getLocale, t } from '../i18n';
 import { useLibrary } from '../library';
 import { prefs } from '../preferences';
-import { Icon, IconName } from './Icons';
+import { BrandMark, Icon, IconName } from './Icons';
 import { prefetchScreen, ScreenName } from '../prefetch';
 import { ConfirmDialog, Dialog, IconBtn, Menu, MenuOption, toast } from './Primitives';
 import { PlaylistDialog } from './PlaylistDialog';
@@ -113,7 +113,7 @@ export function Dock() {
     <>
       <header className={pathname === '/' ? 'library-masthead at-home' : 'library-masthead'}>
         <button className="library-brand" aria-label={`OpenTV · ${t('nav.home')}`} onClick={() => navigate('/')}>
-          <Icon name="liveTv" /><span>OpenTV</span>
+          <BrandMark /><span>OpenTV</span>
         </button>
         <button className="library-switcher" aria-label={t('playlists.choose')}
                 aria-haspopup="dialog" aria-expanded={choosingPlaylist} disabled={!playlists?.length}

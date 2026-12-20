@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Icon } from '../components/Icons';
+import { BrandMark, Icon } from '../components/Icons';
 import { ConfirmDialog, IconBtn, Spinner } from '../components/Primitives';
 import { t } from '../i18n';
 import { formatBytes } from '../lib/format';
@@ -20,7 +20,7 @@ export function OfflineLibrary({ onRetry, offline = false }: { onRetry?: () => v
   return (
     <main className="offline-library mx-auto max-w-4xl">
       <div className="flex items-center justify-between gap-3 flex-wrap mb-8">
-        <span className="flex items-center gap-2 type-title-large"><Icon name="liveTv" />OpenTV</span>
+        <span className="flex items-center gap-2 type-title-large"><BrandMark />OpenTV</span>
         {onRetry && <button className="btn text" onClick={onRetry}>
           <Icon name={offline ? 'refresh' : 'back'} />{t(offline ? 'offline.retry' : 'offline.back')}
         </button>}

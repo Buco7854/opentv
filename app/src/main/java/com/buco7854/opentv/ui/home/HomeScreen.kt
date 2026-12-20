@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -151,6 +150,10 @@ internal fun HomeLibrary(
     showcase: (@Composable () -> Unit)? = null,
 ) {
     val inset = if (LocalConfiguration.current.screenWidthDp < 640) 16.dp else 24.dp
+    if (loading && sources.isEmpty() && unreachableHubs == 0) {
+        HomePending(Modifier.widthIn(max = 1180.dp).fillMaxSize())
+        return
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(300.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -214,10 +217,7 @@ internal fun HomeLibrary(
         }
         if (loading) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodyMedium)
-                }
+                OtvProgressBar(Modifier.fillMaxWidth().padding(horizontal = inset))
             }
         }
         if (unreachableHubs > 0) {
