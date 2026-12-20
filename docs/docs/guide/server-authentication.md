@@ -299,9 +299,9 @@ contracts:
   OIDC callback, pending-approval, and account-security states.
 - It keeps the bearer in `localStorage` and sends it as `Authorization: Bearer` on
   every protected HTTP request. API requests omit cookies by default. After HTTP
-  419 during startup, a viewer can allow same-origin cookies for an SSO proxy in
-  that tab. OpenTV still requires the bearer and never uses a proxy cookie as
-  an OpenTV session.
+  419 on a startup check, the browser retries the read once with same-origin
+  cookies for an SSO proxy. A recognized OpenTV response enables that mode
+  for the tab. OpenTV still requires the bearer for protected requests.
 - It treats `401` as an authentication outcome, `403` as an authorization
   outcome, and `410 playback_revoked` as a playback-lease outcome. Network,
   timeout, and cancellation failures do not clear the session.

@@ -37,6 +37,9 @@ export interface RequestBehavior {
   timeoutMs?: number;
 }
 
+// Reads served entirely by OpenTV should fail promptly on an unreachable hub.
+// Provider operations, uploads and mutations have separate budgets.
+export const INTERACTIVE_READ_MS = 8_000;
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const PROVIDER_TIMEOUT_MS = 10 * 60_000;
 
@@ -146,7 +149,15 @@ export class ApiHttpClient {
     if (!isJson(response)) {
       throw new ApiError(t('common.unexpectedResponse'), response.status, 'unexpected_response');
     }
-    return await response.json() as T;
+    try {
+      return await response.json() as T;
+    } catch (cause) {
+      // The response headers can arrive before a stalled body times out.
+      if (cause instanceof DOMException && cause.name === 'TimeoutError') {
+        throw new ApiError(t('common.requestTimeout'), TRANSPORT_STATUS, 'timeout');
+      }
+      throw cause;
+    }
   }
 
   socketUrl(path: string, token?: string): string {
@@ -197,29 +208,69 @@ export function setBrowserAccessToken(token: string | null) {
   }
 }
 
-// Some front proxies also require their SSO cookie on /api/v1. Only a user
-// action on the 419 screen opts this tab in. Keep it across an OIDC redirect
-// without reading the cookie or changing OpenTV's bearer authentication.
+// The tab remembers a working proxy session across redirects. An explicit
+// "without cookies" choice also suppresses automatic discovery in this tab.
 const PROXY_COOKIES_KEY = 'opentv.proxyCookies';
 let volatileProxyCookies: boolean | undefined;
 
-export function proxyCookiesEnabled(): boolean {
+function proxyCookieChoice(): boolean | undefined {
   if (volatileProxyCookies !== undefined) return volatileProxyCookies;
-  try { return sessionStorage.getItem(PROXY_COOKIES_KEY) === '1'; }
-  catch { return false; }
+  try {
+    const stored = sessionStorage.getItem(PROXY_COOKIES_KEY);
+    return stored == null ? undefined : stored === '1';
+  } catch { return undefined; }
+}
+
+export function proxyCookiesEnabled(): boolean {
+  return proxyCookieChoice() === true;
 }
 
 export function setProxyCookiesEnabled(enabled: boolean) {
   try {
-    if (enabled) sessionStorage.setItem(PROXY_COOKIES_KEY, '1');
-    else sessionStorage.removeItem(PROXY_COOKIES_KEY);
+    sessionStorage.setItem(PROXY_COOKIES_KEY, enabled ? '1' : '0');
     volatileProxyCookies = undefined;
   } catch {
     volatileProxyCookies = enabled;
   }
 }
 
-export const browserApiHttp = new ApiHttpClient(browserFetch, browserAccessToken, proxyCookiesEnabled);
+function isStartupReply(input: string, response: Response, body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  if (input === API_PREFIX + '/auth/capabilities') {
+    return response.ok && 'bootstrapRequired' in body && typeof body.bootstrapRequired === 'boolean'
+      && 'passwordEnabled' in body && typeof body.passwordEnabled === 'boolean';
+  }
+  if (response.status === 401) return 'code' in body && body.code === 'unauthenticated';
+  return response.ok && 'id' in body && typeof body.id === 'string'
+    && 'playlistIds' in body && Array.isArray(body.playlistIds);
+}
+
+// Some SSO gateways accept the page navigation but reject cookie-free API
+// reads. Probe once on startup only, with the original bearer and time budget.
+const fetchBrowserApi: typeof fetch = async (input, init) => {
+  const response = await browserFetch(input, init);
+  if (response.status !== 419 || init?.credentials !== 'omit' || (init.method ?? 'GET') !== 'GET'
+      || (input !== API_PREFIX + '/auth/capabilities' && input !== API_PREFIX + '/auth/me')
+      || proxyCookieChoice() === false || init.signal?.aborted) return response;
+
+  try {
+    const retry = await browserFetch(input, {
+      ...init, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+    });
+    // A redirect, login HTML or proxy 401 must not replace the original
+    // recovery screen or cause the saved OpenTV session to be discarded.
+    if (!isJson(retry) || (!retry.ok && retry.status !== 401)) return response;
+    if (!isStartupReply(input, retry, await retry.clone().json()) || proxyCookieChoice() === false) return response;
+    void response.body?.cancel().catch(() => {});
+    setProxyCookiesEnabled(true);
+    return retry;
+  } catch (cause) {
+    if (init.signal?.aborted) throw cause;
+    return response;
+  }
+};
+
+export const browserApiHttp = new ApiHttpClient(fetchBrowserApi, browserAccessToken, proxyCookiesEnabled);
 
 export const jsonBody = (method: 'POST' | 'PUT' | 'PATCH', body: unknown): RequestInit => ({
   method,

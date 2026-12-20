@@ -3,7 +3,7 @@
 // belong to this server-data boundary.
 
 import {
-  API_PREFIX, PROVIDER_TIMEOUT_MS, RequestBehavior, browserApiHttp, post, put,
+  API_PREFIX, INTERACTIVE_READ_MS, PROVIDER_TIMEOUT_MS, RequestBehavior, browserApiHttp, post, put,
 } from './api/http';
 import type { ClientKind } from './auth/types';
 
@@ -554,6 +554,8 @@ const contentPath = (ref: ContentRef) =>
 
 const j = <T>(path: string, options?: RequestInit, behavior?: RequestBehavior) =>
   browserApiHttp.json<T>(path, options, behavior);
+const catalogRead = <T>(path: string, options?: RequestInit) =>
+  j<T>(path, options, { timeoutMs: INTERACTIVE_READ_MS });
 const provider = { timeoutMs: PROVIDER_TIMEOUT_MS };
 const apiFetch = (path: string, options?: RequestInit) =>
   browserApiHttp.raw(path, options);
@@ -566,7 +568,7 @@ function listChannels(id: number, kind: number, group: string): Promise<ChannelL
 function listChannels(
   id: number, kind: number, group: string, offset = 0, limit = 50, filter = '',
 ): Promise<ListingPage<ChannelListItem> | ChannelListItem[]> {
-  return j<ListingPage<ChannelListItem>>(
+  return catalogRead<ListingPage<ChannelListItem>>(
     `/playlists/${id}/channels?kind=${kind}&group=${encodeURIComponent(group)}`
     + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`,
   );
@@ -580,7 +582,7 @@ function listSeriesGroups(id: number, group: string): Promise<SeriesGroup[]>;
 function listSeriesGroups(
   id: number, group: string, offset = 0, limit = 50, filter = '',
 ): Promise<ListingPage<SeriesGroup> | SeriesGroup[]> {
-  return j<ListingPage<SeriesGroup>>(
+  return catalogRead<ListingPage<SeriesGroup>>(
     `/playlists/${id}/series-groups?group=${encodeURIComponent(group)}`
     + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`,
   );
@@ -594,7 +596,7 @@ function listXtreamSeries(id: number, category: string): Promise<XtreamSeriesLis
 function listXtreamSeries(
   id: number, category: string, offset = 0, limit = 50, filter = '',
 ): Promise<ListingPage<XtreamSeriesListItem> | XtreamSeriesListItem[]> {
-  return j<ListingPage<XtreamSeriesListItem>>(
+  return catalogRead<ListingPage<XtreamSeriesListItem>>(
     `/playlists/${id}/xtream-series?category=${encodeURIComponent(category)}`
     + `&offset=${offset}&limit=${limit}&filter=${encodeURIComponent(filter)}`,
   );
@@ -602,7 +604,7 @@ function listXtreamSeries(
 
 export const api = {
   serverInfo: () => j<ServerInfoDto>('/server-info'),
-  playlists: () => j<Playlist[]>('/playlists'),
+  playlists: () => catalogRead<Playlist[]>('/playlists'),
   playlistCapabilities: (id: number) =>
     j<PlaylistCapabilities>(`/playlists/${id}/capabilities`),
   playlistEdit: (id: number) => j<PlaylistEdit>(`/playlists/${id}/edit`),
@@ -626,7 +628,7 @@ export const api = {
     j<PlaylistRefreshJob>(`/playlists/${id}/refresh-jobs/${encodeURIComponent(refreshId)}`),
   clearProgress: (id: number) => j<null>(`/playlists/${id}/clear-progress`, { method: 'POST' }),
   playlistDetail: (id: number) => j<PlaylistDetail>(`/playlists/${id}`),
-  groups: (id: number, kind: number) => j<GroupCount[]>(`/playlists/${id}/groups?kind=${kind}`),
+  groups: (id: number, kind: number) => catalogRead<GroupCount[]>(`/playlists/${id}/groups?kind=${kind}`),
   channels: listChannels,
   seriesGroups: listSeriesGroups,
   xtreamSeries: listXtreamSeries,
@@ -641,7 +643,7 @@ export const api = {
       post({ tvgIds } satisfies ChannelDecorationRequest),
     ),
   search: (id: number, q: string, signal?: AbortSignal) =>
-    j<SearchResults>(`/playlists/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
+    catalogRead<SearchResults>(`/playlists/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
   account: (id: number, force: boolean) =>
     j<AccountInfo>(`/playlists/${id}/account?force=${force}`, undefined, provider),
   setGroupKind: (id: number, groupTitle: string, kind: number | null) =>
@@ -651,7 +653,7 @@ export const api = {
     j<null>(`/playlists/${id}/favorites`, put({ contentId })),
   removeFavorite: (id: number, contentId: string) =>
     j<null>(`/playlists/${id}/favorites?contentId=${encodeURIComponent(contentId)}`, { method: 'DELETE' }),
-  favoritesResolved: (id: number) => j<FavoritesResolved>(`/playlists/${id}/favorites/resolved`),
+  favoritesResolved: (id: number) => catalogRead<FavoritesResolved>(`/playlists/${id}/favorites/resolved`),
   userFavoritesResolved: () => j<UserFavoritesResolved>('/favorites/resolved'),
   episodes: (id: number, seriesKey: string, offset: number, limit: number, season?: number) =>
     j<EpisodePage>(
@@ -660,7 +662,7 @@ export const api = {
     ),
   xseries: (id: number, seriesId: string) =>
     j<XtreamSeriesDetail>(`/playlists/${id}/xseries/${encodeURIComponent(seriesId)}`),
-  channel: (ref: ContentRef) => j<Channel>(contentPath(ref)),
+  channel: (ref: ContentRef) => catalogRead<Channel>(contentPath(ref)),
   episodeNeighbors: (contentId: string) =>
     j<EpisodeNeighbors>(`/content/${encodeURIComponent(contentId)}/episode-neighbors`),
   guide: (ref: ContentRef) => j<GuideEntry[]>(`${contentPath(ref)}/guide`),
@@ -670,7 +672,7 @@ export const api = {
     j<Metadata>(`/meta?type=${type}&title=${encodeURIComponent(title)}`),
   metaEpisode: (series: string, season: number, episode: number) =>
     j<Metadata>(`/meta/episode?series=${encodeURIComponent(series)}&season=${season}&episode=${episode}`),
-  remuxAvailable: () => j<RemuxAvailable>('/remux/available'),
+  remuxAvailable: () => catalogRead<RemuxAvailable>('/remux/available'),
   remuxStart: (startUrl: string, audio = 0, timeshift = false, audioLabel?: string) => {
     const url = new URL(startUrl, window.location.origin);
     url.searchParams.set('audio', String(audio));
@@ -747,7 +749,7 @@ export const api = {
     j<null>(`/admin/playback/${encodeURIComponent(id)}/command`, post(command)),
   adminPlaybackEnd: (id: string) =>
     j<null>(`/admin/playback/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  resumeAll: () => j<ResumePoint[]>('/resume'),
+  resumeAll: (timeoutMs = INTERACTIVE_READ_MS) => j<ResumePoint[]>('/resume', undefined, { timeoutMs }),
   saveResume: (contentId: string, positionMs: number, durationMs: number) =>
     j<null>('/resume', put({ contentId, positionMs, durationMs })),
   markWatched: (contentId: string) =>

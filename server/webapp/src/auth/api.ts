@@ -1,4 +1,4 @@
-import { ApiError, browserApiHttp, post } from '../api/http';
+import { ApiError, browserApiHttp, INTERACTIVE_READ_MS, post } from '../api/http';
 import {
   AccountAuthSession, AccountProgress, AuthCapabilities, AuthFlow, CurrentUser, DeviceLinkRequest, DeviceLinkStart,
   DeviceLinkStartRequest, DeviceLinkStatus, TotpEnrollment, TotpStatus,
@@ -17,6 +17,8 @@ function isAuthFlow(value: unknown): value is AuthFlow {
 }
 
 const PUBLIC_AUTH = { broadcastAuthFailure: false } as const;
+
+const STARTUP_READ = { ...PUBLIC_AUTH, timeoutMs: INTERACTIVE_READ_MS };
 
 export interface LinkTarget { linkToken: string }
 
@@ -45,9 +47,9 @@ const completeWebAuthn = (
 
 export const authApi = {
   capabilities: () => browserApiHttp.json<AuthCapabilities>(
-    '/auth/capabilities', undefined, PUBLIC_AUTH,
+    '/auth/capabilities', undefined, STARTUP_READ,
   ),
-  me: () => browserApiHttp.json<CurrentUser>('/auth/me', undefined, PUBLIC_AUTH),
+  me: () => browserApiHttp.json<CurrentUser>('/auth/me', undefined, STARTUP_READ),
   password: (username: string, password: string) =>
     flow('/auth/password', { username, password }),
   bootstrap: (token: string, username: string, password: string, displayName: string) =>

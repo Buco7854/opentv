@@ -33,7 +33,7 @@ describe('ApiHttpClient', () => {
     expect(init.credentials).toBe('omit');
   });
 
-  it('only allows same-origin proxy cookies after opt-in and still sends the bearer', async () => {
+  it('honors explicit proxy cookie choices and still sends the bearer', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({}));
     try {
       setBrowserAccessToken('opaque-session');
@@ -51,6 +51,68 @@ describe('ApiHttpClient', () => {
       setBrowserAccessToken(null);
       fetch.mockRestore();
     }
+  });
+
+  describe('SSO proxy discovery', () => {
+    it.each([
+      ['/auth/capabilities', { bootstrapRequired: false, passwordEnabled: true }, 200],
+      ['/auth/me', { id: 'alice', playlistIds: [] }, 200],
+      ['/auth/me', { code: 'unauthenticated' }, 401],
+    ] as const)('recovers %s on a recognized response (%j)', async (path, body, status) => {
+      sessionStorage.clear();
+      const fetch = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response(null, { status: 419 }))
+        .mockResolvedValueOnce(json(body, status))
+        .mockResolvedValueOnce(json([]));
+      try {
+        setBrowserAccessToken('existing');
+        const result = await browserApiHttp.raw(path);
+        expect(result.status).toBe(status);
+        expect(await result.json()).toEqual(body);
+        await browserApiHttp.json('/playlists');
+        expect(fetch.mock.calls.map(([, options]) => options?.credentials)).toEqual(['omit', 'same-origin', 'same-origin']);
+        const retry = fetch.mock.calls[1]![1]!;
+        expect(retry).toMatchObject({ mode: 'same-origin', redirect: 'error' });
+        expect(retry.signal).toBe(fetch.mock.calls[0]![1]?.signal);
+        expect(new Headers(retry.headers).get('Authorization')).toBe('Bearer existing');
+      } finally {
+        fetch.mockRestore();
+        sessionStorage.clear();
+        setBrowserAccessToken(null);
+      }
+    });
+
+    it('never retries a write, an ordinary API read or a request after opting out', async () => {
+      sessionStorage.clear();
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 419 }));
+      try {
+        await browserApiHttp.raw('/playlists');
+        await browserApiHttp.raw('/auth/me', { method: 'POST' });
+        setProxyCookiesEnabled(false);
+        await browserApiHttp.raw('/auth/me');
+        setProxyCookiesEnabled(true);
+        await browserApiHttp.raw('/auth/me');
+        expect(fetch).toHaveBeenCalledTimes(4);
+      } finally {
+        fetch.mockRestore();
+        sessionStorage.clear();
+      }
+    });
+
+    it('keeps recovery available if the gateway still rejects access or serves a login page', async () => {
+      sessionStorage.clear();
+      const fetch = vi.spyOn(globalThis, 'fetch');
+      try {
+        for (const response of [new Response('<html>'), json({}, 419), json({ code: 'sso' }, 401), json({ id: 'sso' })]) {
+          fetch.mockResolvedValueOnce(json({}, 419)).mockResolvedValueOnce(response);
+          await expect(browserApiHttp.json('/auth/me')).rejects.toMatchObject({ status: 419 });
+          expect(proxyCookiesEnabled()).toBe(false);
+        }
+        expect(fetch).toHaveBeenCalledTimes(8);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
   });
 
   it('keeps the proxy choice in memory when session storage rejects writes', () => {

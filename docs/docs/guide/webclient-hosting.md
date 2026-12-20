@@ -130,9 +130,16 @@ JSON when opened directly, the proxy may be accepting the browser's session
 cookie on page loads while rejecting OpenTV's API requests, which omit cookies
 by default.
 
-On the error screen, choose **Retry with site cookies** to allow same-origin
-cookies for API calls in this tab. The choice survives a reload. OpenTV still
-requires its own sign-in. The proxy must preserve the `Authorization` header.
+On HTTP 419, OpenTV automatically retries a startup GET to
+`/api/v1/auth/capabilities` or `/api/v1/auth/me` once with same-origin cookies.
+This retry refuses redirects and never replays a write. If OpenTV recognizes
+the response, the tab uses site cookies for subsequent API calls, including
+after a reload. A new tab can discover the proxy independently.
+
+If recovery fails, **Retry with site cookies** enables this mode manually.
+**Retry without site cookies** disables it and automatic discovery in this tab.
+OpenTV still requires its own sign-in. The proxy must preserve the
+`Authorization` header.
 
 If the direct URL also fails, sign out of the proxy and sign in again to pick
 up changes to group membership. Check the proxy's access logs for the request
