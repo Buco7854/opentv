@@ -32,9 +32,6 @@ object DownloadStorage {
         else -> File(path).takeIf { it.exists() }?.length() ?: 0L
     }
 
-    fun delete(context: Context, path: String): Boolean =
-        deleteConfirmed(context, path)
-
     /** URI string ExoPlayer can play directly. */
     fun playableUri(path: String): String =
         if (isContentUri(path)) path else File(path).toURI().toString()
@@ -176,7 +173,7 @@ object DownloadStorage {
                     copyForRelocation(input, sink)
                 }
             } ?: throw IOException("Cannot read download source")
-            if (!deleteConfirmed(context, sourcePath)) {
+            if (!delete(context, sourcePath)) {
                 delete(context, targetPath)
                 return Relocation.Failed("cannot delete source")
             }
@@ -201,13 +198,19 @@ object DownloadStorage {
         }
     }
 
-    private fun deleteConfirmed(context: Context, path: String): Boolean {
+    fun delete(context: Context, path: String): Boolean {
         if (path.isEmpty()) return true
         return runCatching {
             if (isContentUri(path)) {
                 val uri = Uri.parse(path)
                 runCatching {
-                    context.contentResolver.delete(uri, null, null) > 0
+                    // A document created under a picked tree must be deleted through
+                    // DocumentsProvider.deleteDocument, retaining the original tree grant.
+                    if (DocumentsContract.isTreeUri(uri) || DocumentsContract.isDocumentUri(context, uri)) {
+                        DocumentsContract.deleteDocument(context.contentResolver, uri)
+                    } else {
+                        context.contentResolver.delete(uri, null, null) > 0
+                    }
                 }.getOrDefault(false) ||
                     documentPresence(context, uri) == DocumentPresence.ABSENT
             } else {

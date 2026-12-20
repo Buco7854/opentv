@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,19 +28,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,37 +50,25 @@ import com.buco7854.opentv.ui.components.ScreenHeader
 import com.buco7854.opentv.core.model.Download
 import com.buco7854.opentv.core.model.DownloadStatus
 import com.buco7854.opentv.download.DownloadStorage
+import com.buco7854.opentv.ui.components.DownloadDeleteDialog
 import com.buco7854.opentv.ui.components.EmptyState
 import com.buco7854.opentv.ui.components.OtvProgressBar
-import com.buco7854.opentv.ui.components.OtvTextButton
-import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.focusHighlight
 import com.buco7854.opentv.ui.components.combinedPadding
 import com.buco7854.opentv.ui.components.rememberDownloadWithNotificationPermission
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class DownloadsViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = OpenTvApp.graph
-    private val mutableMessage = MutableStateFlow<String?>(null)
 
     val downloads = graph.downloads.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val message = mutableMessage.asStateFlow()
 
     fun pause(item: Download) = viewModelScope.launch { graph.downloads.pause(item) }
     fun resume(item: Download) = viewModelScope.launch { graph.downloads.resume(item) }
     fun retry(item: Download) = viewModelScope.launch { graph.downloads.retry(item) }
-    fun delete(item: Download) = viewModelScope.launch {
-        graph.downloads.delete(item)?.let { mutableMessage.value = it }
-    }
-
-    fun consumeMessage() {
-        mutableMessage.value = null
-    }
 }
 
 @Composable
@@ -113,21 +95,10 @@ fun DownloadsScreen(
     viewModel: DownloadsViewModel = viewModel(),
 ) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-    val message by viewModel.message.collectAsStateWithLifecycle()
     val launchDownload = rememberDownloadWithNotificationPermission()
     var pendingDelete by remember { mutableStateOf<Download?>(null) }
-    val deleteCancelFocusRequester = remember { FocusRequester() }
-    val snackbar = remember { SnackbarHostState() }
-
-    LaunchedEffect(message) {
-        message?.let {
-            snackbar.showSnackbar(it)
-            viewModel.consumeMessage()
-        }
-    }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             ScreenHeader(stringResource(R.string.common_downloads), onBack)
         },
@@ -161,42 +132,7 @@ fun DownloadsScreen(
     }
 
     pendingDelete?.let { item ->
-        RequestInitialFocusOnTv(deleteCancelFocusRequester, item.id)
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(stringResource(R.string.downloads_remove_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        if (item.status == DownloadStatus.DONE) {
-                            R.string.downloads_delete_file_text
-                        } else {
-                            R.string.downloads_delete_partial_text
-                        },
-                        item.title,
-                    ),
-                )
-            },
-            confirmButton = {
-                OtvTextButton(
-                    onClick = {
-                        pendingDelete = null
-                        viewModel.delete(item)
-                    },
-                    danger = true,
-                ) {
-                    Text(stringResource(R.string.common_delete))
-                }
-            },
-            dismissButton = {
-                OtvTextButton(
-                    onClick = { pendingDelete = null },
-                    modifier = Modifier.focusRequester(deleteCancelFocusRequester),
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
+        DownloadDeleteDialog(item, onDismiss = { pendingDelete = null })
     }
 }
 

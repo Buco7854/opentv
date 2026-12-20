@@ -190,7 +190,9 @@
     <string name="downloads_remove_title">Supprimer le téléchargement ?</string>
     <string name="downloads_delete_file_text">Supprimer le fichier téléchargé de « %1$s » ?</string>
     <string name="downloads_delete_partial_text">Annuler et supprimer le téléchargement partiel de « %1$s » ?</string>
-    <string name="downloads_delete_failed">Impossible de supprimer le fichier. Vérifiez l’emplacement de stockage, puis réessayez.</string>
+    <string name="downloads_delete_failed">Suppression du fichier non confirmée</string>
+    <string name="downloads_forget">Retirer de la liste</string>
+    <string name="downloads_forget_text">Si vous avez déjà supprimé « %1$s », vous pouvez le retirer des téléchargements. Si le fichier existe encore, il restera sur l’appareil.</string>
     <string name="downloads_already_downloaded">Déjà téléchargé</string>
     <string name="downloads_paused_resume_hint">En pause. Reprenez-le depuis Téléchargements</string>
     <string name="downloads_already_downloading">Téléchargement déjà en cours</string>

@@ -1,6 +1,10 @@
 package com.buco7854.opentv.download
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.ProviderInfo
+import android.os.CancellationSignal
+import android.provider.DocumentsProvider
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -10,7 +14,6 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
-import com.buco7854.opentv.R
 import com.buco7854.opentv.core.download.DownloadFileName
 import com.buco7854.opentv.core.model.Channel
 import com.buco7854.opentv.core.model.ChannelKind
@@ -206,6 +209,65 @@ class DownloadRepositoryTest {
         }
 
     @Test
+    fun `delete uses the original folder document even after resetting the download location`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val provider = registerDownloadFolder()
+        val documentId = "volume:Videos/Saved film.mp4"
+        val fixture = deleteFixture(context, "repository-tree-delete")
+        val id = fixture.store.insert(
+            Download(
+                title = "Saved film",
+                url = "https://provider.invalid/film.mp4",
+                filePath = provider.path(documentId),
+                status = DownloadStatus.DONE,
+            ),
+        )
+        try {
+            assertNull(fixture.repository.delete(requireNotNull(fixture.store.get(id))))
+            assertEquals(documentId, provider.deletedId)
+            assertNull(fixture.store.get(id))
+        } finally {
+            fixture.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a missing picked document with no query result can be removed from the list without retrying storage`() = runBlocking {
+        val provider = registerDownloadFolder()
+        val fixture = deleteFixture(ApplicationProvider.getApplicationContext(), "repository-missing-tree")
+        val id = fixture.store.insert(
+            Download(
+                title = "Gone",
+                url = "https://provider.invalid/gone.mp4",
+                filePath = provider.path("volume:Videos/gone.mp4"),
+                status = DownloadStatus.DONE,
+            ),
+        )
+        try {
+            val item = requireNotNull(fixture.store.get(id))
+            val failure = requireNotNull(fixture.repository.delete(item))
+            assertEquals(item, fixture.store.get(id))
+
+            fixture.repository.removeFromList(failure)
+            assertNull(fixture.store.get(id))
+            assertEquals(1, provider.deleteAttempts)
+        } finally {
+            fixture.scope.cancel()
+        }
+    }
+
+    private fun registerDownloadFolder(): DownloadDocumentsProvider =
+        Robolectric.buildContentProvider(DownloadDocumentsProvider::class.java).create(
+            ProviderInfo().apply {
+                authority = "downloads-chosen-folder"
+                exported = true
+                grantUriPermissions = true
+                readPermission = Manifest.permission.MANAGE_DOCUMENTS
+                writePermission = Manifest.permission.MANAGE_DOCUMENTS
+            },
+        ).get()
+
+    @Test
     fun `delete keeps row when document provider refuses physical deletion`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         Robolectric.setupContentProvider(
@@ -225,8 +287,12 @@ class DownloadRepositoryTest {
         try {
             val result = fixture.repository.delete(requireNotNull(fixture.store.get(id)))
 
-            assertEquals(context.getString(R.string.downloads_delete_failed), result)
-            assertNotNull(fixture.store.get(id))
+            assertNotNull(result)
+            val original = requireNotNull(fixture.store.get(id))
+            val moved = original.copy(filePath = "/new/location.mp4")
+            fixture.store.update(moved)
+            fixture.repository.removeFromList(requireNotNull(result))
+            assertEquals(moved, fixture.store.get(id))
         } finally {
             fixture.scope.cancel()
         }
@@ -280,8 +346,10 @@ class DownloadRepositoryTest {
         try {
             val result = repository.delete(requireNotNull(store.get(id)))
 
-            assertEquals(context.getString(R.string.downloads_delete_failed), result)
+            assertNotNull(result)
             assertNotNull(store.get(id))
+            repository.removeFromList(requireNotNull(result))
+            assertNull(store.get(id))
             assertEquals(
                 listOf(PendingHubDownloadDelete(4, "server-1")),
                 preferences.pendingServerDeletes(),
@@ -474,6 +542,37 @@ private data class DeleteFixture(
     val scope: CoroutineScope,
     val scheduler: RepositoryScheduler,
 )
+
+private class DownloadDocumentsProvider : DocumentsProvider() {
+    var deletedId: String? = null
+    var deleteAttempts = 0
+
+    fun path(documentId: String): String {
+        val tree = DocumentsContract.buildTreeDocumentUri("downloads-chosen-folder", "volume:Videos")
+        return DocumentsContract.buildDocumentUriUsingTree(tree, documentId).toString()
+    }
+
+    override fun onCreate() = true
+    override fun isChildDocument(parentDocumentId: String, documentId: String) =
+        documentId.startsWith("$parentDocumentId/")
+
+    override fun deleteDocument(documentId: String) {
+        deleteAttempts++
+        if (documentId.endsWith("/gone.mp4")) throw FileNotFoundException()
+        deletedId = documentId
+    }
+
+    override fun queryDocument(documentId: String, projection: Array<out String>?) =
+        MatrixCursor(arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)).apply {
+            if (documentId.endsWith("/gone.mp4")) throw FileNotFoundException()
+            if (documentId != deletedId) addRow(arrayOf(documentId))
+        }
+
+    override fun queryRoots(projection: Array<out String>?) = error("unused")
+    override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?) =
+        error("unused")
+    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?) = error("unused")
+}
 
 private class DeleteOutcomeProvider : ContentProvider() {
     override fun onCreate() = true

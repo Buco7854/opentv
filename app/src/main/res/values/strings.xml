@@ -190,7 +190,9 @@
     <string name="downloads_remove_title">Remove download?</string>
     <string name="downloads_delete_file_text">Delete the downloaded file for \"%1$s\"?</string>
     <string name="downloads_delete_partial_text">Cancel and delete the partial download for \"%1$s\"?</string>
-    <string name="downloads_delete_failed">Could not delete the file. Check the storage location and try again.</string>
+    <string name="downloads_delete_failed">Could not confirm file deletion</string>
+    <string name="downloads_forget">Remove from list</string>
+    <string name="downloads_forget_text">If you already deleted “%1$s”, you can remove it from Downloads. Any file still on the device will be left untouched.</string>
     <string name="downloads_already_downloaded">Already downloaded</string>
     <string name="downloads_paused_resume_hint">Paused. Resume it from Downloads</string>
     <string name="downloads_already_downloading">Already downloading</string>

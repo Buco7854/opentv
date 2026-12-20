@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.buco7854.opentv.OpenTvApp
+import com.buco7854.opentv.download.DownloadRepository.UnconfirmedDeletion
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 private const val POST_NOTIFICATIONS_PERMISSION = "android.permission.POST_NOTIFICATIONS"
@@ -57,8 +60,11 @@ class DownloadActionsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { downloads.resume(download) }
     }
 
-    fun delete(download: Download) {
-        viewModelScope.launch { downloads.delete(download) }
+    // Finish a confirmed delete even if the user leaves the dialog during storage I/O.
+    fun delete(download: Download) = viewModelScope.async { downloads.delete(download) }
+
+    fun removeFromList(failure: UnconfirmedDeletion) {
+        viewModelScope.launch { downloads.removeFromList(failure) }
     }
 }
 
@@ -131,7 +137,6 @@ fun DownloadStateIcon(
     viewModel: DownloadActionsViewModel = viewModel(),
 ) {
     var confirmDelete by remember(state?.id) { mutableStateOf(false) }
-    val deleteCancelFocusRequester = remember { FocusRequester() }
     val launchDownload = rememberDownloadWithNotificationPermission()
 
     fun longPress(): (() -> Unit)? = state?.let { { confirmDelete = true } }
@@ -251,31 +256,63 @@ fun DownloadStateIcon(
     }
 
     if (confirmDelete) {
-        RequestInitialFocusOnTv(deleteCancelFocusRequester, state.id)
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.downloads_remove_title)) },
-            text = {
-                Text(
-                    if (state.status == DownloadStatus.DONE) {
-                        stringResource(R.string.downloads_delete_file_text, state.title)
-                    } else {
-                        stringResource(R.string.downloads_delete_partial_text, state.title)
-                    }
-                )
-            },
-            confirmButton = {
-                OtvTextButton(onClick = {
-                    confirmDelete = false
-                    viewModel.delete(state)
-                }, danger = true) { Text(stringResource(R.string.common_delete)) }
-            },
-            dismissButton = {
-                OtvTextButton(
-                    onClick = { confirmDelete = false },
-                    modifier = Modifier.focusRequester(deleteCancelFocusRequester),
-                ) { Text(stringResource(R.string.common_cancel)) }
-            },
-        )
+        DownloadDeleteDialog(state, onDismiss = { confirmDelete = false }, viewModel = viewModel)
     }
+}
+
+@Composable
+internal fun DownloadDeleteDialog(
+    item: Download,
+    onDismiss: () -> Unit,
+    viewModel: DownloadActionsViewModel = viewModel(),
+) {
+    var failure by remember(item.id) { mutableStateOf<UnconfirmedDeletion?>(null) }
+    var deleting by remember(item.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val cancelFocus = remember { FocusRequester() }
+    RequestInitialFocusOnTv(cancelFocus, failure)
+    val message = when {
+        failure != null -> R.string.downloads_forget_text
+        item.status == DownloadStatus.DONE -> R.string.downloads_delete_file_text
+        else -> R.string.downloads_delete_partial_text
+    }
+
+    val title = if (failure == null) R.string.downloads_remove_title else R.string.downloads_delete_failed
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(message, item.title)) },
+        confirmButton = {
+            OtvTextButton(
+                enabled = !deleting,
+                danger = true,
+                onClick = {
+                    val unconfirmed = failure
+                    if (unconfirmed != null) {
+                        viewModel.removeFromList(unconfirmed)
+                        onDismiss()
+                    } else {
+                        deleting = true
+                        val deletion = viewModel.delete(item)
+                        scope.launch {
+                            failure = deletion.await()
+                            deleting = false
+                            if (failure == null) onDismiss()
+                        }
+                    }
+                },
+            ) {
+                if (deleting) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(stringResource(if (failure == null) R.string.common_delete else R.string.downloads_forget))
+                }
+            }
+        },
+        dismissButton = {
+            OtvTextButton(onClick = onDismiss, modifier = Modifier.focusRequester(cancelFocus)) {
+                Text(stringResource(if (deleting) R.string.common_close else R.string.common_cancel))
+            }
+        },
+    )
 }

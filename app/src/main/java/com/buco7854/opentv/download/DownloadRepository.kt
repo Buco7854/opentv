@@ -137,11 +137,14 @@ class DownloadRepository(
         scheduler.enqueue(item.id)
     }
 
-    suspend fun delete(item: Download): String? {
+    /** The file may still exist. Only an explicit user choice can discard this row. */
+    class UnconfirmedDeletion internal constructor(internal val row: Download)
+
+    suspend fun delete(item: Download): UnconfirmedDeletion? {
         scheduler.cancel(item.id)
         return hubDownloads.withPreparationSettled(item.id) {
             executionLocks.withDownloadLock(item.id) {
-                val current = store.get(item.id) ?: item
+                val current = store.get(item.id) ?: return@withDownloadLock null
                 val hubSourceId = current.hubSourceId
                 val serverDownloadId = current.serverDownloadId
                 if (hubSourceId != null && serverDownloadId != null) {
@@ -152,9 +155,20 @@ class DownloadRepository(
                 val deleted = withContext(Dispatchers.IO) {
                     DownloadStorage.delete(context, current.filePath)
                 }
-                if (!deleted) return@withDownloadLock context.getString(R.string.downloads_delete_failed)
+                if (!deleted) return@withDownloadLock UnconfirmedDeletion(current)
                 store.delete(current.id)
                 null
+            }
+        }
+    }
+
+    /** delete() already stopped the worker and recorded any hub cleanup. Never touch
+     * storage again, or forget a replacement that appeared while the prompt was open. */
+    suspend fun removeFromList(failure: UnconfirmedDeletion) {
+        val row = failure.row
+        hubDownloads.withPreparationSettled(row.id) {
+            executionLocks.withDownloadLock(row.id) {
+                if (store.get(row.id) == row) store.delete(row.id)
             }
         }
     }
