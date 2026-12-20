@@ -1157,14 +1157,23 @@ class LibraryNavigationRenderingTest {
             }
             settle()
         }
-        fun capture(name: String) {
-            System.getenv("OPENTV_SCREENSHOT_DIR")?.let { directory ->
-                val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        private inline fun <T> withFrame(read: (Bitmap) -> T): T {
+            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            return try {
                 decor.draw(Canvas(bitmap))
-                File(directory).mkdirs()
-                File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                read(bitmap)
+            } finally {
                 bitmap.recycle()
             }
+        }
+        // Drawing commits Compose placement after a menu expands. Only saving the PNG
+        // is optional, so CI sees the same bounds and D-pad targets as preview runs.
+        fun capture(name: String) = withFrame { bitmap ->
+            System.getenv("OPENTV_SCREENSHOT_DIR")?.let { directory ->
+                File(directory).mkdirs()
+                File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            Unit
         }
         fun backgroundAt(node: SemanticsNode): Int = pixel(node, 6)
         fun awaitBackground(node: SemanticsNode, expected: Int) = awaitPixel(node, 6, expected)
@@ -1177,12 +1186,10 @@ class LibraryNavigationRenderingTest {
             }
             assertEquals("Rendered control at ${node.boundsInRoot}", expected, pixel(node, inset))
         }
-        private fun pixel(node: SemanticsNode, inset: Int): Int {
-            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-            decor.draw(Canvas(bitmap))
+        private fun pixel(node: SemanticsNode, inset: Int): Int = withFrame { bitmap ->
             // D-pad scrolling can move the target during draw. Sample the position of this frame.
             val bounds = node.boundsInRoot
-            return bitmap.getPixel(bounds.center.x.toInt(), bounds.top.toInt() + inset).also { bitmap.recycle() }
+            bitmap.getPixel(bounds.center.x.toInt(), bounds.top.toInt() + inset)
         }
         override fun close() = dispose()
     }
