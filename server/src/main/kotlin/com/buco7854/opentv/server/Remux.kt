@@ -103,7 +103,7 @@ class RemuxService(
         private const val IDLE_TIMEOUT_MS = 30_000L
         private const val EVICT_TIMEOUT_MS = 10 * 60_000L
         /** How long a segment/init request waits for ffmpeg to write it. */
-        private const val SEGMENT_WAIT_MS = 30_000L
+        private const val SEGMENT_WAIT_MS = 20_000L
         /** Maximum wait for a subtitle window that hasn't been extracted yet. */
         private const val SUBTITLE_WAIT_MS = 8_000L
         /** Restart the read if a requested segment is more than this far ahead of what
@@ -484,15 +484,16 @@ class RemuxService(
     }
 
     /** Decide whether the running ffmpeg can reach segment [n] soon, or restart it there. */
-    private fun ensureReaching(session: RemuxSession, n: Int) {
+    private fun ensureReaching(session: RemuxSession, n: Int): Process? =
         synchronized(launchLock) {
+            if (sessions[session.id] !== session) return@synchronized null
             val process = session.process
             val alive = process != null && process.isAlive
             if (session.timeshift) {
                 // Can't seek a timeshift; it only plays forward from the start. Relaunch
                 // from 0 if the read was reaped; otherwise wait for it to reach [n].
                 if (!alive) launch(session, 0)
-                return
+                return@synchronized session.process
             }
             // This is only reached with segment [n] missing. The running ffmpeg will
             // deliver it only if it's just ahead of what's written; anything else - a
@@ -501,21 +502,29 @@ class RemuxService(
             val written = synchronized(session.fragmentLock) { writtenThrough(session) }
             val willReachSoon = alive && n > written && n <= written + gapSegments
             if (!willReachSoon) launch(session, n)
+            session.process
         }
-    }
 
     /** Reach segment [n] and wait for [file]; if the read dies without producing it (a
      *  stale single-connection provider often drops the first open), start once more. */
     private suspend fun produce(session: RemuxSession, n: Int, file: Path) = withContext(Dispatchers.IO) {
         session.firstFragmentRequestNs.compareAndSet(0, System.nanoTime())
-        repeat(2) {
-            ensureReaching(session, n)
-            awaitFile(session, file)
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SEGMENT_WAIT_MS)
+        var process = ensureReaching(session, n) ?: return@withContext
+        repeat(2) { attempt ->
+            awaitFile(session, process, file, deadline)
             if (Files.exists(file)) {
                 recordStartupReady(session)
                 return@withContext
             }
-            stopReading(session)
+            synchronized(launchLock) {
+                // A seek or another viewer may already have replaced this run. An old
+                // request must never kill the new process or restart at its old position.
+                if (session.process !== process) return@withContext
+                stopReading(session)
+                if (attempt > 0 || System.nanoTime() >= deadline) return@withContext
+                process = ensureReaching(session, n) ?: return@withContext
+            }
         }
     }
 
@@ -578,15 +587,9 @@ class RemuxService(
     }
 
     /** Wait (bounded) for ffmpeg to write [file], failing fast if it dies first. */
-    private suspend fun awaitFile(session: RemuxSession, file: Path) {
-        val deadline = System.currentTimeMillis() + SEGMENT_WAIT_MS
-        while (!Files.exists(file) && System.currentTimeMillis() < deadline) {
+    private suspend fun awaitFile(session: RemuxSession, process: Process, file: Path, deadline: Long) {
+        while (session.process === process && process.isAlive && !Files.exists(file) && System.nanoTime() < deadline) {
             recordInitReady(session)
-            val process = session.process
-            if (process != null && !process.isAlive && !Files.exists(file)) {
-                // ffmpeg exited without producing it: let one more launch try, then give up.
-                break
-            }
             delay(100)
         }
         recordInitReady(session)

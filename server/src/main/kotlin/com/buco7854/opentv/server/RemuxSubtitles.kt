@@ -27,6 +27,11 @@ internal class SubtitleCueStore(root: Path) {
     // size and playback history.
     private val locks = Array(LOCK_STRIPES) { Any() }
 
+    // A paused player or prefetched subtitle windows can request the same sidecar
+    // many times. Cache only the latest merge per track, across a few active titles.
+    private class CachedTrack(val fresh: String, val snapshot: SubtitleSnapshot)
+    private val recent = LinkedHashMap<String, CachedTrack>(MAX_TRACKS, 0.75f, true)
+
     /** Fold [fresh] into the store for [url]'s track [index] (both on the same clock) and return
      *  the union, ordered by start time. */
     fun merge(url: String, index: Int, fresh: String?): SubtitleSnapshot {
@@ -34,10 +39,12 @@ internal class SubtitleCueStore(root: Path) {
         val key = "${shortSha1(url)}_$index"
         val file = directory.resolve("$key.vtt")
         synchronized(locks[Math.floorMod(key.hashCode(), locks.size)]) {
+            val cached = synchronized(recent) { recent[key] }
+            if (cached != null && cached.fresh == fresh) return cached.snapshot
             val stored = runCatching { Files.readString(file) }.getOrNull()
             val cues = LinkedHashMap<String, SubtitleCue>()
-            parse(stored).forEach { cues.putIfAbsent(it.block, it) }
             val extracted = parse(fresh)
+            if (stored != fresh) parse(stored).forEach { cues.putIfAbsent(it.block, it) }
             extracted.forEach { cues.putIfAbsent(it.block, it) }
             val sorted = cues.values.sortedBy { it.start }
             val merged = if (sorted.isEmpty()) "" else buildString {
@@ -48,7 +55,15 @@ internal class SubtitleCueStore(root: Path) {
                 runCatching { Files.writeString(file, merged) }
                 prune()
             }
-            return SubtitleSnapshot(sorted, extracted.lastOrNull()?.start ?: 0.0)
+            val snapshot = SubtitleSnapshot(sorted, extracted.lastOrNull()?.start ?: 0.0)
+            synchronized(recent) {
+                recent.remove(key)
+                if (fresh != null && fresh.length <= MAX_CACHED_CHARS && merged.length <= MAX_CACHED_CHARS) {
+                    recent[key] = CachedTrack(fresh, snapshot)
+                    if (recent.size > MAX_TRACKS) recent.remove(recent.keys.first())
+                }
+            }
+            return snapshot
         }
     }
 
@@ -90,6 +105,8 @@ internal class SubtitleCueStore(root: Path) {
     }
 
     private companion object {
+        const val MAX_TRACKS = 8
+        const val MAX_CACHED_CHARS = 256 * 1024
         const val MAX_FILES = 512
         const val LOCK_STRIPES = 64
         val BLANK_LINE = Regex("\\r?\\n\\r?\\n")

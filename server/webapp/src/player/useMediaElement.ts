@@ -187,21 +187,22 @@ export function useMediaElement(opts: {
   // Scanning by time shows the right cue as soon as it's present, at the playhead.
   useEffect(() => {
     const video = videoRef.current!;
-    let raf = 0;
-    let last = '';
+    let last: string | undefined;
     const tick = () => {
       const list = video.textTracks;
       const now = video.currentTime;
       let text = '';
       for (let i = 0; i < list.length; i++) {
         const track = list[i];
-        if (!track || track.mode === 'disabled') continue;
+        if (!track || track.mode === 'disabled' || (track.kind !== 'captions' && track.kind !== 'subtitles')) continue;
         const cues = track.cues;
         if (!cues || !cues.length) continue;
         const parts: string[] = [];
         for (let j = 0; j < cues.length; j++) {
           const cue = cues[j] as VTTCue;
-          if (cue.startTime <= now && cue.endTime > now) parts.push(cue.text ?? '');
+          // TextTrackCueList is ordered by start time. Include overlapping dialogue.
+          if (cue.startTime > now) break;
+          if (cue.endTime > now) parts.push(cue.text ?? '');
         }
         text = parts.join('\n');
         if (text) break;
@@ -210,10 +211,16 @@ export function useMediaElement(opts: {
         last = text;
         setCueText(subtitleText(text));
       }
-      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // A paused track can acquire late cues without firing a timeupdate or cuechange.
+    // Keep checking, without walking a whole movie's cues at display refresh rate.
+    tick();
+    const timer = window.setInterval(tick, 50);
+    video.addEventListener('seeked', tick);
+    return () => {
+      window.clearInterval(timer);
+      video.removeEventListener('seeked', tick);
+    };
   }, [activeUrl, videoRef, setCueText]);
 
   return nativeTracks;

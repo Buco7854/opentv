@@ -157,6 +157,9 @@ internal class MediaProbe(
             throw error
         } catch (error: CancellationException) {
             throw error
+        } catch (error: ProbeTimeout) {
+            // A stalled connection is not an incomplete stream description.
+            throw error
         } catch (_: Exception) {
             null
         }
@@ -178,10 +181,8 @@ internal class MediaProbe(
                 MediaProcessRequest(command, stdoutFile = output, discardStderr = true)
             )
             process = started
-            if (!started.waitFor(45, TimeUnit.SECONDS)) {
-                terminate(started)
-                throw IllegalStateException("ffprobe timed out reading the stream")
-            }
+            val timeout = if (url.startsWith("http")) REMOTE_PROBE_SECONDS else 45L
+            if (!started.waitFor(timeout, TimeUnit.SECONDS)) throw ProbeTimeout()
             if (started.exitValue() != 0) {
                 throw IllegalStateException("ffprobe could not read the stream")
             }
@@ -234,7 +235,11 @@ internal class MediaProbe(
         }
     }
 
+    private class ProbeTimeout : IllegalStateException("ffprobe timed out reading the stream")
+
     private companion object {
+        // Leave room for a deeper probe within the browser's 30-second prepare request.
+        const val REMOTE_PROBE_SECONDS = 12L
         const val PROBE_TTL_MS = 60 * 60_000L
         const val ANALYZE_DURATION_US = "5000000"
         const val PROBE_SIZE_BYTES = "8000000"

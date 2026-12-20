@@ -53,6 +53,7 @@ function deferred<T>() {
 function mountSession(
   video: HTMLVideoElement,
   recoverMediaGrant = vi.fn().mockResolvedValue(true),
+  onTerminate = vi.fn(),
 ) {
   const stable = {
     lease,
@@ -69,7 +70,7 @@ function mountSession(
     chosenTracks: { current: { audio: -1, subs: null } },
     actions: actions(),
     recoverMediaGrant,
-    onTerminate: vi.fn(),
+    onTerminate,
   };
   return renderHook(() => useRemuxSession(stable));
 }
@@ -158,6 +159,27 @@ describe('remux session lifecycle', () => {
       lease.id,
       lease.mediaGrant,
     );
+  });
+
+  it('starts preparing while history loads and applies the saved position before mounting', async () => {
+    const history = deferred<Awaited<ReturnType<typeof api.resumeAll>>>();
+    vi.mocked(api.resumeAll).mockReturnValue(history.promise);
+    const prepare = vi.spyOn(api, 'remuxStart').mockResolvedValue(started());
+    const { result } = mountSession(document.createElement('video'));
+    await waitFor(() => expect(prepare).toHaveBeenCalledOnce());
+    expect(result.current.session).toBeNull();
+    history.resolve([{ contentId: lease.contentId, positionMs: 47_000, durationMs: 300_000, updatedMs: 20, watched: false }]);
+    await waitFor(() => expect(result.current.session?.startAt).toBe(47));
+  });
+
+  it('terminates if a fresh grant is rejected again', async () => {
+    const recover = vi.fn().mockResolvedValue(true);
+    const terminate = vi.fn();
+    const prepare = vi.spyOn(api, 'remuxStart').mockRejectedValue(new ApiError('expired', 410));
+    mountSession(document.createElement('video'), recover, terminate);
+    await waitFor(() => expect(terminate).toHaveBeenCalledWith(410));
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(recover).toHaveBeenCalledOnce();
   });
 
   it('refreshes an expired grant and retries the remux prepare', async () => {

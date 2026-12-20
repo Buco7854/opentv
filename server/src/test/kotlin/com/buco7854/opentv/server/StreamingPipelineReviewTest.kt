@@ -354,6 +354,58 @@ class StreamingPipelineReviewTest {
         }
 
     @Test
+    fun `a stale fragment request cannot stop the replacement process after seeking`() = testApplication {
+        val connections = ProviderConnections()
+        val processes = CopyOnWriteArrayList<LatchingProcess>()
+        val runner = MediaProcessRunner { request ->
+            when {
+                "-version" in request.command -> MemoryProcess()
+                request.command.first() == "ffprobe" -> {
+                    Files.writeString(request.stdoutFile, playableProbe)
+                    MemoryProcess()
+                }
+                else -> {
+                    val start = request.command[request.command.indexOf("-start_number") + 1].toInt()
+                    if (start > 0) {
+                        val segment = requireNotNull(request.workingDirectory).resolve("main$start.m4s")
+                        Files.write(segment, byteArrayOf(1))
+                    }
+                    LatchingProcess().also(processes::add)
+                }
+            }
+        }
+        val remux = RemuxService(ServerHttp(), connections, processRunner = runner)
+        try {
+            val result = remux.start(
+                "https://provider.example/movie.mkv", 0, MediaCapabilities.BROWSER, false, 1, "viewer", emptySet(),
+            )
+            application {
+                routing {
+                    get("/video/{segment}") { remux.segment(result.id, call.parameters["segment"]!!.toInt(), call) }
+                }
+            }
+            withTimeout(3_000) {
+                val previous = async { client.get("/video/0") }
+                while (processes.isEmpty()) delay(10)
+                assertEquals(HttpStatusCode.OK, client.get("/video/30").status)
+                previous.await()
+                assertEquals(2, processes.size)
+                assertTrue(processes.first().destroyed)
+                assertTrue(processes.last().isAlive)
+            }
+        } finally {
+            remux.close()
+            connections.closeAll()
+        }
+    }
+
+    @Test
+    fun `provider subtitle names stay on one HLS line`() {
+        val subtitle = MediaStreamInfo(2, "subtitle", "subrip", null, "French\r#EXT-X-ENDLIST\n", null, false)
+        assertEquals(listOf("French #EXT-X-ENDLIST"), MediaTrackLabels.subtitles(listOf(subtitle)))
+    }
+
+    @Test
     fun `subtitles stay ready across pruning, long keyframe intervals and idle pauses`() = testApplication {
         val connections = ProviderConnections()
         lateinit var sidecarFile: Path
@@ -508,7 +560,7 @@ class StreamingPipelineReviewTest {
                     AutoCloseable { reservationClosed = true }
                 }
             }
-            assertTrue(processes.isNotEmpty())
+            assertEquals(1, processes.size, "a stalled probe must not open the provider again")
             assertTrue(processes.all { it.destroyed })
             assertTrue(
                 processes.all { it.timedWaits >= 2 },
@@ -629,6 +681,25 @@ class StreamingPipelineReviewTest {
             }
         } finally {
             Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `cached subtitles retain dialogue across seeks without borrowing future coverage`() {
+        val root = Files.createTempDirectory("subtitle-seeks")
+        try {
+            val store = SubtitleCueStore(root)
+            val later = "WEBVTT\n\n00:56.000 --> 00:57.000\nLater\n"
+            val earlier = "WEBVTT\n\n00:07.000 --> 00:08.000\nEarlier\n"
+            store.merge("movie", 0, later)
+            val snapshot = store.merge("movie", 0, earlier)
+            assertEquals(listOf(7.0, 56.0), snapshot.cues.map { it.start })
+            assertEquals(7.0, snapshot.extractedThrough)
+            assertTrue(snapshot === store.merge("movie", 0, earlier))
+            assertEquals(56.0, store.merge("movie", 0, later).extractedThrough)
+            assertTrue(store.merge("movie", 1, null).cues.isEmpty())
+        } finally {
+            deleteTree(root)
         }
     }
 

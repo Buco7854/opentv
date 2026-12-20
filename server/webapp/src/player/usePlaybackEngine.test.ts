@@ -383,6 +383,19 @@ describe('hls playback engine', () => {
     expect(player.unload).not.toHaveBeenCalled();
   });
 
+  it('keeps a manual seek when direct playback history arrives late', async () => {
+    let finish!: (points: ResumePoint[]) => void;
+    vi.spyOn(api, 'resumeAll').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const { video, unmount } = await mountEngine(null);
+    video.currentTime = 180;
+    video.dispatchEvent(new Event('seeking'));
+    finish([{ contentId: lease.contentId, watched: false, positionMs: 600_000, durationMs: 3_600_000, updatedMs: 1 }]);
+    await Promise.resolve();
+    video.dispatchEvent(new Event('loadedmetadata'));
+    expect(video.currentTime).toBe(180);
+    unmount();
+  });
+
   it('never seeks a torn-down source to a resume point that arrived late', async () => {
     let resolveResume: (points: ResumePoint[]) => void = () => {};
     vi.spyOn(api, 'resumeAll').mockReturnValue(new Promise((resolve) => { resolveResume = resolve; }));

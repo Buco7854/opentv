@@ -85,7 +85,7 @@ internal object MediaTrackLabels {
     private fun unique(labels: List<String>): List<String> {
         val seen = HashMap<String, Int>()
         return labels.map { raw ->
-            val label = raw.replace("\"", "").replace("\n", " ").trim().ifBlank { "Track" }
+            val label = raw.replace("\"", "").replace('\r', ' ').replace('\n', ' ').trim().ifBlank { "Track" }
             val count = seen.merge(label, 1, Int::plus)!!
             if (count == 1) label else "$label ($count)"
         }

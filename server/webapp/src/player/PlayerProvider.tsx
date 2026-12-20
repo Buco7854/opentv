@@ -382,7 +382,8 @@ function LeasedPlayerSurface({
     chosenTracks,
     actions,
     recoverMediaGrant,
-    onTerminate: terminatePlayback,
+    // Remux preparation already performs its one grant refresh internally.
+    onTerminate: finishPlayback,
   });
   startRemuxRef.current = remux.start;
 

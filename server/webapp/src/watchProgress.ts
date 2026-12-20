@@ -1,5 +1,8 @@
 import { api, ResumePoint } from './api';
 
+// Resuming is optional. A stalled history service must not hold up the first frame.
+export const PLAYBACK_HISTORY_TIMEOUT_MS = 2_500;
+
 const MIN_RESUME_MS = 10_000;
 const END_GUARD_MS = 15_000;
 

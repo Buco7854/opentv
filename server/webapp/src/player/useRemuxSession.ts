@@ -5,9 +5,9 @@
 // keyed by the audio track and the share group, so switching either re-requests one and
 // releases the old read - this viewer never holds two of the provider's connections at once.
 
-import { resumePosition } from '../watchProgress';
+import { PLAYBACK_HISTORY_TIMEOUT_MS, resumePosition } from '../watchProgress';
 import { MutableRefObject, RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, PlaybackLease, ResumePoint } from '../api';
+import { api, ApiError, PlaybackLease } from '../api';
 import { reportError } from '../errors';
 import { t } from '../i18n';
 import { isTerminalPlaybackStatus } from './mediaGrant';
@@ -122,12 +122,13 @@ export function useRemuxSession(opts: {
     if (current) release(current.id);
   }, [release]);
 
-  const startRemux = useCallback(async (audio: number, startAt: number, audioLabel?: string) => {
+  const startRemux = useCallback(async (
+    audio: number, position: number | Promise<number>, audioLabel?: string, retryGrant = true,
+  ) => {
     const request = ++requestSequence.current;
     const audioIndex = Math.max(0, audio);
     const previousId = ref.current?.id;
     const requestLease = leaseRef.current;
-    lastStartAt.current = startAt;
     setState('loading');
     try {
       // The tab id lets the server group this read: alone it's ours, in a room it's shared, and
@@ -135,6 +136,7 @@ export function useRemuxSession(opts: {
       const result = await (audioLabel == null
         ? api.remuxStart(requestLease.remuxStartUrl, audioIndex, catchup)
         : api.remuxStart(requestLease.remuxStartUrl, audioIndex, catchup, audioLabel));
+      const startAt = await position;
       const currentLease = leaseRef.current;
       if (request !== requestSequence.current || currentLease.id !== requestLease.id) {
         if (ref.current?.id !== result.id) {
@@ -148,6 +150,7 @@ export function useRemuxSession(opts: {
         }
         return;
       }
+      lastStartAt.current = startAt;
       // Switching audio or share group makes a new session; release the old one so this viewer
       // never holds two of the provider's connections at once.
       if (previousId && previousId !== result.id) {
@@ -172,10 +175,10 @@ export function useRemuxSession(opts: {
       });
     } catch (cause) {
       if (request !== requestSequence.current) return;
-      if (cause instanceof ApiError && cause.status === 410) {
+      if (retryGrant && cause instanceof ApiError && cause.status === 410) {
         const recovered = await recoverMediaGrant();
         if (recovered && request === requestSequence.current) {
-          void startRemux(audio, startAt, audioLabel);
+          void startRemux(audio, position, audioLabel, false);
         }
         return;
       }
@@ -183,6 +186,9 @@ export function useRemuxSession(opts: {
         onTerminate(cause.status);
         return;
       }
+      const startAt = await position;
+      if (request !== requestSequence.current) return;
+      lastStartAt.current = startAt;
       // Provider connection limit reached: surface it as a player error like the
       // decode failure, not a passing toast.
       if ((cause as ApiError).status === 429) {
@@ -214,15 +220,14 @@ export function useRemuxSession(opts: {
   useEffect(() => {
     if (!eligible || available !== true || session || state !== 'idle') return;
     if (checking || blocked) return;
-    let cancelled = false;
-    (async () => {
-      const points = catchup ? [] : await api.resumeAll().catch(() => [] as ResumePoint[]);
-      if (cancelled) return;
-      const saved = Math.floor(resumePosition(points.find((point) => point.contentId === contentId)) / 1000);
-      const chosen = chosenTracks.current;
-      void startRemux(chosen.audio, reopenAt() || saved, inRoom ? undefined : chosen.audioLabel);
-    })();
-    return () => { cancelled = true; };
+    // The server probes the media independently of the playhead. Overlap the two
+    // reads and bound the optional history lookup before attaching the playlist.
+    const current = reopenAt();
+    const position = catchup || current > 0 ? current : api.resumeAll(PLAYBACK_HISTORY_TIMEOUT_MS)
+      .then(points => Math.floor(resumePosition(points.find(point => point.contentId === contentId)) / 1000))
+      .catch(() => 0);
+    const chosen = chosenTracks.current;
+    void startRemux(chosen.audio, position, inRoom ? undefined : chosen.audioLabel);
   }, [
     eligible, available, session, state, sourceKey, catchup,
     startRemux, reopenAt, checking, blocked, contentId, chosenTracks, inRoom,

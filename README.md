@@ -224,6 +224,15 @@ also records your viewing activity for its administrator. Full policy:
 Issues and PRs are welcome. Please keep changes covered by the existing build and
 test setup (`./gradlew testDebugUnitTest`) and match the surrounding style.
 
+To test real video copying, transcoding and subtitle timing after a seek,
+put FFmpeg with libx264 and ffprobe on your PATH and run
+
+```sh
+OPENTV_FFMPEG_TESTS=1 ./gradlew :server:test --tests '*FfmpegSeekTest' --rerun
+```
+
+The test generates a local clip and uses no provider connection.
+
 ## License
 
 Released under the GNU GPL v3.0. You may use, study, modify and redistribute it,

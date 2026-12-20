@@ -13,7 +13,7 @@ import { api, PlaybackLease } from '../api';
 import { browserAccessToken } from '../api/http';
 import { toast } from '../components/Primitives';
 import { t } from '../i18n';
-import { confirmWatchProgress, publishWatchProgress, resumePosition } from '../watchProgress';
+import { confirmWatchProgress, PLAYBACK_HISTORY_TIMEOUT_MS, publishWatchProgress, resumePosition } from '../watchProgress';
 import {
   captureMediaPosition, isTerminalPlaybackStatus, replaceMediaGrant, restoreMediaPosition,
 } from './mediaGrant';
@@ -165,6 +165,8 @@ export function usePlaybackEngine(opts: {
     let triedTsFallback = false;
     let cancelled = false;
     let resumeSeek: (() => void) | undefined;
+    let alreadySeeking = false;
+    const skipResume = () => { alreadySeeking = true; };
     const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
     const schedule = (run: () => void, delayMs: number) => {
       if (cancelled) return;
@@ -340,13 +342,13 @@ export function usePlaybackEngine(opts: {
       const session = remuxRef.current;
       // The remux playlist is the whole file; open at the resume/switch position.
       const startPosition = session && session.startAt > 0 ? session.startAt : -1;
-      // 30s forward buffer; unbounded back buffer for VOD so seeking back replays from memory.
+      // Keep recent rewinds in memory without retaining an entire movie on mobile.
       const hls = new Hls({
         startPosition,
         lowLatencyMode: false,
         maxBufferLength: 30,
         maxMaxBufferLength: 30,
-        backBufferLength: session ? Infinity : 90,
+        backBufferLength: session ? 120 : 90,
         manifestLoadingTimeOut: 20_000,
       });
       hlsRef.current = hls;
@@ -454,11 +456,14 @@ export function usePlaybackEngine(opts: {
 
     if (!live && !catchup && !remuxRef.current) {
       // Resume VOD position (remux already starts there); catch-up never resumes.
-      api.resumeAll().then((points) => {
-        if (cancelled) return;
+      video.addEventListener('seeking', skipResume, { once: true });
+      api.resumeAll(PLAYBACK_HISTORY_TIMEOUT_MS).then((points) => {
+        if (cancelled || alreadySeeking) return;
         const positionMs = resumePosition(points.find((point) => point.contentId === contentId));
         if (positionMs > 0) {
-          const apply = () => { video.currentTime = positionMs / 1000; };
+          const apply = () => {
+            if (!alreadySeeking) video.currentTime = positionMs / 1000;
+          };
           if (video.readyState >= 1) apply();
           else {
             resumeSeek = apply;
@@ -523,6 +528,7 @@ export function usePlaybackEngine(opts: {
       video.removeEventListener('ended', saveResume);
       saveResume();
       stopEngines();
+      video.removeEventListener('seeking', skipResume);
       if (resumeSeek) video.removeEventListener('loadedmetadata', resumeSeek);
       video.pause();
       video.removeAttribute('src');

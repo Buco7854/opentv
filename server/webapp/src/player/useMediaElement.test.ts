@@ -77,6 +77,27 @@ describe('native media tracks', () => {
     view.unmount();
   });
 
+  it('shows late and overlapping dialogue while paused and clears it on a backward seek', async () => {
+    const video = document.createElement('video');
+    const cues: Partial<VTTCue>[] = [];
+    Object.defineProperty(video, 'textTracks', { value: [
+      { kind: 'metadata', mode: 'hidden', cues: [{ startTime: 0, endTime: 100, text: 'metadata' }] },
+      { kind: 'subtitles', mode: 'hidden', cues },
+    ] });
+    const status = actions();
+    const view = observeMedia(video, status);
+    video.currentTime = 45;
+    video.dispatchEvent(new Event('seeked'));
+    expect(status.setCueText).toHaveBeenLastCalledWith('');
+    cues.push({ startTime: 43, endTime: 47, text: '<i>First</i>' },
+      { startTime: 44, endTime: 46, text: 'Second' }, { startTime: 48, endTime: 50, text: 'Later' });
+    await waitFor(() => expect(status.setCueText).toHaveBeenLastCalledWith('First\nSecond'));
+    video.currentTime = 10;
+    video.dispatchEvent(new Event('seeked'));
+    expect(status.setCueText).toHaveBeenLastCalledWith('');
+    view.unmount();
+  });
+
   it('displays subtitle dialogue without complete or partial formatting markers', async () => {
     const video = document.createElement('video');
     const text = [
