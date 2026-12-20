@@ -145,7 +145,6 @@ private fun DockSection.enabled(hasPlaylist: Boolean) =
 fun OpenTvDock(
     hasActivePlaylist: Boolean,
     activeSection: DockSection?,
-    onOpenPanel: () -> Unit,
     onSection: (DockSection) -> Unit,
 ) {
     val capsule = RoundedCornerShape(36.dp)
@@ -163,7 +162,7 @@ fun OpenTvDock(
                 section = section,
                 active = activeSection == section,
                 enabled = section.enabled(hasActivePlaylist),
-                onClick = { if (section == DockSection.MORE) onOpenPanel() else onSection(section) },
+                onClick = { onSection(section) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -225,7 +224,7 @@ fun OpenTvMasthead(
     ) {
         LibraryBrand(onHome)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            PlaylistSelector(playlistTitle ?: "—", Modifier.widthIn(max = 180.dp), canChoosePlaylist, onChoosePlaylist)
+            PlaylistSelector(playlistTitle ?: stringResource(R.string.shell_playlists), Modifier.widthIn(max = 180.dp), canChoosePlaylist, onChoosePlaylist)
         }
     }
 }
@@ -258,7 +257,7 @@ internal fun LibraryRail(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         LibraryBrand { onSection(DockSection.HOME) }
-        PlaylistSelector(playlistTitle ?: "—", Modifier.fillMaxWidth(), canChoosePlaylist, onChoosePlaylist)
+        PlaylistSelector(playlistTitle ?: stringResource(R.string.shell_playlists), Modifier.fillMaxWidth(), canChoosePlaylist, onChoosePlaylist)
         DockSection.entries.forEach { section ->
             RailShortcut(
                 section.icon, section.labelRes, enabled = section.enabled(hasActivePlaylist),

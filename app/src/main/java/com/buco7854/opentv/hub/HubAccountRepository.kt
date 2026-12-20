@@ -39,22 +39,9 @@ class HubAccountRepository(
         downloadPreferences.pruneHub(hubId)
         return HubRemovalResult(unreleased)
     }
-
-    fun webSecurity(source: HubSource): String =
-        HubEndpoints.webSecurity(source.baseUrl)
-
-    fun webAdmin(source: HubSource): String =
-        HubEndpoints.webAdmin(source.baseUrl)
-
-    fun webSessions(source: HubSource): String =
-        HubEndpoints.webSessions(source.baseUrl)
-
-    fun canAdminister(source: HubSource): Boolean =
-        source.role == ADMIN_ROLE
-
-    private companion object {
-        const val ADMIN_ROLE = "ADMIN"
-    }
 }
+
+internal val HubSource.canAdminister: Boolean
+    get() = userId != null && role == "ADMIN"
 
 data class HubRemovalResult(val unreleasedDownloadAssociations: Int)

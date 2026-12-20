@@ -49,9 +49,35 @@ try {
     await page.locator('.dock .library-menu').tap();
     await page.locator('.dock .library-menu[aria-expanded="true"]').waitFor();
     assert.equal(await page.locator('.dock .active').count(), 1);
+    const menu = page.locator('.quick-menu');
+    await menu.waitFor();
+    assert.ok(await menu.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'More scrolls at ' + width);
+    assert.equal(await menu.locator('.playlist-option').count(), 0);
     await page.keyboard.press('Escape');
     await page.locator('.dock .library-menu[aria-expanded="false"]').waitFor();
     await buttons.first().and(page.locator('[aria-current="page"]')).waitFor();
+
+    await page.locator('.dock .library-menu').tap();
+    await menu.getByRole('button', { name: 'Administration' }).tap();
+    await page.locator('.admin-navigation').waitFor();
+    assert.equal(await menu.count(), 0);
+    await page.locator('.admin-create').tap();
+    await page.locator('.admin-create-dialog').waitFor();
+    assert.ok(await page.locator('.admin-form').first().evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+      'Nested admin scroll at ' + width);
+    await page.keyboard.press('Escape');
+    await page.locator('.library-switcher').tap();
+    await page.locator('.playlist-option .icon-btn').first().tap();
+    await page.getByRole('menu').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.playlist-add-action').tap();
+    await page.locator('.playlist-form-dialog').waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 1);
+    for (const path of ['/settings', '/admin']) {
+      await open(path, '.workspace-navigation');
+      assert.ok(await page.locator('.workspace-navigation').evaluate(el => el.scrollWidth <= el.clientWidth),
+        'Hidden section labels at ' + path + ' on ' + width);
+    }
 
     await open('/browse/1?t=1', '.category-grid');
     assert.equal(await page.locator('.browse-context-toolbar').count(), 0, 'Category total repeated under tabs');

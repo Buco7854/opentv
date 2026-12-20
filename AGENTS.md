@@ -368,13 +368,14 @@ absent from the initial bundle.
 - `api/http.ts` installs one localStorage-backed bearer provider for every HTTP request;
   it sends no ambient credentials and has no CSRF seam.
 - Browser preferences and server settings are intentionally separate.
-- Web and Android share five destinations: Home, Browse, Favorites, Search and More.
+- Phones share Home, Browse, Favorites, Search and More on web and Android.
   Home is a stable source overview, never an automatic redirect. Live, Movies and
   Series are Browse tabs; changing a kind clears its category and filter. Keep the
   neutral dark/light surfaces, Inter typography, inverted actions and blue focus/
-  progress accents aligned across clients. Source management lives under More.
-  The playlist selector only switches existing sources; creation uses labeled
-  Add playlist/Connect server actions, and More keeps management separate.
+  progress accents aligned across clients. The playlist selector switches sources and
+  exposes management separately via per-row actions on web and Manage playlists and
+  servers on Android. Keep it available for empty libraries. More stays a short menu
+  independent of playlist count. Desktop web exposes these actions in the sidebar.
   Both clients keep the brand and current-playlist chooser in the shared header;
   navigation controls have 8px phone / 12px wide gaps. Android focus rings stay
   inside their controls rather than scaling into neighboring hover highlights.
@@ -419,11 +420,11 @@ absent from the initial bundle.
   each automatic browser launch once across rotation and poll updates; manual reopen reuses
   the pending request. The web approval page uses standalone `AuthLayout`, never the sticky
   library header, so device details remain visible on short screens.
-- Android More separates local playlists from connected server identities. Server playlists
+- Android source management separates local playlists from connected server identities. Server playlists
   and their capability-driven operations live in the server workspace. Its browser management
   link uses `/?manage=playlist`, which must also open for an empty server library.
 - `/security` is the shared Your account entry, including security, watch progress and
-  signed-in sessions; Android opens it from the server workspace. Self-service management
+  signed-in sessions; Android opens it from More and the server workspace. Self-service management
   under `/auth/progress` and `/auth/sessions` derives ownership only from the current actor,
   including removal of orphaned progress. Revoking other sessions preserves the current one
   and uses the existing playback/download cleanup policy.

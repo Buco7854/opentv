@@ -49,10 +49,9 @@ const shots = [
     await p.waitForSelector('.sheet .guide-row', { timeout: 5000 }).catch(() => {});
     await p.waitForTimeout(500);
   }],
-  ['playlists-panel', `/browse/1?t=0&g=${G}`, DESKTOP, async (p) => {
-    await p.locator('button[aria-label="More"]').first().click();
-    await p.waitForSelector('.dock-panel', { timeout: 5000 }).catch(() => {});
-    await p.waitForTimeout(400);
+  ['phone-more', '/', PHONE, async (p) => {
+    await p.locator('.dock .library-menu').click();
+    await p.getByRole('dialog', { name: 'More' }).waitFor();
   }],
   ['phone-live', `/browse/1?t=0&g=${G}`, PHONE],
   ['phone-now-watching', '/sessions', PHONE],

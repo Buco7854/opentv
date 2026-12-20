@@ -224,10 +224,11 @@ class HomeRenderingTest {
                         CatalogSourceEntry(remote, "Weekend cinema", "Home server", 1280),
                     ),
                     selectedSource = current, loading = false, unreachableHubs = 0,
-                    onChoose = { chosen = it }, onDismiss = {}, onRetry = {},
+                    onChoose = { chosen = it }, onDismiss = {}, onManage = {}, onRetry = {},
                 )
             }
         }.use { screen ->
+            assertTrue(screen.hasText("Manage playlists and servers"))
             val checked = screen.nodes().single { it.config.getOrNull(SemanticsProperties.Selected) == true }
             assertTrue(checked.config[SemanticsProperties.Text].any { it.text == "Family library" })
             assertNull(chosen)
@@ -249,7 +250,7 @@ class HomeRenderingTest {
         render("playlist-picker-offline", dark = false) {
             Surface(Modifier.fillMaxSize()) {
                 PlaylistPickerContent(emptyList(), selectedSource = null, loading = false, unreachableHubs = 1,
-                    onChoose = {}, onDismiss = {}, onRetry = { retried = true })
+                    onChoose = {}, onDismiss = {}, onManage = {}, onRetry = { retried = true })
             }
         }.use { screen ->
             assertFalse(screen.hasText("Add playlist"))
@@ -328,7 +329,7 @@ class HomeRenderingTest {
     }
 
     @Test
-    fun `More shows one clear server destination instead of nested playlist menus`() {
+    fun `Source management keeps server controls separate from playlist actions`() {
         var managed = false
         val hub = HubSource(4, "Living room server", "https://tv.example", "one", "alex", "ADMIN", 1)
         render("more-server-card", dark = true) {
@@ -382,7 +383,7 @@ class HomeRenderingTest {
     private fun Library(wide: Boolean, onOpenSource: (SourceId) -> Unit) {
         Scaffold(
             topBar = { if (!wide) OpenTvMasthead("Family library", true, {}, {}) },
-            bottomBar = { if (!wide) OpenTvDock(true, DockSection.HOME, {}, {}) },
+            bottomBar = { if (!wide) OpenTvDock(true, DockSection.HOME, {}) },
         ) { padding ->
             Row(Modifier.padding(padding).fillMaxSize()) {
                 if (wide) LibraryRail(

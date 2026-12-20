@@ -42,6 +42,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import com.buco7854.opentv.core.model.HubSource
+import com.buco7854.opentv.ui.settings.SettingsNavigation
+import com.buco7854.opentv.ui.settings.SettingsSection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -117,6 +120,44 @@ class LibraryNavigationRenderingTest {
     }
 
     @Test
+    @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
+    fun `compact More and settings keep actions visible on narrow phones`() {
+        var settings = false
+        val member = HubSource(2, "Local", "https://local.example", "one", "alex", "USER", 1)
+        val admin = HubSource(3, "Cinema", "https://tv.example", "two", "alex", "ADMIN", 1)
+        var opened: String? = null
+        render("more-fr", width = 320, height = 640) {
+            MoreMenuContent(onSettings = { settings = true }, onDownloads = {}, onLog = {},
+                hubs = listOf(member, admin), activeHubId = admin.id, openPage = { _, url -> opened = url })
+        }.use { screen ->
+            screen.tap(screen.destination("Administration"))
+            assertEquals("https://tv.example/admin", opened)
+            screen.tap(screen.destination("Réglages"))
+            assertTrue(settings)
+            assertTrue(screen.hasText("Téléchargements"))
+        }
+        render("more-member-fr", width = 320, height = 640) {
+            MoreMenuContent(onSettings = {}, onDownloads = {}, onLog = {},
+                hubs = listOf(member, admin.copy(userId = null)), activeHubId = member.id, openPage = { _, _ -> })
+        }.use { screen ->
+            assertTrue(screen.hasText("Votre compte"))
+            assertFalse(screen.hasText("Administration"))
+            assertFalse(screen.hasText("Lectures en cours"))
+        }
+        var selection: SettingsSection? = null
+        render("settings-nav-fr", width = 320, height = 640) {
+            SettingsNavigation(SettingsSection.APPEARANCE) { selection = it }
+        }.use { screen ->
+            listOf("Apparence", "Lecture", "Pistes", "Sous-titres", "Téléchargements", "Réseau").forEach {
+                val bounds = screen.destination(it).boundsInRoot
+                assertTrue(bounds.left >= 0f && bounds.right <= 320f && bounds.height >= 48f)
+            }
+            screen.tap(screen.destination("Réseau"))
+            assertEquals(SettingsSection.NETWORK, selection)
+        }
+    }
+
+    @Test
     fun `phone nav selection and hover leave the dock background clear and touch opens its destination`() {
         var selected: DockSection? = null
         render("nav-phone", content = { Scene(onSection = { selected = it }) }).use { screen ->
@@ -135,6 +176,8 @@ class LibraryNavigationRenderingTest {
             screen.tap(screen.destination("Browse"))
             screen.awaitBackground(browse, background)
             assertEquals(DockSection.BROWSE, selected)
+            screen.tap(screen.destination("More"))
+            assertEquals(DockSection.MORE, selected)
         }
     }
 
@@ -334,7 +377,7 @@ class LibraryNavigationRenderingTest {
         render("browse-categories-fr-phone", width = 384, height = 800) {
             Scaffold(
                 topBar = { OpenTvMasthead("Maestro", true, {}, {}) },
-                bottomBar = { OpenTvDock(true, DockSection.BROWSE, {}, {}) },
+                bottomBar = { OpenTvDock(true, DockSection.BROWSE, {}) },
             ) { padding ->
                 Box(Modifier.padding(padding).fillMaxSize()) {
                     BrowseCategories(listOf(CatalogGroup("FR | GÉNÉRALISTE", 153), CatalogGroup("FR | CULTURE", 154)), null,
@@ -594,7 +637,7 @@ class LibraryNavigationRenderingTest {
         val wide = useLibraryRail(LocalConfiguration.current)
         Scaffold(
             topBar = { if (!wide) OpenTvMasthead("Family library", true, {}, {}) },
-            bottomBar = { if (!wide) OpenTvDock(true, DockSection.BROWSE, {}, {}) },
+            bottomBar = { if (!wide) OpenTvDock(true, DockSection.BROWSE, {}) },
         ) { padding ->
             Row(Modifier.padding(padding).fillMaxSize()) {
                 if (wide) TestRail(DockSection.BROWSE)
@@ -623,7 +666,7 @@ class LibraryNavigationRenderingTest {
     ) {
         Scaffold(
             topBar = { if (!wide) OpenTvMasthead("Family library", true, {}, {}) },
-            bottomBar = { if (!wide) OpenTvDock(true, DockSection.BROWSE, {}, {}) },
+            bottomBar = { if (!wide) OpenTvDock(true, DockSection.BROWSE, {}) },
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.widthIn(max = 1180.dp).fillMaxSize()) {
@@ -647,7 +690,7 @@ class LibraryNavigationRenderingTest {
         val wide = useLibraryRail(LocalConfiguration.current)
         Scaffold(
             topBar = { if (!wide) OpenTvMasthead("Family library", hasPlaylist, onHome, onChoose) },
-            bottomBar = { if (!wide) OpenTvDock(hasPlaylist, DockSection.HOME, {}, onSection) },
+            bottomBar = { if (!wide) OpenTvDock(hasPlaylist, DockSection.HOME, onSection) },
         ) { padding ->
             Row(Modifier.padding(padding).fillMaxSize()) {
                 if (wide) TestRail(DockSection.HOME, hasPlaylist, onChoose, onSection)

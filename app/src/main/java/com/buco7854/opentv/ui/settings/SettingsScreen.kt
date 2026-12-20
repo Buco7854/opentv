@@ -3,7 +3,16 @@ package com.buco7854.opentv.ui.settings
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import com.buco7854.opentv.ui.components.focusHighlight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -79,13 +88,50 @@ private fun languageLabel(code: String): String =
         .getDisplayLanguage(LocalConfiguration.current.locales[0])
         .replaceFirstChar { it.uppercase() }
 
-private enum class SettingsSection(val title: Int) {
+internal enum class SettingsSection(val title: Int) {
     APPEARANCE(R.string.settings_appearance),
     PLAYBACK(R.string.settings_playback),
     TRACKS(R.string.settings_tracks),
     SUBTITLES(R.string.player_subtitles),
     DOWNLOADS(R.string.common_downloads),
     NETWORK(R.string.settings_network),
+}
+
+@Composable
+internal fun SettingsNavigation(selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 740.dp) {
+            SectionTabs(SettingsSection.entries, selected, 16.dp, onSelect) { section, color ->
+                Text(stringResource(section.title), color = color, style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            val colors = MaterialTheme.colorScheme
+            Column(
+                Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceContainer).padding(4.dp).selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SettingsSection.entries.chunked(2).forEach { sections ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        sections.forEach { section ->
+                            val current = section == selected
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                                    .background(if (current) colors.surfaceContainerHighest else colors.surfaceContainer)
+                                    .focusHighlight().selectable(current, role = Role.Tab) { onSelect(section) }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(stringResource(section.title), style = MaterialTheme.typography.labelLarge,
+                                    color = if (current) colors.onSurface else colors.onSurfaceVariant,
+                                    textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,14 +179,10 @@ fun SettingsScreen(
             return@Scaffold
         }
         var selected by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE) }
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            SectionTabs(SettingsSection.entries, selected, 16.dp, { selected = it }) { section, color ->
-                Text(stringResource(section.title), color = color, style = MaterialTheme.typography.labelLarge)
-            }
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+            SettingsNavigation(selected) { selected = it }
             key(selected) {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)
-                ) {
+                Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
                     SectionCard(stringResource(if (selected == SettingsSection.APPEARANCE) R.string.settings_theme else selected.title)) {
                         when (selected) {
                             SettingsSection.APPEARANCE -> {

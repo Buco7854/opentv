@@ -29,15 +29,14 @@ Every channel, movie and series shown is a placeholder, for illustration only.
   <figcaption>Movies as a poster grid, with quality badges and labeled navigation. Screenshots follow your theme.</figcaption>
 </figure>
 
-Web and Android share the same five destinations: **Home**, **Browse**,
-**Favorites**, **Search** and **More**. Home keeps your playlists and recent
-viewing in one place. Browse contains the Live, Movies and Series tabs.
-The playlist selector switches between existing playlists. Add playlist is a
-separate labeled action below the library list. More contains playlist management,
-downloads and account settings.
+Home keeps your playlists and recent viewing in one place. Browse contains the
+Live, Movies and Series tabs. Open the playlist selector to change sources, add
+a playlist or use the three dots beside a name for management actions.
 
-Wide screens have a left sidebar with shortcuts to Live, Movies and Series.
-Phones have a floating navigation bar along the bottom.
+On phones, tap **More** for settings, downloads and your account. On desktop,
+these shortcuts are in the sidebar. Administrators also see **Administration**
+and **Now watching**.
+
 
 ## Install the web app
 

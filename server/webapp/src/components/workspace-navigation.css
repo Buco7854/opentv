@@ -40,3 +40,32 @@
 @media (max-width: 640px) {
   .workspace-destination { font-size: 14px; min-height: 52px; }
 }
+
+/* Show all sections even when translations cannot fit a single row. */
+@media (max-width: 740px) {
+  .workspace-navigation:is(.admin-navigation, .settings-navigation) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    background: var(--c-panel);
+    border: 0;
+    border-radius: 14px;
+    padding: 4px;
+    overflow: visible;
+  }
+  .settings-navigation .workspace-destination:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  :is(.admin-navigation, .settings-navigation) .workspace-destination {
+    min-height: 46px;
+    padding: 8px;
+    text-align: center;
+    justify-content: center;
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  :is(.admin-navigation, .settings-navigation) .workspace-destination[aria-current='page'] {
+    background: var(--c-panel-top);
+    color: var(--c-fg);
+  }
+  :is(.admin-navigation, .settings-navigation) .workspace-destination[aria-current='page']::after { display: none; }
+}

@@ -58,13 +58,14 @@ import com.buco7854.opentv.ui.home.HomeViewModel
 import com.buco7854.opentv.ui.home.homeSources
 import com.buco7854.opentv.ui.theme.ViewingAccent
 
-/** A chooser for existing playlists. Creation and management stay in Home and More. */
+/** Switch immediately or open management without changing the selected source. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistPicker(
     selectedSource: SourceId?,
     onDismiss: () -> Unit,
     onChoose: (SourceId) -> Unit,
+    onManage: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle(initialValue = null)
@@ -83,6 +84,7 @@ fun PlaylistPicker(
             loading = playlists == null || loading,
             unreachableHubs = unreachable,
             onChoose = onChoose,
+            onManage = onManage,
             onDismiss = onDismiss,
             onRetry = viewModel::retryCatalogSources,
         )
@@ -128,6 +130,7 @@ internal fun PlaylistPickerContent(
     loading: Boolean,
     unreachableHubs: Int,
     onChoose: (SourceId) -> Unit,
+    onManage: () -> Unit,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -147,6 +150,11 @@ internal fun PlaylistPickerContent(
                 IconButton(onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus).focusHighlight()) {
                     Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.common_close))
                 }
+            }
+        }
+        item {
+            OtvTextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.playlist_picker_manage))
             }
         }
         items(sources, key = { it.sourceId.encode() }) { source ->
@@ -188,14 +196,6 @@ internal fun PlaylistPickerContent(
         }
         if (!loading && sources.isEmpty() && unreachableHubs == 0) item {
             Text(stringResource(R.string.playlist_picker_empty), style = MaterialTheme.typography.bodyMedium)
-        }
-        item {
-            Text(
-                stringResource(R.string.playlist_picker_manage_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
         }
     }
 }

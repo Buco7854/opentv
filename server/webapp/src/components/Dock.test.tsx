@@ -1,19 +1,20 @@
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api, PlaylistDeleteEffect, PlaylistEditField, PlaylistOperation,
 } from '../api';
 import { languageSetting, t } from '../i18n';
-import { Dock, playlistDeleteWarning, playlistRefreshNotice } from './Dock';
+import { Dock } from './Dock';
+import { playlistDeleteWarning, playlistRefreshNotice } from './PlaylistChooser';
 
 const library = vi.hoisted(() => ({
-  playlistPanelOpen: true,
   empty: false,
+  playlistPanelOpen: true,
+  setPlaylistPanelOpen: vi.fn(),
   reload: vi.fn().mockResolvedValue(undefined),
   rememberPlaylist: vi.fn(),
   forgetPlaylist: vi.fn(),
-  setPlaylistPanelOpen: vi.fn(),
 }));
 const actor = vi.hoisted(() => ({ role: 'ADMIN' }));
 
@@ -47,10 +48,10 @@ function LocationMarker() {
   return <span data-testid="path">{location.pathname}</span>;
 }
 
-const renderDock = () => render(
-  <MemoryRouter initialEntries={['/browse/7']}>
+const renderDock = (path = '/browse/7') => render(
+  <MemoryRouter initialEntries={[path]}>
     <Dock />
-    <Routes><Route path="*" element={<LocationMarker />} /></Routes>
+    <LocationMarker />
   </MemoryRouter>,
 );
 
@@ -63,8 +64,8 @@ describe('Dock playlist operations', () => {
   beforeEach(() => {
     actor.role = 'ADMIN';
     vi.restoreAllMocks();
-    library.playlistPanelOpen = true;
     library.empty = false;
+    library.playlistPanelOpen = true;
     library.setPlaylistPanelOpen.mockClear();
     library.reload.mockClear();
     library.rememberPlaylist.mockClear();
@@ -78,60 +79,54 @@ describe('Dock playlist operations', () => {
     document.getElementById('toast-root')?.remove();
   });
 
-  it('gives an ordinary user a discoverable account area without administration actions', async () => {
+  it('keeps the mobile menu independent of playlists and hides server controls from ordinary users', () => {
     actor.role = 'USER';
+    library.playlistPanelOpen = false;
     const view = renderDock();
-    expect(view.getByText('Security, watch progress and signed-in devices')).toBeTruthy();
-    expect(view.queryByRole('button', { name: 'Administration' })).toBeNull();
-    fireEvent.click(view.getByRole('button', { name: 'Your account Security, watch progress and signed-in devices' }));
-    await waitFor(() => expect(view.getByTestId('path').textContent).toBe('/security'));
+    fireEvent.click(view.getByRole('button', { name: 'More' }));
+    const menu = within(view.getByRole('dialog', { name: 'More' }));
+    expect(menu.queryByLabelText(t('playlists.actions'))).toBeNull();
+    expect(menu.queryByText('Administration')).toBeNull();
+    expect(menu.queryByText('Now watching')).toBeNull();
+    fireEvent.click(menu.getByRole('button', { name: /Your account/ }));
+    expect(view.getByTestId('path').textContent).toBe('/security');
+    expect(view.queryByRole('dialog')).toBeNull();
   });
 
-  it('opens the browser management handoff even when the server has no playlists yet', async () => {
+  it('shares admin tools across the sidebar and mobile menu', () => {
+    library.playlistPanelOpen = false;
+    const view = renderDock();
+    fireEvent.click(view.getByRole('button', { name: 'More' }));
+    for (const name of ['Administration', 'Settings', 'Now watching', 'Downloads']) {
+      expect(view.getAllByRole('button', { name })).toHaveLength(2);
+    }
+    fireEvent.click(within(view.getByRole('dialog')).getByText('Administration'));
+    expect(view.getByTestId('path').textContent).toBe('/admin');
+    expect(view.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the selector from Android even with an empty library', () => {
     library.empty = true;
-    library.playlistPanelOpen = false;
-    render(<MemoryRouter initialEntries={['/?manage=playlist']}><Dock /></MemoryRouter>);
-    await waitFor(() => expect(library.setPlaylistPanelOpen).toHaveBeenCalledWith(true));
+    const view = renderDock('/?manage=playlist');
+    expect(library.setPlaylistPanelOpen).toHaveBeenCalledWith(true);
+    expect(view.getByRole('button', { name: 'Add playlist' })).toBeTruthy();
+    expect(view.getByTestId('path').textContent).toBe('/');
   });
 
-  it('opens an existing-playlist chooser without creation or management actions', async () => {
-    library.playlistPanelOpen = false;
+  it('switches directly without fetching management permissions', () => {
     const capabilities = vi.spyOn(api, 'playlistCapabilities');
-    const create = vi.spyOn(api, 'addPlaylist');
-    const view = renderDock();
-    const switcher = view.getByRole('button', { name: 'Switch playlist' });
-    fireEvent.click(switcher);
-    const dialog = view.getByRole('dialog', { name: 'Switch playlist' });
-    expect(within(dialog).getByRole('button', { name: /Provider/ }).getAttribute('aria-current')).toBe('true');
-    expect(within(dialog).queryByRole('button', { name: 'Add playlist' })).toBeNull();
-    expect(within(dialog).queryByText(t('nav.settings'))).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: /Provider/ }));
-    await waitFor(() => expect(view.queryByRole('dialog', { name: 'Switch playlist' })).toBeNull());
+    const view = renderDock('/');
+    const dialog = within(view.getByRole('dialog', { name: 'Switch playlist' }));
+    expect(dialog.getByRole('button', { name: 'Add playlist' })).toBeTruthy();
+    expect(dialog.getByLabelText(t('playlists.actions')).parentElement?.className).toBe('playlist-option');
+    fireEvent.click(dialog.getByRole('button', { name: /Provider/ }));
+    expect(library.setPlaylistPanelOpen).toHaveBeenCalledWith(false);
     expect(view.getByTestId('path').textContent).toBe('/browse/7');
     expect(capabilities).not.toHaveBeenCalled();
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it('uses a labeled creation button in management without turning source names into switching controls', () => {
-    const view = renderDock();
-    const dialog = view.getByRole('dialog', { name: t('nav.playlists') });
-    expect(within(dialog).getByRole('button', { name: 'Add playlist' }).textContent).toBe('Add playlist');
-    expect(within(dialog).queryByRole('button', { name: /Provider/ })).toBeNull();
-  });
-
-  it('keeps playlist actions inside the selected playlist card and groups global actions', () => {
-    const view = renderDock();
-    const actions = view.getByLabelText(t('playlists.actions'));
-
-    expect(actions.parentElement?.classList.contains('panel-row-group')).toBe(true);
-    expect(actions.parentElement?.classList.contains('selected')).toBe(true);
-    expect(view.getByText(t('nav.library'))).toBeTruthy();
-    expect(view.getByText(t('nav.server'))).toBeTruthy();
-    expect(view.getByText(t('nav.account'))).toBeTruthy();
   });
 
   it('names the shared destinations and exposes the active browse route', () => {
-    const view = renderDock();
+    const view = renderDock('/browse/7');
     const nav = view.getByRole('navigation', { name: t('nav.navigation') });
     expect(Array.from(nav.querySelectorAll('button')).map((button) => button.textContent))
       .toEqual([t('nav.home'), t('nav.browse'), t('nav.favorites'), t('nav.search'), t('nav.more')]);
@@ -140,7 +135,7 @@ describe('Dock playlist operations', () => {
     expect(view.getByTestId('path').textContent).toBe('/');
   });
 
-  it('returns focus from a portaled action menu before Tab can leave the navigation dialog', async () => {
+  it('returns focus from a portaled action menu when pressing Tab', async () => {
     vi.spyOn(api, 'playlistCapabilities').mockResolvedValue({ operations: [{
       operation: PlaylistOperation.DELETE, execution: 'IN_APP', browserPath: null,
     }] });

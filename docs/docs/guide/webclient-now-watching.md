@@ -4,7 +4,7 @@ title: Now watching
 
 # Now watching
 
-The playlists panel has a **Now watching** page that lists everyone currently
+Administrators can open **Now watching** from the sidebar or **More** on a phone. It lists everyone currently
 watching through this OpenTV server, one card per viewer. It doubles as a
 debugging tool: each card can tell you exactly what the server is doing for that
 stream, and why.

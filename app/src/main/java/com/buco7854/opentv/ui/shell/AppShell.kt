@@ -7,10 +7,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,31 +20,26 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +66,7 @@ import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.OtvMenuDefaults
 import com.buco7854.opentv.ui.components.OtvTextButton
 import com.buco7854.opentv.ui.components.OtvProgressBar
+import com.buco7854.opentv.ui.components.ScreenHeader
 import com.buco7854.opentv.ui.components.PlaylistDialog
 import com.buco7854.opentv.ui.components.focusHighlight
 import com.buco7854.opentv.ui.home.HomeViewModel
@@ -102,16 +100,11 @@ private fun Modifier.pressablePill(
         )
 }
 
-/** Floating panel over the dock: manage playlists, plus Downloads, Settings and the error log. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlaylistsPanel(
+fun SourcesScreen(
     activeSourceId: SourceId?,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
     onOpenAccount: (SourceId) -> Unit,
-    onOpenDownloads: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenLog: () -> Unit,
     onConnectHub: () -> Unit,
     onOpenHub: (Long) -> Unit,
     onSignInHub: (Long) -> Unit,
@@ -139,82 +132,68 @@ fun PlaylistsPanel(
     var pendingDelete by remember { mutableStateOf<Playlist?>(null) }
     var pendingClearProgress by remember { mutableStateOf<Playlist?>(null) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        if (panelSourcesLoading(busy, playlists != null, catalogSourcesLoading)) {
-            OtvProgressBar(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
-        }
-        LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            // Both headers live inside the list so they share its content padding and
-            // line up with each other; one outside and one inside sat 12dp apart.
-            item {
-                PanelSectionHeader(
-                    title = stringResource(R.string.management_on_device),
-                    addDescription = stringResource(R.string.management_add_local),
-                    onAdd = { showAdd = true },
-                    addFocusRequester = addFocusRequester,
-                )
+    Scaffold(
+        topBar = { ScreenHeader(stringResource(R.string.more_sources), onBack) },
+        snackbarHost = { SnackbarHost(snackbar) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (panelSourcesLoading(busy, playlists != null, catalogSourcesLoading)) {
+                OtvProgressBar(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
             }
-            items(playlists.orEmpty(), key = { it.id }) { playlist ->
-                PanelPlaylistRow(
-                    playlist = playlist,
-                    selected = SourceId.LocalPlaylist(playlist.id) == activeSourceId,
-                    refreshEnabled = !busy,
-                    onRefresh = { viewModel.refresh(playlist.id) },
-                    onOpenAccount = { onOpenAccount(SourceId.LocalPlaylist(playlist.id)) },
-                    onEdit = { editing = playlist },
-                    onClearProgress = { pendingClearProgress = playlist },
-                    onDelete = { pendingDelete = playlist },
-                )
-            }
-            item {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-                PanelSectionHeader(
-                    title = stringResource(R.string.management_servers),
-                    addDescription = stringResource(R.string.home_server_title),
-                    onAdd = onConnectHub,
-                )
-            }
-            items(hubs, key = { "hub-${it.id}" }) { hub ->
-                // Signing out clears the stored identity, so an absent user id is this
-                // server saying it no longer has a session -- show that plainly and send
-                // the row to sign-in rather than to settings for an account we do not have.
-                ConnectedServerCard(
-                    hub = hub,
-                    playlistCount = if (catalogSourcesLoading || hub.id in unreachableHubIds) null else catalogSources.count {
-                        (it.sourceId as? SourceId.Hub)?.hubId == hub.id
-                    },
-                    onOpen = { onOpenHub(hub.id) },
-                    onSignIn = { onSignInHub(hub.id) },
-                    unreachable = hub.id in unreachableHubIds,
-                )
-
-            }
-            item {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
-            item {
-                PanelActionRow(Icons.Outlined.Download, stringResource(R.string.common_downloads), onOpenDownloads)
-            }
-            item {
-                PanelActionRow(Icons.Outlined.Settings, stringResource(R.string.common_settings), onOpenSettings)
-            }
-            item {
-                PanelActionRow(Icons.Outlined.BugReport, stringResource(R.string.common_error_log), onOpenLog)
-                Spacer(Modifier.height(12.dp))
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                // Both headers live inside the list so they share its content padding and
+                // line up with each other; one outside and one inside sat 12dp apart.
+                item {
+                    PanelSectionHeader(
+                        title = stringResource(R.string.management_on_device),
+                        addDescription = stringResource(R.string.management_add_local),
+                        onAdd = { showAdd = true },
+                        addFocusRequester = addFocusRequester,
+                    )
+                }
+                items(playlists.orEmpty(), key = { it.id }) { playlist ->
+                    PanelPlaylistRow(
+                        playlist = playlist,
+                        selected = SourceId.LocalPlaylist(playlist.id) == activeSourceId,
+                        refreshEnabled = !busy,
+                        onRefresh = { viewModel.refresh(playlist.id) },
+                        onOpenAccount = { onOpenAccount(SourceId.LocalPlaylist(playlist.id)) },
+                        onEdit = { editing = playlist },
+                        onClearProgress = { pendingClearProgress = playlist },
+                        onDelete = { pendingDelete = playlist },
+                    )
+                }
+                item {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    PanelSectionHeader(
+                        title = stringResource(R.string.management_servers),
+                        addDescription = stringResource(R.string.home_server_title),
+                        onAdd = onConnectHub,
+                    )
+                }
+                items(hubs, key = { "hub-${it.id}" }) { hub ->
+                    // Signing out clears the stored identity, so an absent user id is this
+                    // server saying it no longer has a session -- show that plainly and send
+                    // the row to sign-in rather than to settings for an account we do not have.
+                    ConnectedServerCard(
+                        hub = hub,
+                        playlistCount = if (catalogSourcesLoading || hub.id in unreachableHubIds) null else catalogSources.count {
+                            (it.sourceId as? SourceId.Hub)?.hubId == hub.id
+                        },
+                        onOpen = { onOpenHub(hub.id) },
+                        onSignIn = { onSignInHub(hub.id) },
+                        unreachable = hub.id in unreachableHubIds,
+                    )
+                }
             }
         }
-        SnackbarHost(snackbar)
     }
 
     if (showAdd || editing != null) {
@@ -454,28 +433,4 @@ internal fun playlistRefreshMessage(outcome: PlaylistEpgRefreshOutcome): Int = w
     PlaylistEpgRefreshOutcome.SUCCEEDED -> R.string.playlist_refreshed
     PlaylistEpgRefreshOutcome.FAILED -> R.string.playlist_refreshed_guide_failed
     PlaylistEpgRefreshOutcome.NOT_CONFIGURED -> R.string.playlist_refreshed_without_guide
-}
-
-@Composable
-private fun PanelActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressablePill(active = false, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(label, style = MaterialTheme.typography.titleSmall)
-    }
 }

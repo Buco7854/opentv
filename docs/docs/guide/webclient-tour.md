@@ -31,10 +31,10 @@ direct access to Live, Movies and Series.
 
 <figure className="doc-screen">
   <ThemedImage
-    alt="Playlist chooser containing only existing playlists"
+    alt="Playlist selector with add and management actions"
     sources={{ light: useBaseUrl('/img/web/playlist-chooser-light.png'), dark: useBaseUrl('/img/web/playlist-chooser-dark.png') }}
   />
-  <figcaption>Switch an existing playlist here; adding and editing have separate actions.</figcaption>
+  <figcaption>Choose a playlist to browse it. Use the three dots beside its name for management actions.</figcaption>
 </figure>
 
 ## Sign in
@@ -157,17 +157,18 @@ playlists remains two entries and survives refreshes.
 
 ## Playlists, downloads, account and settings
 
-**More** opens playlist management, where you add, refresh and edit playlists
-and reach Now watching, downloads and settings. Use the playlist selector to
-switch between existing playlists.
+Open the playlist selector to switch, add or manage playlists. The actions beside
+each name depend on your permissions. On phones, **More** brings together account
+controls, settings, downloads and any server tools you can use. On desktop, these
+destinations are in the sidebar.
 
 <div className="screens-grid">
   <figure className="doc-screen">
     <ThemedImage
-      alt="Playlists panel"
-      sources={{ light: useBaseUrl('/img/web/playlists-panel-light.png'), dark: useBaseUrl('/img/web/playlists-panel-dark.png') }}
+      alt="More menu on a phone"
+      sources={{ light: useBaseUrl('/img/web/phone-more-light.png'), dark: useBaseUrl('/img/web/phone-more-dark.png') }}
     />
-    <figcaption>The playlists panel.</figcaption>
+    <figcaption>Account and server shortcuts in More.</figcaption>
   </figure>
   <figure className="doc-screen">
     <ThemedImage
@@ -194,7 +195,7 @@ switch between existing playlists.
 
 ## Your account
 
-Open **Your account** from **More**. **Security** contains your credentials and
+Select your name in the sidebar or under **More** on a phone. **Security** contains your credentials and
 sign-in options. **Watch progress** lets you remove saved positions for individual
 titles or clear the list, including titles no longer in the catalog. **Sessions**
 shows your signed-in browsers and apps, marks the current browser and lets you
@@ -203,7 +204,7 @@ to every user and affect only their own account.
 
 ## Administration
 
-Administrators can open **Administration** from **More**. Search the account list
+Administrators can open **Administration** from the sidebar or **More** on a phone. Search the account list
 or filter by status, then open an account to edit its profile, playlist access,
 sessions or watch progress. Returning to the list keeps your search and filter.
 

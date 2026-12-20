@@ -73,7 +73,8 @@ import com.buco7854.opentv.ui.shell.DockSection
 import com.buco7854.opentv.ui.shell.AppShellViewModel
 import com.buco7854.opentv.ui.shell.OpenTvDock
 import com.buco7854.opentv.ui.shell.OpenTvMasthead
-import com.buco7854.opentv.ui.shell.PlaylistsPanel
+import com.buco7854.opentv.ui.shell.MoreMenu
+import com.buco7854.opentv.ui.shell.SourcesScreen
 import com.buco7854.opentv.ui.shell.PlaylistPicker
 import com.buco7854.opentv.hub.BrowserSignInReturn
 import com.buco7854.opentv.ui.theme.OpenTvTheme
@@ -166,6 +167,7 @@ object Routes {
     fun hubSettings(hubId: Long) = "hub/$hubId"
     const val DOWNLOADS = "downloads"
     const val LOG = "log"
+    const val SOURCES = "sources"
     const val SETTINGS = "settings"
     const val HOME = "home"
     const val HUB_SIGN_IN = "hub/connect"
@@ -240,7 +242,7 @@ fun AppShell(
         availabilityViewModel.availability.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val activePlaylistId = settings?.activePlaylistId ?: -1L
-    var panelOpen by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
     var playlistPickerOpen by remember { mutableStateOf(false) }
 
     val backStack by nav.currentBackStackEntryAsState()
@@ -261,7 +263,7 @@ fun AppShell(
     LaunchedEffect(nav) {
         OpenTvApp.graph.hubs.reauthenticationRequests.collect { hubId ->
             if (!OpenTvApp.graph.hubs.needsReauthentication(hubId)) return@collect
-            panelOpen = false
+            moreOpen = false
             playlistPickerOpen = false
             nav.navigate(Routes.hubSignIn(hubId)) {
                 launchSingleTop = true
@@ -313,18 +315,18 @@ fun AppShell(
             DockSection.FAVORITES -> navigateSection(Routes.ALL_FAVORITES)
             DockSection.SEARCH -> activeSource?.let { navigateSection(Routes.search(it)) }
             DockSection.BROWSE -> activeSource?.let { navigateSection(browseRoute(it)) }
-            DockSection.MORE -> panelOpen = true
+            DockSection.MORE -> moreOpen = true
         }
     }
 
-    val choosePlaylist = { panelOpen = false; playlistPickerOpen = true }
+    val choosePlaylist = { playlistPickerOpen = true }
     Scaffold(
         contentWindowInsets = if (playing) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             if (!dockHidden && !wideNavigation) {
                 OpenTvMasthead(
                     playlistTitle = sourceTitle,
-                    canChoosePlaylist = sources.isNotEmpty(),
+                    canChoosePlaylist = true,
                     onHome = { openSection(DockSection.HOME) },
                     onChoosePlaylist = choosePlaylist,
                 )
@@ -335,7 +337,6 @@ fun AppShell(
                 OpenTvDock(
                     hasActivePlaylist = activeSource != null,
                     activeSection = activeSection,
-                    onOpenPanel = { panelOpen = true },
                     onSection = openSection,
                 )
             }
@@ -345,7 +346,7 @@ fun AppShell(
             if (!dockHidden && wideNavigation) {
                 LibraryRail(
                     playlistTitle = sourceTitle,
-                    canChoosePlaylist = sources.isNotEmpty(),
+                    canChoosePlaylist = true,
                     hasActivePlaylist = activeSource != null,
                     activeSection = activeSection,
                     onChoosePlaylist = choosePlaylist,
@@ -373,11 +374,24 @@ fun AppShell(
         }
     }
 
+    if (moreOpen) {
+        MoreMenu(
+            activeHubId = (activeSource as? SourceId.Hub)?.hubId,
+            onDismiss = { moreOpen = false },
+            onSettings = { nav.navigate(Routes.SETTINGS) },
+            onDownloads = { nav.navigate(Routes.DOWNLOADS) },
+            onLog = { nav.navigate(Routes.LOG) },
+        )
+    }
     if (playlistPickerOpen) {
         PlaylistPicker(
             selectedSource = activeSource,
             viewModel = libraryViewModel,
             onDismiss = { playlistPickerOpen = false },
+            onManage = {
+                playlistPickerOpen = false
+                nav.navigate(Routes.SOURCES) { launchSingleTop = true }
+            },
             onChoose = { source ->
                 playlistPickerOpen = false
                 playlistSelectionRoute(activeSource, source, browseKinds, alreadyBrowsing = route?.startsWith("browse/") == true)?.let { destination ->
@@ -385,21 +399,6 @@ fun AppShell(
                     navigateSection(destination)
                 }
             },
-        )
-    }
-
-    if (panelOpen) {
-        PlaylistsPanel(
-            viewModel = libraryViewModel,
-            activeSourceId = activeSource,
-            onDismiss = { panelOpen = false },
-            onOpenAccount = { panelOpen = false; nav.navigate(Routes.account(it)) },
-            onOpenDownloads = { panelOpen = false; nav.navigate(Routes.DOWNLOADS) },
-            onOpenSettings = { panelOpen = false; nav.navigate(Routes.SETTINGS) },
-            onOpenLog = { panelOpen = false; nav.navigate(Routes.LOG) },
-            onConnectHub = { panelOpen = false; nav.navigate(Routes.HUB_SIGN_IN) },
-            onOpenHub = { panelOpen = false; nav.navigate(Routes.hubSettings(it)) },
-            onSignInHub = { panelOpen = false; nav.navigate(Routes.hubSignIn(it)) },
         )
     }
 }
@@ -561,6 +560,17 @@ internal fun AppNav(
         }
         composable(Routes.LOG) {
             LogScreen(onBack = { nav.popBackStack() })
+        }
+        composable(Routes.SOURCES) {
+            SourcesScreen(
+                viewModel = libraryViewModel,
+                activeSourceId = activeSource,
+                onBack = { nav.popBackStack() },
+                onOpenAccount = { nav.navigate(Routes.account(it)) },
+                onConnectHub = { nav.navigate(Routes.HUB_SIGN_IN) },
+                onOpenHub = { nav.navigate(Routes.hubSettings(it)) },
+                onSignInHub = { nav.navigate(Routes.hubSignIn(it)) },
+            )
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = { nav.popBackStack() })

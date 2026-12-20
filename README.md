@@ -121,7 +121,8 @@ Keystore. Generate the required secret with `openssl rand -base64 32` or
 beyond localhost. See the
 [authentication guide](https://buco7854.github.io/opentv/guide/server-authentication).
 
-The **Now watching** page (in the playlists panel) shows who is watching what,
+Administrators can open **Now watching** from the sidebar or **More** on phones.
+The page shows who is watching what,
 with remote pause/resume, a message channel, and live stream diagnostics
 (direct / proxied / remux, and why ffmpeg is copying or transcoding). Viewers
 are identified by their account and lease; set `OPENTV_TRUSTED_PROXIES` to a comma-separated list of

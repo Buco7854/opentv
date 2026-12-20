@@ -1,6 +1,5 @@
 package com.buco7854.opentv.ui.hub
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.CircularProgressIndicator
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -50,15 +47,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buco7854.opentv.OpenTvApp
 import com.buco7854.opentv.R
+import com.buco7854.opentv.ui.components.DestinationRow
 import com.buco7854.opentv.ui.components.ScreenHeader
 import com.buco7854.opentv.core.model.HubSource
+import com.buco7854.opentv.hub.HubEndpoints
+import com.buco7854.opentv.hub.canAdminister
 import com.buco7854.opentv.ui.components.OtvButton
 import com.buco7854.opentv.ui.components.OtvTextButton
 import com.buco7854.opentv.ui.components.Pill
@@ -88,8 +87,7 @@ fun HubSettingsScreen(
 ) {
     val graph = OpenTvApp.graph
     val accounts = graph.hubAccounts
-    val context = LocalContext.current
-    val handoff = remember(context) { HubBrowserHandoff(context) }
+    val openPage = rememberHubPageOpener()
     val backFocusRequester = remember { FocusRequester() }
     val removeCancelFocusRequester = remember { FocusRequester() }
     RequestInitialFocusOnTv(backFocusRequester)
@@ -122,22 +120,11 @@ fun HubSettingsScreen(
 
     val snackbar = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var qrUrl by remember { mutableStateOf<String?>(null) }
-    var rejected by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var unreleasedAssociations by remember { mutableStateOf<Int?>(null) }
     var removeAfterDownload by remember(hubId) {
         mutableStateOf(graph.hubDownloadPreferences.removeFromServerAfterDownload(hubId))
-    }
-
-    fun openPage(url: String) {
-        val hub = source ?: return
-        when (val result = handoff.open(hub.baseUrl, url)) {
-            is HandoffResult.ShowQrInstead -> qrUrl = result.url
-            HandoffResult.Rejected -> rejected = true
-            HandoffResult.Opened -> Unit
-        }
     }
 
     Scaffold(
@@ -166,17 +153,12 @@ fun HubSettingsScreen(
                         hub = hub,
                         onSignIn = onSignIn,
                     )
-                    if (rejected) Text(
-                        stringResource(R.string.hub_handoff_rejected),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
                     if (hub.userId != null) {
                         ServerPlaylistSection(
                             state = workspace,
                             onRetry = viewModel::refresh,
-                            onManage = if (accounts.canAdminister(hub)) {
-                                { openPage(com.buco7854.opentv.hub.HubEndpoints.webPath(hub.baseUrl, "/?manage=playlist")) }
+                            onManage = if (hub.canAdminister) {
+                                { openPage(hub, HubEndpoints.webPath(hub.baseUrl, "/?manage=playlist")) }
                             } else null,
                         ) { entry ->
                             ServerPlaylistActionsRow(
@@ -190,32 +172,7 @@ fun HubSettingsScreen(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SectionTitle(stringResource(R.string.management_account))
-                            Card(Modifier.fillMaxWidth()) {
-                                Column {
-                                    BrowserEntry(
-                                        icon = Icons.Outlined.Person,
-                                        title = stringResource(R.string.hub_open_account),
-                                        description = stringResource(R.string.hub_open_account_description),
-                                        onClick = { openPage(accounts.webSecurity(hub)) },
-                                    )
-                                    if (accounts.canAdminister(hub)) {
-                                        HorizontalDivider()
-                                        BrowserEntry(
-                                            icon = Icons.Outlined.AdminPanelSettings,
-                                            title = stringResource(R.string.hub_open_admin),
-                                            description = stringResource(R.string.hub_open_admin_description),
-                                            onClick = { openPage(accounts.webAdmin(hub)) },
-                                        )
-                                        HorizontalDivider()
-                                        BrowserEntry(
-                                            icon = Icons.Outlined.Devices,
-                                            title = stringResource(R.string.hub_open_sessions),
-                                            description = null,
-                                            onClick = { openPage(accounts.webSessions(hub)) },
-                                        )
-                                    }
-                                }
-                            }
+                            ServerAccountLinks(hub, openPage)
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -248,14 +205,6 @@ fun HubSettingsScreen(
             }
             androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-    }
-
-    qrUrl?.let { url ->
-        UrlQrDialog(
-            url = url,
-            title = stringResource(R.string.hub_settings_title),
-            onDismiss = { qrUrl = null },
-        )
     }
 
     if (confirmRemove) {
@@ -385,48 +334,67 @@ internal fun ServerPlaylistSection(
     }
 }
 
-/** A row that hands off to the server's web UI, marked as leaving the app. */
+/** Share same-origin browser handoff and TV QR fallback across both entry points. */
 @Composable
-private fun BrowserEntry(
-    icon: ImageVector,
-    title: String,
-    description: String?,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusHighlight(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+internal fun rememberHubPageOpener(): (HubSource, String) -> Unit {
+    val context = LocalContext.current
+    val handoff = remember(context) { HubBrowserHandoff(context) }
+    var qrUrl by remember { mutableStateOf<String?>(null) }
+    var rejected by remember { mutableStateOf(false) }
+
+    qrUrl?.let { url ->
+        UrlQrDialog(
+            url = url,
+            title = stringResource(R.string.hub_settings_title),
+            onDismiss = { qrUrl = null },
         )
-        Spacer(Modifier.width(14.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            description?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    }
+
+    if (rejected) AlertDialog(
+        onDismissRequest = { rejected = false },
+        text = { Text(stringResource(R.string.hub_handoff_rejected)) },
+        confirmButton = {
+            OtvTextButton(onClick = { rejected = false }) { Text(stringResource(R.string.common_close)) }
+        },
+    )
+    return { hub, url ->
+        when (val result = handoff.open(hub.baseUrl, url)) {
+            is HandoffResult.ShowQrInstead -> qrUrl = result.url
+            HandoffResult.Rejected -> rejected = true
+            HandoffResult.Opened -> Unit
+        }
+    }
+}
+
+@Composable
+internal fun ServerAccountLinks(hub: HubSource, openPage: (HubSource, String) -> Unit, compact: Boolean = false) {
+    Card(Modifier.fillMaxWidth()) {
+        Column {
+            DestinationRow(
+                external = true,
+                icon = Icons.Outlined.Person,
+                title = stringResource(R.string.hub_open_account),
+                description = if (compact) null else stringResource(R.string.hub_open_account_description),
+                onClick = { openPage(hub, HubEndpoints.webSecurity(hub.baseUrl)) },
+            )
+            if (hub.canAdminister) {
+                HorizontalDivider()
+                DestinationRow(
+                    external = true,
+                    icon = Icons.Outlined.AdminPanelSettings,
+                    title = stringResource(R.string.hub_open_admin),
+                    description = if (compact) null else stringResource(R.string.hub_open_admin_description),
+                    onClick = { openPage(hub, HubEndpoints.webAdmin(hub.baseUrl)) },
+                )
+                HorizontalDivider()
+                DestinationRow(
+                    external = true,
+                    icon = Icons.Outlined.Devices,
+                    title = stringResource(R.string.hub_open_sessions),
+                    description = null,
+                    onClick = { openPage(hub, HubEndpoints.webSessions(hub.baseUrl)) },
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Icon(
-            Icons.AutoMirrored.Outlined.OpenInNew,
-            contentDescription = stringResource(R.string.hub_opens_in_browser),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
     }
 }

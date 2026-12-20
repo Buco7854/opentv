@@ -37,7 +37,6 @@
     <string name="common_remove_favorite">Retirer des favoris</string>
 
     <!-- Shell -->
-    <string name="shell_playlists_and_more">Playlists et plus</string>
     <string name="shell_playlists">Playlists</string>
     <string name="shell_playlist_actions">Actions de la playlist</string>
     <string name="shell_no_playlist_actions">Aucune action disponible</string>
@@ -444,7 +443,6 @@
     <string name="home_server_description">Retrouvez la bibliothèque de votre serveur, vos favoris et votre progression.</string>
     <string name="home_local_title">Ajouter une playlist</string>
     <string name="home_local_description">Utilisez vos identifiants Xtream, un lien M3U ou un fichier sur cet appareil.</string>
-    <string name="home_source_hint">Gérez les playlists, serveurs et réglages depuis Plus.</string>
     <string name="shell_library">Bibliothèque</string>
     <string name="hub_step_server">1 sur 2 · Serveur</string>
     <string name="hub_step_account">2 sur 2 · Connexion</string>
@@ -460,6 +458,7 @@
     <string name="hub_phone_scan">Scannez ce code avec votre téléphone, connectez-vous, puis approuvez cet appareil.</string>
     <string name="common_home">Accueil</string>
     <string name="common_browse">Parcourir</string>
+    <string name="more_sources">Playlists et serveurs</string>
     <string name="common_more">Plus</string>
     <string name="home_library_subtitle">Choisissez une playlist pour parcourir les chaînes, films et séries.</string>
     <string name="home_on_device">Sur cet appareil</string>
@@ -471,7 +470,7 @@
     <string name="playlist_picker_title">Changer de playlist</string>
     <string name="playlist_picker_current">Playlist : %1$s. Changer de playlist.</string>
     <string name="playlist_picker_empty">Aucune playlist disponible.</string>
-    <string name="playlist_picker_manage_hint">Ajoutez ou gérez les playlists depuis Plus.</string>
+    <string name="playlist_picker_manage">Gérer les playlists et serveurs</string>
     <string name="management_on_device">Sur cet appareil</string>
     <string name="management_servers">Serveurs connectés</string>
     <string name="management_open_server">Gérer le serveur</string>

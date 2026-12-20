@@ -1,6 +1,6 @@
 # Settings
 
-Open **More → Settings** or use **Settings** in the sidebar. Select a tab to change that group of options. Swipe across the tabs on a phone to reach more options.
+Open **More → Settings** or use **Settings** in the sidebar. Choose a section to see its options. On phones the sections are arranged in a grid.
 
 ## Appearance
 

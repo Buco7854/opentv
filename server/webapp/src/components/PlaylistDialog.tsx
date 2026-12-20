@@ -96,6 +96,7 @@ export function PlaylistDialog({ editing, onDismiss, onDone }: {
   return (
     <>
       <Dialog
+        className="playlist-form-dialog"
         title={isEdit ? t('playlists.edit') : t('playlists.add')}
         onDismiss={onDismiss}
         buttons={

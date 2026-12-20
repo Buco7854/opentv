@@ -2,10 +2,18 @@ package com.buco7854.opentv.ui.components
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +44,45 @@ import androidx.compose.ui.unit.dp
 
 /** Source chooser mode that routes to the server sign-in flow instead of adding a playlist. */
 private const val HUB_MODE = 3
+
+/** Give the keyboard and the whole form one scrolling surface on phones. */
+@Composable
+private fun PlaylistEditor(
+    onDismissRequest: () -> Unit,
+    title: String,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+) {
+    if (isTelevision() || LocalConfiguration.current.smallestScreenWidthDp >= 600) {
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = { Text(title) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { text() } },
+            confirmButton = confirmButton,
+            dismissButton = dismissButton,
+        )
+        return
+    }
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(
+                Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                ScreenTitle(title)
+                text()
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    dismissButton()
+                    confirmButton()
+                }
+            }
+        }
+    }
+}
 
 /** Add/edit playlist dialog with Xtream auto-detection for get.php links. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -74,19 +121,17 @@ fun PlaylistDialog(
         if (uri != null) onSubmitFile(editing?.id, name, uri)
     }
 
-    AlertDialog(
+    PlaylistEditor(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (isEdit) R.string.playlist_edit_title else R.string.playlist_add_title)) },
+        title = stringResource(if (isEdit) R.string.playlist_edit_title else R.string.playlist_add_title),
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (!isEdit) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FilterChip(
@@ -202,7 +247,7 @@ fun PlaylistDialog(
                         }
                         // Connecting to a server is a flow of its own, not a form.
                         HUB_MODE -> onConnectHub?.invoke()
-                        else -> if (isEdit) onRename(editing!!.id, name)
+                        else -> if (isEdit) onRename(editing.id, name)
                         else filePicker.launch(arrayOf("*/*"))
                     }
                 },

@@ -64,9 +64,10 @@ in one place. The app opens only pages on that server's own origin. On Android
 11 and newer it checks browser availability before offering the handoff; the app
 declares HTTP and HTTPS browser intents for Android's package-visibility rules.
 
-Choose your server under **More → Connected servers** to see its playlists,
-connection and account actions. **On this device** contains only local playlists;
-adding a playlist there does not add one to your server.
+Open the playlist selector, then **Manage playlists and servers → Connected servers**.
+Choose your server to see its playlists, connection and account actions. **On this
+device** contains only local playlists. For account and admin shortcuts, tap
+**More** and check the selected server name.
 
 The server workspace includes **Your account**, with sections for security,
 watch progress and signed-in devices. You can remove saved progress, sign out a

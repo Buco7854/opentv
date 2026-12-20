@@ -56,13 +56,16 @@ const FOCUSABLE = [
 
 function useModalFocus(onEscape?: () => void) {
   const ref = useRef<HTMLDivElement>(null);
+  // Changing a dialog's dismissibility while a menu is open must not reset focus.
+  const escape = useRef(onEscape);
+  useLayoutEffect(() => { escape.current = onEscape; }, [onEscape]);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const focusables = () => Array.from(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
     (focusables()[0] ?? ref.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && onEscape) {
-        onEscape();
+      if (e.key === 'Escape' && escape.current) {
+        escape.current();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -88,7 +91,7 @@ function useModalFocus(onEscape?: () => void) {
       document.removeEventListener('keydown', onKey);
       opener?.focus?.();
     };
-  }, [onEscape]);
+  }, []);
   return ref;
 }
 

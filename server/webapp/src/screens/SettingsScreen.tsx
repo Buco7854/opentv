@@ -84,7 +84,7 @@ export function SettingsScreen() {
   return (
     <>
       <ScreenHeader compact title={t('settings.title')} />
-      <WorkspaceNavigation label={t('settings.title')} active={current}
+      <WorkspaceNavigation className="settings-navigation" label={t('settings.title')} active={current}
         destinations={visibleSections.map(id => ({
           id, label: sectionLabel(id), to: id === 'appearance' ? '/settings' : `/settings?section=${id}`,
         }))} />
