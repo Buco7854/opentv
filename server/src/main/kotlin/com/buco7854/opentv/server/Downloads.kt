@@ -10,6 +10,10 @@ import com.buco7854.opentv.serverdata.db.OpenTvServerDatabase
 import com.buco7854.opentv.serverdata.db.UserDownloadRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel as SignalChannel
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -49,7 +53,23 @@ class DownloadManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val blobLocks = List(64) { Mutex() }
-    private val pumpMutex = Mutex()
+    private val enqueueMutex = Mutex()
+    private val pumpRequests = SignalChannel<Unit>(SignalChannel.CONFLATED)
+
+    init {
+        // One scheduler, independent of user actions. Multiple seat releases need only one scan.
+        scope.launch {
+            for (request in pumpRequests) {
+                try {
+                    scheduleDownloads()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("Could not schedule downloads: {}", ProviderSecrets.redact(e))
+                }
+            }
+        }
+    }
 
     fun close() {
         runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
@@ -70,7 +90,18 @@ class DownloadManager(
         userId: String,
         identity: ContentIdentityRow,
         channel: Channel,
-    ): Pair<UserDownloadRow, String?> = pumpMutex.withLock {
+    ): Pair<UserDownloadRow, String?> {
+        val waiting = isProviderUrl(channel.url) &&
+            !connections.downloadFits(providerKeyOf(channel.url), connectionLimit(channel.url))
+        return enqueueMutex.withLock { enqueueLocked(userId, identity, channel, waiting) }
+    }
+
+    private suspend fun enqueueLocked(
+        userId: String,
+        identity: ContentIdentityRow,
+        channel: Channel,
+        waiting: Boolean,
+    ): Pair<UserDownloadRow, String?> {
         var blob = db.downloads().blobForContent(identity.contentId)
         val now = clock()
         if (blob == null) {
@@ -103,10 +134,8 @@ class DownloadManager(
             }
             linked to prior
         }
-        val waiting = channel.url.startsWith("http") &&
-            !connections.downloadFits(providerKeyOf(channel.url), connectionLimit(channel.url))
         pump()
-        association to when {
+        return association to when {
             blob.status == DownloadBlobStatus.DONE -> "Already downloaded"
             existing != null -> "Already in your downloads"
             waiting -> "Queued — it will start when a connection is free"
@@ -262,7 +291,7 @@ class DownloadManager(
         val blob = db.downloads().blob(blobId) ?: return
         if (onlyWhenInFlight && blob.status !in IN_FLIGHT) return
         db.downloads().upsertBlob(blob.copy(status = DownloadBlobStatus.PAUSED, updatedAtMs = clock()))
-        jobs.remove(blob.id)?.cancel()
+        jobs[blob.id]?.cancel()
     }
 
     private suspend fun owned(userId: String, id: String): UserDownloadRow =
@@ -298,7 +327,7 @@ class DownloadManager(
     }
 
     private suspend fun deleteBlobUnlocked(id: String) {
-        jobs.remove(id)?.cancel()
+        jobs[id]?.cancel()
         db.downloads().blob(id)?.let { safePath(it.filePath)?.let { path -> Files.deleteIfExists(path) } }
         db.downloads().deleteBlob(id)
     }
@@ -311,17 +340,36 @@ class DownloadManager(
     }
 
     private fun pump() {
-        scope.launch {
-            pumpMutex.withLock {
-                var active = jobs.values.count(Job::isActive)
-                val limit = settings.downloadLimit.coerceIn(1, 3)
-                for (blob in db.downloads().blobsByStatus(DownloadBlobStatus.QUEUED)) {
-                    if (active >= limit) break
-                    if (jobs[blob.id]?.isActive == true || db.downloads().activeReferenceCount(blob.id) == 0) continue
-                    jobs[blob.id] = scope.launch { run(blob.id) }
-                    active++
-                }
+        pumpRequests.trySend(Unit)
+    }
+
+    private suspend fun scheduleDownloads() {
+        val limit = settings.downloadLimit.coerceIn(1, 3)
+        if (jobs.size >= limit) return
+        for (blob in db.downloads().blobsByStatus(DownloadBlobStatus.QUEUED)) {
+            if (jobs.size >= limit) break
+            val id = blob.id
+            if (jobs.containsKey(id) || db.downloads().activeReferenceCount(id) == 0) continue
+            val providerLimit = connectionLimit(blob.sourceUrl)
+            val slot = "dl:$id"
+            val task = scope.launch(start = CoroutineStart.LAZY) { run(id) }
+            // A blocked provider consumes no worker. Keep looking for another eligible blob.
+            val admitted = connections.tryOpenDownload(
+                slot, providerKeyOf(blob.sourceUrl), blob.contentId, providerLimit,
+            ) { task.cancel() }
+            if (!admitted) {
+                task.cancel()
+                continue
             }
+            jobs[id] = task
+            // A cancellation (including preemption by playback) must finish closing the file
+            // and parking its row before another job can take ownership of the same blob.
+            task.invokeOnCompletion {
+                connections.close(slot)
+                jobs.remove(id, task)
+                pump()
+            }
+            task.start()
         }
     }
 
@@ -341,27 +389,8 @@ class DownloadManager(
     }
 
     private suspend fun run(id: String) {
-        val ownerJob = requireNotNull(coroutineContext[Job])
         val blob = db.downloads().blob(id) ?: return
         if (blob.status != DownloadBlobStatus.QUEUED) return
-        val slot = "dl:$id"
-        val evict = {
-            scope.launch {
-                db.downloads().updateBlobStatus(
-                    id, DownloadBlobStatus.QUEUED, null, clock(), listOf(DownloadBlobStatus.RUNNING),
-                )
-            }
-            if (jobs.remove(id, ownerJob)) ownerJob.cancel()
-            Unit
-        }
-        if (!connections.tryOpenDownload(
-                slot, providerKeyOf(blob.sourceUrl), blob.contentId,
-                connectionLimit(blob.sourceUrl), evict,
-            )
-        ) {
-            jobs.remove(id, ownerJob)
-            return
-        }
         try {
             if (db.downloads().updateBlobStatus(
                     id,
@@ -395,7 +424,14 @@ class DownloadManager(
                     kotlinx.coroutines.delay(2_000)
                 }
             }
-        } catch (_: CancellationException) {
+        } catch (cancelled: CancellationException) {
+            // Eviction by playback is temporary. Explicit pause/delete already changed the row.
+            withContext(NonCancellable) {
+                db.downloads().updateBlobStatus(
+                    id, DownloadBlobStatus.QUEUED, null, clock(), listOf(DownloadBlobStatus.RUNNING),
+                )
+            }
+            throw cancelled
         } catch (error: Exception) {
             log.warn("Download failed ({}): {}", blob.title, error.message)
             db.downloads().updateBlobStatus(
@@ -406,10 +442,6 @@ class DownloadManager(
                 clock(),
                 listOf(DownloadBlobStatus.RUNNING),
             )
-        } finally {
-            connections.close(slot)
-            jobs.remove(id, ownerJob)
-            pump()
         }
     }
 

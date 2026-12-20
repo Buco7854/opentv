@@ -189,6 +189,7 @@ class RemuxService(
     // Under launchLock so it can't race a launch into a half-deleted dir.
     private fun evict(session: RemuxSession) {
         synchronized(launchLock) {
+            if (sessions[session.id] !== session) return
             stopReading(session)
             sessions.remove(session.id)
             runCatching { deleteTree(session.dir) }
@@ -202,6 +203,11 @@ class RemuxService(
     /** Stop only reads owned by this playback lease/share group. */
     fun stopGroup(group: String) {
         sessions.values.filter { it.shareKey == group }.forEach { evict(it) }
+    }
+
+    /** Only a preparation still owned by the current room may retire the previous reads. */
+    internal fun retireSuperseded(id: String, groups: Set<String>) {
+        sessions.values.filter { it.id != id && it.shareKey in groups }.forEach { evict(it) }
     }
 
     /** Read-only snapshot of a live session's ffmpeg pipeline, for the admin dashboard's
@@ -334,7 +340,7 @@ class RemuxService(
         // (tens of seconds), so there we take uniform segments — hls.js re-anchors each one by
         // its own timestamps, so the small drift from real keyframe cuts is invisible.
         val segLen = if (transcode) TRANSCODE_SEGMENT_SEC.toDouble() else COPY_SEGMENT_SEC.toDouble()
-        val useKeyframes = !transcode && !url.startsWith("http")
+        val useKeyframes = !transcode && !isProviderUrl(url)
         val starts = mediaProbe.segmentStarts(
             if (useKeyframes) mediaProbe.keyframes(url) else null,
             segLen,
@@ -364,7 +370,6 @@ class RemuxService(
             }
             session.playlistPreparationMs = elapsedMs(probeFinishedNs)
             sessions[id] = session
-            sessions.values.filter { it.id != id && it.shareKey in supersede }.forEach { evict(it) }
             log.debug("remux {}: prepared ({}s, {} segs, video {} [{}], {} audio, {} subs)",
                 id, duration, starts.size, video.codec,
                 if (transcode) "->h264/$videoEncoder" else "copy", audios.size, subs.size)
@@ -381,7 +386,7 @@ class RemuxService(
         providerKey: String,
         connectionLimit: Int,
     ): AutoCloseable? {
-        if (!url.startsWith("http")) return null
+        if (!isProviderUrl(url)) return null
         val probeId = "probe:$id"
         if (!connections.tryOpenStream(probeId, providerKey, probeId, connectionLimit, {})) {
             throw ConnectionLimitException(connectionLimit)

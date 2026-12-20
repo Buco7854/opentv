@@ -11,6 +11,36 @@ class ProviderConnectionsTest {
     }
 
     @Test
+    fun capacityPreflightIgnoresOnlyTheViewersOwnTransportOrSharedRead() {
+        val connections = ProviderConnections()
+        val gate = StreamGate(connections)
+        try {
+            assertTrue(gate.admit(transcodeGateId("phone"), "provider", 1))
+            assertEquals(0, gate.otherStreams("provider", "phone", "phone"))
+            assertEquals(1, gate.otherStreams("provider", "tv", "tv"))
+            gate.release(transcodeGateId("phone"))
+            assertTrue(gate.admit("phone", "provider", 1))
+            assertEquals(0, gate.otherStreams("provider", "phone", "room"))
+            assertEquals(1, gate.otherStreams("provider", "tv", "room"))
+            gate.release("phone")
+            assertTrue(gate.admit("room", "provider", 1))
+            assertEquals(0, gate.otherStreams("provider", "tv", "room"))
+            assertEquals(1, gate.otherStreams("provider", "guest", "other-room"))
+        } finally {
+            gate.close()
+        }
+    }
+
+    @Test
+    fun equivalentProviderAddressesUseTheSameBudget() {
+        val key = providerKeyOf("https://panel.example/live/a")
+        assertEquals(key, providerKeyOf("https://PANEL.example:443/series/b"))
+        assertEquals(key, providerKeyOf("HTTPS://PANEL.example/live/a"))
+        assertEquals("panel.example:8080", providerKeyOf("http://Panel.example:8080/movie"))
+        assertEquals("local", providerKeyOf("/media/movie.mp4"))
+    }
+
+    @Test
     fun sharedContentUsesOneProviderSeat() {
         val connections = ProviderConnections()
         assertTrue(connections.tryOpenStream("one", "provider", "movie", 1) {})

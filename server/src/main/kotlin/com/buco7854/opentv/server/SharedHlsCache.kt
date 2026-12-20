@@ -79,6 +79,7 @@ internal class SharedHlsCache(
         group: String,
         uri: URI,
         range: String?,
+        providerUrl: String = uri.toString(),
         groupStillActive: () -> Boolean,
     ): SharedHlsResponse {
         require(group.isNotBlank()) { "Shared HLS group is required" }
@@ -104,7 +105,7 @@ internal class SharedHlsCache(
                 throw SharedHlsCapacityException()
             }
             scope.async(start = CoroutineStart.LAZY) {
-                fetch(key, uri).also { response ->
+                fetch(key, uri, providerUrl).also { response ->
                     if (response.statusCode in 200..299 && isGroupActive(group)) cache(key, response)
                 }
             }.also { loads[key] = it } to true
@@ -132,11 +133,15 @@ internal class SharedHlsCache(
         }
     }
 
-    private suspend fun fetch(key: Key, uri: URI): SharedHlsResponse {
-        val limit = connectionLimit(key.url)
+    private suspend fun fetch(key: Key, uri: URI, providerUrl: String): SharedHlsResponse {
+        // Child segment/key URLs need not contain the Xtream account path from the manifest.
         if (!isGroupActive(key.group)) throw PlaybackRevokedException()
-        if (!gate.admit(key.group, providerKeyOf(key.url), limit)) {
-            throw SharedHlsCapacityException()
+        if (!gate.refresh(key.group)) {
+            val limit = connectionLimit(providerUrl)
+            if (!isGroupActive(key.group)) throw PlaybackRevokedException()
+            if (!gate.admit(key.group, providerKeyOf(providerUrl), limit)) {
+                throw SharedHlsCapacityException()
+            }
         }
         if (!isGroupActive(key.group)) {
             gate.release(key.group)

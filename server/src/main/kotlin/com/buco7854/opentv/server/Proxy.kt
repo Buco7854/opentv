@@ -518,6 +518,7 @@ class StreamProxy private constructor(
         capability: StreamCapability,
         mediaGrant: String?,
         group: String,
+        providerUrl: String = capability.url,
         leaseGuard: () -> Unit,
         membershipGuard: () -> Unit,
         groupStillActive: () -> Boolean,
@@ -553,6 +554,7 @@ class StreamProxy private constructor(
                     group,
                     uri,
                     call.request.headers[HttpHeaders.Range],
+                    providerUrl,
                     groupStillActive,
                 )
             } catch (_: SharedHlsCapacityException) {
@@ -673,6 +675,8 @@ class StreamProxy private constructor(
         call: ApplicationCall,
         capability: StreamCapability,
         mediaGrant: String?,
+        providerUrl: String = capability.url,
+        admit: (() -> Boolean) -> Boolean = { it() },
         leaseGuard: () -> Unit,
     ) {
         val leaseId = capability.leaseId
@@ -690,7 +694,11 @@ class StreamProxy private constructor(
         // Enforce the provider's concurrent-stream cap here, not just in the UI: refuse a new
         // live stream when the provider's other streams already fill it, instead of cutting one.
         val streamUrl = uri.toString()
-        if (!gate.admit(leaseId, providerKeyOf(streamUrl), connectionLimit(streamUrl))) {
+        val admitted = admit { gate.refresh(leaseId) } || run {
+            val limit = connectionLimit(providerUrl)
+            admit { gate.admit(leaseId, providerKeyOf(providerUrl), limit) }
+        }
+        if (!admitted) {
             call.respond(
                 HttpStatusCode.TooManyRequests,
                 ApiErrorDto("provider_capacity", "Provider connection limit reached"),

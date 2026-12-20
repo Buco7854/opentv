@@ -34,6 +34,26 @@ class SharedHlsCacheTest {
     )
 
     @Test
+    fun `a child URL without credentials still obeys the manifest account limit`() = runBlocking {
+        val connections = ProviderConnections()
+        val gate = StreamGate(connections)
+        val manifest = "https://provider.example/live/account/path/stream.m3u8"
+        val cache = SharedHlsCache(ServerHttp(), gate, { if (it == manifest) 1 else 3 })
+        try {
+            assertTrue(gate.admit("other-viewer", providerKeyOf(manifest), 1))
+            val failure = runCatching {
+                cache.read("room", URI("https://provider.example/segment.ts"), null, manifest) { true }
+            }.exceptionOrNull()
+            assertTrue(failure is SharedHlsCapacityException)
+            assertTrue(connections.isOpen("other-viewer"))
+            assertFalse(connections.isOpen("room"))
+        } finally {
+            cache.close()
+            gate.close()
+        }
+    }
+
+    @Test
     fun `distinct parked resources have a bounded in-flight footprint`() = runBlocking {
         val offered = 32
         val admitted = 8

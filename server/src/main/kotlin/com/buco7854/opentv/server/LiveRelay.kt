@@ -69,6 +69,7 @@ class LiveRelay(
         val lifecycle = Any()
         @Volatile private var reader: Job? = null
         @Volatile private var closer: Job? = null
+        private var reconnectingSid: String? = null
         @Volatile private var upstream: InputStream? = null
         @Volatile private var upstreamClient: HttpClient? = null
         @Volatile private var probe: Process? = null
@@ -85,9 +86,11 @@ class LiveRelay(
             synchronized(lifecycle) {
                 if (dead) return Attach.DEAD
                 closer?.cancel(); closer = null
+                reconnectingSid = null
                 if (reader?.isActive != true) {
                     // First member of the room: claim the one shared connection or give up.
                     if (!connections.tryOpenStream(key, providerKey, group, limit, ::evicted)) {
+                        stop()
                         return Attach.REFUSED
                     }
                     reader = scope.launch { pump() }
@@ -101,8 +104,10 @@ class LiveRelay(
             member.cancel()
             synchronized(lifecycle) {
                 // Only clear the map entry if it's still this channel (not a newer reconnect).
-                if (members[sid] === member) members.remove(sid)
-                closeWhenIdle()
+                if (members.remove(sid, member) && members.isEmpty()) {
+                    reconnectingSid = sid
+                    closeWhenIdle()
+                }
             }
         }
 
@@ -110,7 +115,9 @@ class LiveRelay(
          *  reconnect, an explicit lifecycle drop has no reason to retain an empty upstream read. */
         fun drop(sid: String) {
             synchronized(lifecycle) {
-                members.remove(sid)?.cancel()
+                val member = members.remove(sid)
+                if (member == null && reconnectingSid != sid) return
+                member?.cancel()
                 if (members.isEmpty()) stop()
             }
         }
@@ -390,6 +397,13 @@ class LiveRelay(
      *  its room, so the server enforces the removal instead of trusting the client to disconnect. */
     fun drop(sid: String) {
         relays.values.forEach { it.drop(sid) }
+    }
+
+    /** An idle relay awaiting reconnect is still owned by this exact group. */
+    fun dropGroup(group: String) {
+        relays.values.filter { it.group == group }.forEach { relay ->
+            synchronized(relay.lifecycle) { relay.stop() }
+        }
     }
 
     /** Stop every relay and cancel the worker scope owned by this service. */

@@ -118,7 +118,7 @@ class SessionApplicationService(
             clientInstanceId = clientInstanceId,
         )
         val grant = mediaGrants.issue(actor, lease.id)
-        val remote = sourceUrl.startsWith("http://") || sourceUrl.startsWith("https://")
+        val remote = isProviderUrl(sourceUrl)
         val source = if (remote) cipher.encryptStream(sourceUrl, lease.id) else null
         val downloadFile = request.downloadId?.let {
             auth.requireActiveActor(actor)
@@ -214,8 +214,8 @@ class SessionApplicationService(
         val url = self.sourceUrl
         val limit = connectionLimit(url)
         val group = sessions.shareGroup(id)
-        val full = url.startsWith("http") &&
-            streamGate.streams(providerKeyOf(url), group) >= limit.coerceAtLeast(1)
+        val full = isProviderUrl(url) &&
+            streamGate.otherStreams(providerKeyOf(url), id, group) >= limit.coerceAtLeast(1)
         return WatchIntentResponse(
             sameContent = peers,
             full = full,

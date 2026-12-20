@@ -3,10 +3,17 @@ package com.buco7854.opentv.server
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The URL authority groups a provider's connections; local files touch no provider. */
-fun providerKeyOf(url: String): String =
-    if (!url.startsWith("http")) "local"
-    else runCatching { java.net.URI(url).authority ?: url }.getOrDefault(url)
+internal fun isProviderUrl(url: String): Boolean =
+    url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+
+/** Group equivalent authorities together. Credentials and media paths never belong in the key. */
+fun providerKeyOf(url: String): String {
+    if (!isProviderUrl(url)) return "local"
+    val uri = runCatching { java.net.URI(url) }.getOrNull()
+    val host = uri?.host?.lowercase() ?: return "unknown-provider"
+    val defaultPort = if (uri.scheme.equals("https", ignoreCase = true)) 443 else 80
+    return if (uri.port == -1 || uri.port == defaultPort) host else "$host:${uri.port}"
+}
 
 /**
  * One shared budget of concurrent connections to a provider. Live playback, VOD remuxing and

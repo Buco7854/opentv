@@ -25,6 +25,68 @@ import kotlin.test.assertNotEquals
 
 class DownloadManagerTransferTest {
     @Test
+    fun `a room preempts one download and its final leave resumes the partial file`() = withFixture { fixture ->
+        val release = CountDownLatch(1)
+        val url = fixture.url("/movie")
+        fixture.limit = 1
+        fixture.server.createContext("/movie") { exchange ->
+            if (exchange.requestHeaders.getFirst("Range") == "bytes=1-") {
+                exchange.responseHeaders.add("Content-Range", "bytes 1-2/3")
+                exchange.sendResponseHeaders(206, 2)
+                exchange.responseBody.use { it.write("bc".toByteArray()) }
+            } else {
+                exchange.sendResponseHeaders(200, 3)
+                exchange.responseBody.use {
+                    it.write('a'.code)
+                    it.flush()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+            }
+        }
+        fixture.server.start()
+        fixture.manager.start()
+        fixture.manager.enqueue("owner", fixture.identity, fixture.channel(url))
+        fixture.awaitDownloadedBytes(1)
+        val connections = fixture.connections
+        val provider = providerKeyOf(url)
+        try {
+            assertEquals(true, connections.tryOpenStream("host", provider, "room", 1) {})
+            assertEquals(true, connections.tryOpenStream("guest", provider, "room", 1) {})
+            withTimeout(3_000) {
+                while (fixture.db.downloads().blobForContent(fixture.identity.contentId)?.status != DownloadBlobStatus.QUEUED) {
+                    delay(10)
+                }
+            }
+            connections.close("host")
+            assertEquals(false, connections.downloadFits(provider, 1))
+        } finally {
+            release.countDown()
+            connections.close("guest")
+        }
+        val completed = fixture.awaitSettledBlob()
+        assertEquals(DownloadBlobStatus.DONE, completed.status)
+        assertEquals("abc", Files.readString(java.nio.file.Path.of(completed.filePath)))
+    }
+
+    @Test
+    fun `a saturated provider cannot block another providers download`() = withFixture { fixture ->
+        fixture.server.createContext("/free") { exchange ->
+            exchange.sendResponseHeaders(200, 1)
+            exchange.responseBody.use { it.write(42) }
+        }
+        fixture.server.start()
+        fixture.limit = 1
+        val pending = fixture.identity.copy(contentId = "busy", providerFingerprint = "busy")
+        fixture.db.content().upsert(pending)
+        fixture.connections.tryOpenStream("viewer", "full.example", "viewer", 1) {}
+        fixture.manager.enqueue("owner", pending, fixture.channel("https://full.example/movie"))
+        fixture.manager.enqueue("owner", fixture.identity, fixture.channel(fixture.url("/free")))
+        assertEquals(DownloadBlobStatus.DONE, withTimeout(3_000) { fixture.awaitSettledBlob() }.status)
+        assertEquals(DownloadBlobStatus.QUEUED, fixture.db.downloads().blobForContent(pending.contentId)?.status)
+        assertEquals(true, fixture.connections.isOpen("viewer"))
+    }
+
+    @Test
     fun `zero byte provider response cannot complete a media download`() = withFixture { fixture ->
         fixture.server.createContext("/movie") { exchange ->
             exchange.sendResponseHeaders(200, -1)
@@ -180,15 +242,17 @@ class DownloadManagerTransferTest {
     private class Fixture {
         private val persistence = ServerTestPersistence("download-manager-transfer")
         private val dir = persistence.directory
-        private val db = persistence.database
+        val db = persistence.database
         val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val connections = ProviderConnections()
+        var limit = Int.MAX_VALUE
         val manager = DownloadManager(
             db = db,
             http = ServerHttp(),
             settings = ServerSettings(dir, pageSize = 50),
             dataDir = dir,
-            connections = ProviderConnections(),
-            connectionLimit = { Int.MAX_VALUE },
+            connections = connections,
+            connectionLimit = { limit },
         )
         val identity = ContentIdentityRow(
             "content-1", 1, ChannelKind.MOVIE, "opaque", null, 1, false,

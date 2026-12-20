@@ -46,13 +46,101 @@ class PlaybackSessionRegistryTest {
     }
 
     @Test
+    fun delayedMediaWorkCannotClaimASeatAfterJoinLeaveOrKick() {
+        PlaybackSessionRegistry(reapInBackground = false).use { sessions ->
+            val host = create(sessions, "host")
+            val guest = create(sessions, "guest")
+            val solo = sessions.mediaScope(guest)
+            assertTrue(join(sessions, host, guest))
+            val shared = sessions.mediaScope(guest)
+            sessions.leaveRoom(guest)
+            for (stale in listOf(solo, shared)) {
+                assertFailsWith<PlaybackRevokedException> {
+                    sessions.withMediaScope(guest, stale) { error("stale admission") }
+                }
+            }
+            assertTrue(sessions.withMediaScope(guest, sessions.mediaScope(guest)) { true })
+            assertTrue(join(sessions, host, guest))
+            assertTrue(sessions.kick(host, guest))
+            assertFailsWith<PlaybackRevokedException> {
+                sessions.withLiveLease(guest) { error("kicked viewer admitted during grace") }
+            }
+        }
+    }
+
+    @Test
+    fun formerHostCanStartAnotherRoomWithoutTakingTheSurvivingRoomsRead() {
+        PlaybackSessionRegistry(reapInBackground = false).use { sessions ->
+            val original = create(sessions, "original")
+            val promoted = create(sessions, "promoted")
+            val newcomer = create(sessions, "newcomer")
+            assertTrue(join(sessions, original, promoted))
+            val survivingGroup = sessions.shareGroup(promoted)
+            sessions.leaveRoom(original)
+            assertTrue(join(sessions, original, newcomer))
+            assertFalse(sessions.shareGroup(original) == survivingGroup)
+            assertTrue(sessions.isShareGroupMember(promoted, survivingGroup))
+            assertEquals(setOf(promoted), sessions.roomMembers(promoted))
+            assertTrue(sessions.setRoomAudio(promoted, 2))
+            assertEquals(0, sessions.roomAudio(original))
+            sessions.terminate(promoted)
+            assertFalse(sessions.hasShareGroup(survivingGroup))
+            assertEquals(setOf(original, newcomer), sessions.roomMembers(original))
+        }
+    }
+
+    @Test
+    fun delayedReadyFromPreviousRoomCannotReleaseTheNewRoom() {
+        PlaybackSessionRegistry(reapInBackground = false).use { sessions ->
+            val first = create(sessions, "first")
+            val second = create(sessions, "second")
+            val guest = create(sessions, "guest")
+            assertTrue(join(sessions, first, guest))
+            val old = sessions.mediaScope(guest).generation
+            assertTrue(join(sessions, second, guest))
+            val current = sessions.mediaScope(guest).generation
+            assertTrue(sessions.markReady(second, current))
+            assertFalse(sessions.markReady(guest, old))
+            assertFalse(sessions.drainCommands(second).any { it.type == "room-go" })
+            assertTrue(sessions.markReady(guest, current))
+            assertTrue(sessions.drainCommands(second).any { it.type == "room-go" })
+        }
+    }
+
+    @Test
+    fun discoveryOffersTheHostAndOwnDevicesButNotUnreachableGuests() {
+        PlaybackSessionRegistry(reapInBackground = false).use { sessions ->
+            val host = create(sessions, "host")
+            val guest = create(sessions, "guest")
+            assertTrue(join(sessions, host, guest))
+            val newcomer = create(sessions, "newcomer")
+            assertEquals(listOf(host), sessions.sameContentPeers(newcomer, "same").map { it.id })
+            val own = sessions.create(device("guest", "tv", "TV"), 1, "same", "https://example.test/stream", "", "")
+            assertTrue(sessions.sameContentPeers(own.id, "same").any { it.id == guest })
+        }
+    }
+
+    @Test
+    fun lateApprovalCannotMoveAViewerWhoAlreadyJoinedAnotherHost() {
+        PlaybackSessionRegistry(reapInBackground = false).use { sessions ->
+            val first = create(sessions, "first")
+            val second = create(sessions, "second")
+            val guest = create(sessions, "guest")
+            val earlier = assertNotNull(sessions.requestJoin(first, guest, "Guest", "same"))
+            assertTrue(join(sessions, second, guest))
+            assertFalse(sessions.answerJoin(first, earlier, true))
+            assertEquals(setOf(second, guest), sessions.roomMembers(guest))
+        }
+    }
+
+    @Test
     fun acceptedJoinCreatesSharedRoomAndPromotesRemainingHost() {
         val sessions = PlaybackSessionRegistry(reapInBackground = false)
         val host = create(sessions, "host")
         val guest = create(sessions, "guest")
 
         assertTrue(join(sessions, host, guest))
-        assertEquals("r-$host", sessions.shareGroup(guest))
+        assertEquals(assertNotNull(sessions.roomOf(host)).first, sessions.shareGroup(guest))
         assertEquals(setOf(host, guest), sessions.roomMembers(host))
 
         sessions.leaveRoom(host)
@@ -1234,7 +1322,7 @@ class PlaybackSessionRegistryTest {
         assertFalse(sessions.answerJoin(firstHost, "invented", true))
         assertTrue(join(sessions, firstHost, guest))
         assertTrue(join(sessions, secondHost, guest))
-        assertEquals("r-$secondHost", sessions.shareGroup(guest))
+        assertEquals(assertNotNull(sessions.roomOf(secondHost)).first, sessions.shareGroup(guest))
         assertEquals(setOf(firstHost), sessions.roomMembers(firstHost))
         assertEquals(setOf(secondHost, guest), sessions.roomMembers(secondHost))
         sessions.close()

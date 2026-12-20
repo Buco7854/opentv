@@ -35,7 +35,7 @@ internal class ProviderConnectionLimits(
     private val log = LoggerFactory.getLogger(ProviderConnectionLimits::class.java)
 
     suspend fun forUrl(url: String): Int {
-        if (!url.startsWith("http")) return Int.MAX_VALUE
+        if (!isProviderUrl(url)) return Int.MAX_VALUE
         val playlist = storage.playlists.getAll().firstOrNull { candidate ->
             val base = candidate.xtreamBase
             val user = candidate.xtreamUser

@@ -56,11 +56,7 @@ class StreamGate(
     /** Register or refresh live stream [sid] on [providerKey]; false when the provider is full. */
     fun admit(sid: String, providerKey: String, limit: Int): Boolean =
         synchronized(stateLock) {
-            if (lastSeen.containsKey(sid) && connections.isOpen(sid)) {
-                lastSeen[sid] = clock.nowMs()
-                connections.touch(sid)
-                return@synchronized true
-            }
+            if (refreshLocked(sid)) return@synchronized true
             // A live viewer's connection is its own (share key = the session id).
             if (!connections.tryOpenStream(sid, providerKey, sid, limit) { release(sid) }) {
                 return@synchronized false
@@ -69,15 +65,17 @@ class StreamGate(
             true
         }
 
-    /** Keep a continuous stream's slot alive between its infrequent requests. */
-    fun touch(sid: String) {
-        synchronized(stateLock) {
-            if (lastSeen.containsKey(sid)) {
-                lastSeen[sid] = clock.nowMs()
-                connections.touch(sid)
-            }
-        }
+    /** A segment of an existing read needs no new provider account lookup. */
+    fun refresh(sid: String): Boolean = synchronized(stateLock) { refreshLocked(sid) }
+
+    private fun refreshLocked(sid: String): Boolean {
+        if (!lastSeen.containsKey(sid) || !connections.isOpen(sid)) return false
+        lastSeen[sid] = clock.nowMs()
+        connections.touch(sid)
+        return true
     }
+
+    fun touch(sid: String) { refresh(sid) }
 
     fun release(sid: String) {
         synchronized(stateLock) {
@@ -86,9 +84,9 @@ class StreamGate(
         }
     }
 
-    /** Distinct streams currently reading from [providerKey], ignoring the caller's own share
-     *  [group] (which it would join, not add to). Lets the intent check predict a refusal. */
-    fun streams(providerKey: String, group: String): Int = connections.distinctStreams(providerKey, group)
+    /** Count other reads. A direct VOD or solo audio rescue can have a different key from the room. */
+    fun otherStreams(providerKey: String, leaseId: String, group: String): Int =
+        connections.distinctStreams(providerKey, setOf(leaseId, transcodeGateId(leaseId), group))
 
     companion object {
         /** Reap a stream this long after its last request/touch (segments arrive far faster). */

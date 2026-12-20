@@ -20,7 +20,19 @@ import kotlinx.coroutines.withContext
 internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
     get("/stream") {
         val authorized = authorizedStream(media, call)
-        media.proxy.handle(call, authorized.capability, authorized.grant, authorized.guard)
+        val leaseId = authorized.capability.leaseId
+        val scope = media.sessions.mediaScope(leaseId)
+        media.proxy.handle(
+            call, authorized.capability, authorized.grant,
+            providerUrl = media.sessions.lease(leaseId).sourceUrl,
+            admit = { reserve ->
+                media.sessions.withMediaScope(leaseId, scope) {
+                    authorized.guard()
+                    reserve()
+                }
+            },
+            leaseGuard = authorized.guard,
+        )
     }
     get("/shared-hls") {
         val authorized = authorizedStream(media, call, PlaybackMediaTransport.SHARED_HLS)
@@ -33,13 +45,16 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
             )
             return@get
         }
-        val members = media.sessions.roomMembers(leaseId)
-        media.proxy.beginSharedRead(members)
+        media.sessions.withLiveLease(leaseId) {
+            if (!media.sessions.isShareGroupMember(leaseId, group)) throw PlaybackRevokedException()
+            media.proxy.beginSharedRead(media.sessions.roomMembers(leaseId))
+        }
         media.proxy.handleSharedHls(
             call = call,
             capability = authorized.capability,
             mediaGrant = authorized.grant,
             group = group,
+            providerUrl = media.sessions.lease(leaseId).sourceUrl,
             leaseGuard = authorized.guard,
             membershipGuard = {
                 if (!media.sessions.isShareGroupMember(leaseId, group)) {
@@ -60,18 +75,23 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
         val (capability, _, guard) = authorizedStream(media, call, PlaybackMediaTransport.RELAY)
         val sessionId = capability.leaseId
         val url = capability.url
-        val group = media.sessions.shareGroup(sessionId)
+        val scope = media.sessions.mediaScope(sessionId)
+        val group = scope.group
         val capabilities = media.sessions.roomCapabilities(sessionId)
-        media.proxy.beginSharedRead(media.sessions.roomMembers(sessionId) + sessionId)
+        val limit = media.connectionLimit(url)
+        media.sessions.withMediaScope(sessionId, scope) {
+            guard()
+            media.proxy.beginSharedRead(media.sessions.roomMembers(sessionId) + sessionId)
+        }
         media.liveRelay.stream(
             call,
             url,
             group,
             providerKeyOf(url),
-            media.connectionLimit(url),
+            limit,
             sessionId,
             capabilities,
-            guard,
+            { media.sessions.withMediaScope(sessionId, scope, guard) },
         )
     }
 
@@ -88,10 +108,15 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
         // This is a transport replacement, not a second viewer. Close every old proxy body and
         // transfer its provider-budget seat before admitting ffmpeg. Marking the lease first also
         // makes a late HLS segment fail its recurring grant guard instead of reopening the seat.
-        media.sessions.activateAudioRescue(sessionId)
-        media.proxy.drop(sessionId)
-        media.streamGate.release(sessionId)
-        if (!media.streamGate.admit(gateId, providerKeyOf(url), media.connectionLimit(url))) {
+        val limit = media.connectionLimit(url)
+        val admitted = media.sessions.withLiveLease(sessionId) {
+            guard()
+            media.sessions.activateAudioRescue(sessionId)
+            media.proxy.drop(sessionId)
+            media.streamGate.release(sessionId)
+            media.streamGate.admit(gateId, providerKeyOf(url), limit)
+        }
+        if (!admitted) {
             call.respond(
                 HttpStatusCode.TooManyRequests,
                 ApiErrorDto("provider_capacity", "Provider connection limit reached"),
@@ -121,7 +146,8 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
         val requestedAudio = call.request.queryParameters["audio"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val timeshift = call.request.queryParameters["timeshift"] == "1"
         val rawGrant = call.request.queryParameters["g"]
-        val group = media.sessions.shareGroup(sessionId)
+        val scope = media.sessions.mediaScope(sessionId)
+        val group = scope.group
         val roomAudio = media.sessions.roomAudio(sessionId)
         val audio = roomAudio ?: requestedAudio
         val audioLabel = call.request.queryParameters["audioLabel"]
@@ -132,6 +158,7 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
             val result = withLeaseKeepAlive(target.guard) {
                 val connectionLimitStartedNs = System.nanoTime()
                 val connectionLimit = media.connectionLimit(source)
+                media.sessions.withMediaScope(sessionId, scope, target.guard)
                 val connectionLimitMs = (System.nanoTime() - connectionLimitStartedNs) / 1_000_000
                 val prepared = withContext(Dispatchers.IO) {
                     media.remux.start(
@@ -148,8 +175,14 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
                     )
                 }
                 try {
-                    media.sessions.withLiveLease(sessionId) {
+                    media.sessions.withMediaScope(sessionId, scope) {
+                        target.guard()
                         media.mediaGrants.bindResource(sessionId, prepared.id)
+                        // Only a successful conversion replaces direct VOD reads. A no-extra-tracks
+                        // response leaves each direct player's individual seat untouched.
+                        val members = media.sessions.roomMembers(sessionId)
+                        media.proxy.beginSharedRead(members + sessionId)
+                        media.remux.retireSuperseded(prepared.id, members + sessionId + group)
                     }
                 } catch (error: Exception) {
                     if (!media.mediaGrants.hasAttachments(prepared.id)) media.remux.stop(prepared.id)

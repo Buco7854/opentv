@@ -46,6 +46,7 @@ class RuntimePlaybackLeaseCleanup : PlaybackLeaseCleanup {
     override fun shareGroupUnused(group: String) {
         val current = requireNotNull(runtime) { "Playback cleanup has not been bound" }
         current.proxy.dropShareGroup(group)
+        current.liveRelay.dropGroup(group)
         current.streamGate.release(group)
         current.remux.stopGroup(group)
     }
@@ -60,6 +61,7 @@ class RuntimePlaybackLeaseCleanup : PlaybackLeaseCleanup {
     private fun RuntimeCleanup.dropTransports(leaseId: String) {
         proxy.drop(leaseId)
         liveRelay.drop(leaseId)
+        liveRelay.dropGroup(leaseId)
         transcoder.drop(leaseId)
         streamGate.release(leaseId)
         streamGate.release(transcodeGateId(leaseId))

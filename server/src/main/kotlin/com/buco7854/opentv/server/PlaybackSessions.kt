@@ -75,6 +75,7 @@ class PlaybackSessionRegistry(
     ) {
         internal val playbackIdentity = PlaybackIdentity(contentId, sourceUrl)
         internal var commandSequence: Long = 0
+        internal var soloGeneration: Long = 0
         @Volatile internal var audioRescueActive: Boolean = false
     }
 
@@ -107,6 +108,8 @@ class PlaybackSessionRegistry(
 
     private val sessions = ConcurrentHashMap<String, Live>()
     private var startedOrder: Long = 0
+    // A lease can move between rooms while an earlier ready request is in flight.
+    private var reloadGeneration: Long = 0
     private val rooms = ConcurrentHashMap<String, Room>()
     private val memberRoom = ConcurrentHashMap<String, String>()
     // A kicked lease remains command-readable only for the notice grace; it cannot re-enter a
@@ -222,8 +225,16 @@ class PlaybackSessionRegistry(
     @Synchronized
     internal fun <T> withLiveLease(id: String, block: (Live) -> T): T {
         val live = sessions[id] ?: throw PlaybackRevokedException()
+        if (id in terminating) throw PlaybackRevokedException()
         return block(live)
     }
+
+    /** A slow provider lookup or probe may finish after a leave, kick or track change. */
+    internal fun <T> withMediaScope(id: String, expected: MediaScope, block: () -> T): T =
+        withLiveLease(id) {
+            if (mediaScope(id) != expected) throw PlaybackRevokedException()
+            block()
+        }
 
     @Synchronized
     fun update(actor: Actor, ip: String, userAgent: String, dto: SessionHeartbeatDto) {
@@ -271,18 +282,22 @@ class PlaybackSessionRegistry(
     }
 
     /** Other viewers on [selfId]'s exact playback variant - watch-together candidates. */
+    @Synchronized
     fun sameContentPeers(selfId: String, contentKey: String): List<Live> {
         if (contentKey.isBlank()) return emptyList()
         val self = sessions[selfId] ?: return emptyList()
         if (self.contentId != contentKey) return emptyList()
-        return active().filter {
-            it.id != selfId &&
-                it.id !in terminating &&
+        return active().filter { peer ->
+            val room = roomFor(peer.id)
+            peer.id != selfId &&
+                peer.id !in terminating &&
                 // Browser reloads create a replacement lease under the same auth session while
                 // the unload DELETE for the previous page is best-effort. That stale copy is the
                 // same browser, not somebody the viewer can watch together with.
-                it.authSessionId != self.authSessionId &&
-                it.playbackIdentity == self.playbackIdentity
+                peer.authSessionId != self.authSessionId &&
+                peer.playbackIdentity == self.playbackIdentity &&
+                // Another account needs the host. An own device can follow a guest.
+                (room == null || room.hostId == peer.id || peer.userId == self.userId)
         }
     }
 
@@ -352,8 +367,7 @@ class PlaybackSessionRegistry(
         }
         val now = clock.nowMs()
         pendingJoins.entries.removeIf {
-            it.value.expiresAtMs <= now ||
-                (it.value.requesterId == requesterId && it.value.targetId == admissionTarget.id)
+            it.value.expiresAtMs <= now || it.value.requesterId == requesterId
         }
         val request = PendingJoin(
             UUID.randomUUID().toString(), requesterId, admissionTarget.id,
@@ -450,6 +464,23 @@ class PlaybackSessionRegistry(
                 )
         }
 
+    /** A room may outlive its founding host, who can then start a different room. */
+    private fun createRoom(host: Live): Room {
+        val room = Room("r-${UUID.randomUUID()}", host.id, host.playbackIdentity)
+        rooms[room.id] = room
+        addMember(room, host, controls = true)
+        return room
+    }
+
+    private fun addMember(room: Room, member: Live, controls: Boolean) {
+        // An approval for a previous destination must never pull this member out again.
+        pendingJoins.entries.removeIf { it.value.requesterId == member.id }
+        room.members.add(member.id)
+        if (controls) room.controllers.add(member.id)
+        room.capabilities[member.id] = member.capabilities
+        memberRoom[member.id] = room.id
+    }
+
     /** Complete the already-authorized membership transition shared by automatic and approved joins. */
     private fun admitJoin(
         target: Live,
@@ -465,19 +496,8 @@ class PlaybackSessionRegistry(
             if (previous.id == targetRoom?.id) return false
             removeFromRoom(previous, requester.id)
         }
-        val room = targetRoom ?: Room(
-            "r-${target.id}", target.id, target.playbackIdentity,
-        ).also {
-            it.members.add(target.id)
-            it.controllers.add(target.id)
-            it.capabilities[target.id] = target.capabilities
-            rooms[it.id] = it
-            memberRoom[target.id] = it.id
-        }
-        room.members.add(requester.id)
-        if (requesterControls) room.controllers.add(requester.id)
-        room.capabilities[requester.id] = requester.capabilities
-        memberRoom[requester.id] = room.id
+        val room = targetRoom ?: createRoom(target)
+        addMember(room, requester, requesterControls)
         enqueue(
             requester.id,
             SessionCommandDto(type = "join-response", accepted = true, requestId = requestId),
@@ -529,15 +549,7 @@ class PlaybackSessionRegistry(
                 roomFor(device.id)?.let { it.id != destination?.id } == true
             }
         ) return false
-        val room = destination ?: Room(
-            "r-${anchor.id}", anchor.id, anchor.playbackIdentity,
-        ).also {
-            it.members.add(anchor.id)
-            it.controllers.add(anchor.id)
-            it.capabilities[anchor.id] = anchor.capabilities
-            rooms[it.id] = it
-            memberRoom[anchor.id] = it.id
-        }
+        val room = destination ?: createRoom(anchor)
         val addedControls = if (destination == null) {
             true
         } else {
@@ -546,10 +558,7 @@ class PlaybackSessionRegistry(
         }
         devices.forEach { device ->
             if (device.id !in room.members) {
-                room.members.add(device.id)
-                if (addedControls) room.controllers.add(device.id)
-                room.capabilities[device.id] = device.capabilities
-                memberRoom[device.id] = room.id
+                addMember(room, device, addedControls)
             }
         }
         enqueue(
@@ -650,7 +659,7 @@ class PlaybackSessionRegistry(
     @Synchronized
     internal fun mediaScope(id: String): MediaScope =
         roomFor(id)?.let { MediaScope(it.id, it.barrierGeneration) }
-            ?: MediaScope(lease(id).id, 0)
+            ?: MediaScope(id, lease(id).soloGeneration)
 
     /** Used by a room-owned upstream fetch, which may outlive the member that triggered it. */
     @Synchronized
@@ -703,9 +712,9 @@ class PlaybackSessionRegistry(
     /** Start a reload barrier: reset the ready set and have every member re-request the shared read
      *  (its audio track rides along), so nobody resumes until all are back. */
     private fun startReload(room: Room) {
-        check(room.barrierGeneration < Long.MAX_VALUE) { "Room barrier generation exhausted" }
+        check(reloadGeneration < Long.MAX_VALUE) { "Room barrier generation exhausted" }
         room.reloadTimeout?.cancel()
-        room.barrierGeneration++
+        room.barrierGeneration = ++reloadGeneration
         // A remux prepared for the previous membership/capability generation must not remain
         // usable beside the replacement. Live transitions also cut every lease-owned transport;
         // direct-play VOD deliberately retains the established member's per-member seat.
@@ -798,8 +807,7 @@ class PlaybackSessionRegistry(
         }
     }
 
-    /** Take [id] out of its room, dissolving it when only one lone member would be left,
-     *  promoting a new host if the host left, and re-broadcasting the roster otherwise. */
+    /** Leave the room, promoting a remaining member if the host left. */
     @Synchronized
     fun leaveRoom(id: String) {
         val room = roomFor(id) ?: return
@@ -810,6 +818,8 @@ class PlaybackSessionRegistry(
     // back - and only dissolves once empty. A departing host hands off to whoever remains.
     private fun removeFromRoom(room: Room, id: String) {
         val capabilitiesBefore = effectiveCapabilities(room)
+        // A solo request that started before the join cannot reclaim the new solo seat.
+        sessions[id]?.soloGeneration = room.barrierGeneration
         memberRoom.remove(id)
         room.members.remove(id)
         room.controllers.remove(id)
