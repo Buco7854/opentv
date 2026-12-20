@@ -67,35 +67,6 @@ private fun <T> serverBody(serializer: KSerializer<T>, value: T) =
     SERVER_JSON.encodeToString(serializer, value)
 
 class HubApiTest {
-    @Test
-    fun accountOperationsUseOnlySelfServiceEndpointsAndEscapeIds() = runTest {
-        val transport = FakeTransport(ok("[]"), ok("[]"), ok(""), ok(""), ok(""), ok(""))
-        val api = HubApi(transport)
-        val credentials = HubCredentials(BASE, "session")
-        api.accountSessions(credentials)
-        api.accountProgress(credentials)
-        api.revokeSession(credentials, "old?session")
-        api.removeProgress(credentials, "some/title")
-        api.revokeOtherSessions(credentials)
-        api.clearMyProgress(credentials)
-        assertEquals(listOf(
-            "GET /auth/sessions", "GET /auth/progress",
-            "DELETE /auth/sessions/old%3Fsession", "DELETE /auth/progress/some%2Ftitle",
-            "DELETE /auth/sessions", "DELETE /auth/progress",
-        ), transport.seen.map { "${it.method} ${it.url.removePrefix("$BASE/api/v1")}" })
-        assertTrue(transport.seen.all { it.headers["Authorization"] == "Bearer session" })
-        assertFailsWith<IllegalArgumentException> { api.removeProgress(credentials, "..") }
-        assertFailsWith<IllegalArgumentException> { api.revokeSession(credentials, "") }
-        assertEquals(6, transport.seen.size)
-    }
-
-    @Test
-    fun accountPropagatesPermissionFailures() = runTest {
-        val transport = FakeTransport(HttpResponseSpec(403, emptyMap(), """{"code":"forbidden"}"""))
-        assertFailsWith<HubForbiddenException> {
-            HubApi(transport).accountSessions(HubCredentials(BASE, "member"))
-        }
-    }
 
     @Test
     fun playlistDetailUsesTheNonPrivilegedPlaylistEndpoint() = runTest {

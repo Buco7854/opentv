@@ -1,7 +1,6 @@
 package com.buco7854.opentv.hub
 
 import android.content.SharedPreferences
-import com.buco7854.opentv.ui.hub.AccountSession
 import com.buco7854.opentv.core.model.HubSource
 import com.buco7854.opentv.core.net.HttpResponseSpec
 import com.buco7854.opentv.core.net.HttpTransport
@@ -33,25 +32,6 @@ class HubSessionVaultTest {
     }
 
     private val vault = HubSessionVault(FakePrefs(), cipher)
-
-    @Test
-    fun historyConfirmationCannotActAsAReplacementAccount() = runTest {
-        val requests = mutableListOf<String>()
-        val client = HubClient(
-            7, HubSource(7, "Home", "https://hub.example", addedMs = 1),
-            HubApi(HttpTransport { request ->
-                requests += request.url
-                HttpResponseSpec(200, emptyMap(), "[]")
-            }), vault,
-        )
-        client.storeToken("initial-session")
-        val session = AccountSession(client)
-        assertTrue(session.request { accountProgress(it) }.isEmpty())
-        client.storeToken("replacement-session")
-        val result = runCatching { session.request { clearMyProgress(it) } }
-        assertTrue(result.isFailure)
-        assertEquals(listOf("https://hub.example/api/v1/auth/progress"), requests)
-    }
 
     @Test
     fun queuedProgressWriteCannotUseAReplacementCredentialGeneration() = runTest {

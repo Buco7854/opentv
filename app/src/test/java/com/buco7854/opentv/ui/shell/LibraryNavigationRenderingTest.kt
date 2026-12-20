@@ -91,8 +91,6 @@ import com.buco7854.opentv.ui.home.HomeFeed
 import com.buco7854.opentv.ui.home.HomeLibrary
 import com.buco7854.opentv.ui.home.HomeShowcase
 import com.buco7854.opentv.ui.home.HomeTitle
-import com.buco7854.opentv.ui.hub.AccountNavigation
-import com.buco7854.opentv.ui.hub.AccountPage
 import com.buco7854.opentv.ui.hub.ServerAccountLinks
 import com.buco7854.opentv.ui.hub.rememberHubPageOpener
 import com.buco7854.opentv.ui.player.PendingControlRequest
@@ -151,15 +149,13 @@ class LibraryNavigationRenderingTest {
         val member = HubSource(2, "Local", "https://local.example", "one", "alex", "USER", 1)
         val admin = HubSource(3, "Cinema", "https://tv.example", "two", "alex", "ADMIN", 1)
         var opened: String? = null
-        var account: Long? = null
         render("more-fr", width = 320, height = 640) {
             MoreMenuContent(onSettings = { settings = true }, onDownloads = {}, onLog = {},
-                hubs = listOf(member, admin), activeHubId = admin.id, onOpenAccount = { account = it },
-                openBrowser = { _, url -> opened = url })
+                hubs = listOf(member, admin), activeHubId = admin.id,
+                openPage = { _, url -> opened = url })
         }.use { screen ->
             screen.tap(screen.destination("Votre compte"))
-            assertEquals(admin.id, account)
-            assertEquals(null, opened)
+            assertEquals("https://tv.example/security", opened)
             screen.tap(screen.destination("Administration"))
             assertEquals("https://tv.example/admin", opened)
             screen.tap(screen.destination("Lectures en cours"))
@@ -171,9 +167,10 @@ class LibraryNavigationRenderingTest {
         render("more-member-fr", width = 320, height = 640) {
             MoreMenuContent(onSettings = {}, onDownloads = {}, onLog = {},
                 hubs = listOf(member, admin.copy(userId = null)), activeHubId = member.id,
-                onOpenAccount = {}, openBrowser = { _, _ -> })
+                openPage = { _, url -> opened = url })
         }.use { screen ->
-            assertTrue(screen.hasText("Votre compte"))
+            screen.tap(screen.destination("Votre compte"))
+            assertEquals("https://local.example/security", opened)
             assertFalse(screen.hasText("Administration"))
             assertFalse(screen.hasText("Lectures en cours"))
         }
@@ -375,38 +372,12 @@ class LibraryNavigationRenderingTest {
 
     @Test
     @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
-    fun `personal account fits narrow phones and keeps security external`() {
-        var selected: AccountPage? = null
-        var security = false
-        render("account-fr", width = 320, height = 640) {
-            Surface(Modifier.fillMaxSize()) {
-                Column {
-                    ScreenHeader("Votre compte", {}, listOf("Cinéma · alex"))
-                    Box(Modifier.padding(horizontal = 16.dp)) {
-                        AccountNavigation({ security = true }) { selected = it }
-                    }
-                }
-            }
-        }.use { screen ->
-            listOf("Sécurité", "Appareils connectés", "Historique de lecture").forEach {
-                val bounds = screen.destination(it).boundsInRoot
-                assertTrue(bounds.left >= 0f && bounds.right <= 320f && bounds.height >= 48f)
-            }
-            screen.tap(screen.destination("Sécurité"))
-            assertTrue(security)
-            screen.tap(screen.destination("Historique de lecture"))
-            assertEquals(AccountPage.HISTORY, selected)
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
-    fun `pending history has one loading description and only back is interactive`() {
+    fun `pending rows have one loading description and only back is interactive`() {
         var back = false
-        render("history-pending-fr", width = 320, height = 640) {
+        render("server-pending-fr", width = 320, height = 640) {
             Surface(Modifier.fillMaxSize()) {
                 Column {
-                    ScreenHeader("Historique de lecture", { back = true }, listOf("Cinéma · alex"))
+                    ScreenHeader("Serveur", { back = true }, listOf("Cinéma · alex"))
                     PendingRows(3, Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
                 }
             }
@@ -421,13 +392,15 @@ class LibraryNavigationRenderingTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-television-mdpi")
-    fun `TV remote reaches both browser shortcuts in the server workspace`() {
+    fun `TV remote reaches account and admin browser shortcuts in the server workspace`() {
         val admin = HubSource(3, "Cinema", "https://tv.example/base", "two", "alex", "ADMIN", 1)
         var opened: String? = null
         render("account-tv", width = 960, height = 540, keyboard = true) {
-            ServerAccountLinks(admin, {}, { _, url -> opened = url })
+            ServerAccountLinks(admin, { _, url -> opened = url })
         }.use { screen ->
             screen.focus(screen.destination("Your account"))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals("https://tv.example/base/security", opened)
             screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
             screen.awaitFocusRing(screen.destination("Administration"))
             screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
@@ -441,18 +414,27 @@ class LibraryNavigationRenderingTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-television-mdpi")
+    fun `opening account from More leaves the QR dialog visible on TV`() {
+        checkTvHandoff("Your account", "security")
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-television-mdpi")
     fun `opening administration from More leaves the QR dialog visible on TV`() {
+        checkTvHandoff("Administration", "admin")
+    }
+
+    private fun checkTvHandoff(label: String, path: String) {
         val admin = HubSource(3, "Cinema", "https://tv.example", "two", "alex", "ADMIN", 1)
-        render("more-tv", width = 960, height = 540, keyboard = true) {
+        render("more-tv-$path", width = 960, height = 540, keyboard = true) {
             val context = androidx.compose.ui.platform.LocalContext.current
             Shadows.shadowOf(context.packageManager).setSystemFeature("android.software.leanback", true)
             MoreMenuContent(
                 onSettings = {}, onDownloads = {}, onLog = {}, hubs = listOf(admin),
-                activeHubId = admin.id, onOpenAccount = { error("Expected a browser handoff") },
-                openBrowser = rememberHubPageOpener(),
+                activeHubId = admin.id, openPage = rememberHubPageOpener(),
             )
         }.use { screen ->
-            screen.focus(screen.destination("Administration"))
+            screen.focus(screen.destination(label))
             screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
             screen.refresh()
             val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
@@ -460,7 +442,7 @@ class LibraryNavigationRenderingTest {
             val window = checkNotNull(dialog.window)
             val root = views(window.decorView).filterIsInstance<RootForTest>().single().semanticsOwner.rootSemanticsNode
             assertTrue(screen.nodes(root).any {
-                it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == "https://tv.example/admin" } == true
+                it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == "https://tv.example/$path" } == true
             })
         }
     }

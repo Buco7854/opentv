@@ -3,8 +3,6 @@ package com.buco7854.opentv.hub
 import com.buco7854.opentv.contract.AuthCapabilitiesDto
 import com.buco7854.opentv.contract.AuthFlowDto
 import com.buco7854.opentv.contract.AccountInfoDto
-import com.buco7854.opentv.contract.AccountProgressDto
-import com.buco7854.opentv.contract.AuthSessionDto
 import com.buco7854.opentv.contract.ChannelDto
 import com.buco7854.opentv.contract.MetadataDto
 import com.buco7854.opentv.contract.ChannelDecorationRequestDto
@@ -129,28 +127,6 @@ class HubApi(
 
     suspend fun me(credentials: HubCredentials): CurrentUserDto =
         get(credentials, HubEndpoints.me(credentials.baseUrl), CurrentUserDto.serializer())
-
-    suspend fun accountSessions(c: HubCredentials) =
-        getList(c, HubEndpoints.accountSessions(c.baseUrl), AuthSessionDto.serializer())
-
-    suspend fun revokeSession(c: HubCredentials, id: String) {
-        send(c, "DELETE", HubEndpoints.accountSession(c.baseUrl, id), null)
-    }
-
-    suspend fun revokeOtherSessions(c: HubCredentials) {
-        send(c, "DELETE", HubEndpoints.accountSessions(c.baseUrl), null)
-    }
-
-    suspend fun accountProgress(c: HubCredentials) =
-        getList(c, HubEndpoints.accountProgress(c.baseUrl), AccountProgressDto.serializer())
-
-    suspend fun removeProgress(c: HubCredentials, contentId: String) {
-        send(c, "DELETE", HubEndpoints.progressEntry(c.baseUrl, contentId), null)
-    }
-
-    suspend fun clearMyProgress(c: HubCredentials) {
-        send(c, "DELETE", HubEndpoints.accountProgress(c.baseUrl), null)
-    }
 
     suspend fun logout(credentials: HubCredentials) {
         postNoContent(credentials, HubEndpoints.logout(credentials.baseUrl), LogoutRequestDto.serializer(), LogoutRequestDto())

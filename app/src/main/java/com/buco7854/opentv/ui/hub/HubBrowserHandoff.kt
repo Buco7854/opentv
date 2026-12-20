@@ -11,7 +11,7 @@ import com.buco7854.opentv.hub.HubEndpoints
 /**
  * What happened when the app tried to hand a hub page to a browser.
  *
- * Account security and server administration use the server’s own pages.
+ * Account management and server administration use the server’s own pages.
  */
 sealed interface HandoffResult {
     /** A browser took the page; nothing more to show. */

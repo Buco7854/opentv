@@ -62,16 +62,14 @@ Open **More** and check the server name. Switching accounts here leaves your
 current playlist selected. You can also reach the same controls through
 **Manage playlists and servers → Connected servers** in the playlist selector.
 
-- **Your account** shows watch history and signed-in devices. Remove a saved
-  position, clear your history or sign out other devices while keeping this one.
-  Password, passkey and two-step verification settings open on the server’s
-  website. On a TV, scan the QR code with your phone.
-- Administrators can open **Administration** and **Now watching** in the
-  server’s web interface. On Android TV or a device without a browser, scan
-  the QR code with your phone. The browser has its own sign-in session.
+- **Your account** opens the server’s website to manage security, watch
+  progress and signed-in devices.
+- Administrators also have shortcuts to **Administration** and **Now watching**.
 
-These controls use the selected server account. Local playlists, device settings
-and local downloads work independently of a server.
+On Android TV or a device without a browser, scan the QR code with your phone.
+The browser has its own session. Check which account is signed in there before
+making changes. Local playlists, device settings and local downloads work
+independently of a server.
 
 ## Watching
 

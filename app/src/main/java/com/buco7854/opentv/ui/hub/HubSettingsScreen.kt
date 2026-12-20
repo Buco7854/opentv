@@ -71,7 +71,6 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HubSettingsScreen(
-    onOpenAccount: (Long) -> Unit,
     hubId: Long,
     onBack: () -> Unit,
     onRemoved: () -> Unit,
@@ -167,7 +166,7 @@ internal fun HubSettingsScreen(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SectionTitle(stringResource(R.string.management_account))
-                            ServerAccountLinks(hub, onOpenAccount, openBrowser)
+                            ServerAccountLinks(hub, openBrowser)
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -361,7 +360,6 @@ internal fun rememberHubPageOpener(): (HubSource, String) -> Unit {
 @Composable
 internal fun ServerAccountLinks(
     hub: HubSource,
-    onOpenAccount: (Long) -> Unit,
     openBrowser: (HubSource, String) -> Unit,
     compact: Boolean = false,
 ) {
@@ -371,7 +369,8 @@ internal fun ServerAccountLinks(
                 icon = Icons.Outlined.Person,
                 title = stringResource(R.string.hub_open_account),
                 description = if (compact) null else stringResource(R.string.hub_open_account_description),
-                onClick = { onOpenAccount(hub.id) },
+                external = true,
+                onClick = { openBrowser(hub, HubEndpoints.webSecurity(hub.baseUrl)) },
             )
             if (hub.canAdminister) {
                 HorizontalDivider()

@@ -34,16 +34,6 @@ object HubEndpoints {
     fun linkPoll(base: String) = api(base, "/auth/link/poll")
     fun linkCancel(base: String) = api(base, "/auth/link/cancel")
     fun me(base: String) = api(base, "/auth/me")
-    fun accountSessions(base: String) = api(base, "/auth/sessions")
-    fun accountSession(base: String, id: String) = accountSessions(base) + "/" + accountSegment(id)
-    fun accountProgress(base: String) = api(base, "/auth/progress")
-    fun progressEntry(base: String, id: String) = accountProgress(base) + "/" + accountSegment(id)
-
-    private fun accountSegment(id: String): String {
-        require(id.isNotBlank() && id != "." && id != "..")
-        return Urls.encodePathSegment(id)
-    }
-
     fun logout(base: String) = api(base, "/auth/logout")
 
     // Catalog (server-paged; query built via [listing])
