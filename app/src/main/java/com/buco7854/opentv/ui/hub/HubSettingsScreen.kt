@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material3.CircularProgressIndicator
+import com.buco7854.opentv.ui.components.PendingRows
 import com.buco7854.opentv.source.SourceId
 import com.buco7854.opentv.source.catalogRead
 import com.buco7854.opentv.ui.home.CatalogSourceEntry
@@ -71,7 +71,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HubSettingsScreen(
-    openPage: (HubSource, HubArea) -> Unit,
+    onOpenAccount: (Long) -> Unit,
     hubId: Long,
     onBack: () -> Unit,
     onRemoved: () -> Unit,
@@ -139,7 +139,7 @@ internal fun HubSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 if (!workspace.sourceLoaded) {
-                    CircularProgressIndicator()
+                    PendingRows(count = 2)
                 } else if (hub == null) {
                     Text(stringResource(R.string.management_server_removed), style = MaterialTheme.typography.bodyLarge)
                     OtvTextButton(onClick = onBack) { Text(stringResource(R.string.common_back)) }
@@ -167,7 +167,7 @@ internal fun HubSettingsScreen(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SectionTitle(stringResource(R.string.management_account))
-                            ServerAccountLinks(hub, openPage)
+                            ServerAccountLinks(hub, onOpenAccount, openBrowser)
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -306,10 +306,7 @@ internal fun ServerPlaylistSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.management_server_playlists))
         Text(stringResource(R.string.management_server_playlists_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.loading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodyMedium)
-        }
+        if (state.loading && state.playlists.isEmpty()) PendingRows(count = 2, compact = true)
         if (state.failed) {
             Text(stringResource(R.string.management_playlists_failed), style = MaterialTheme.typography.bodyMedium)
             OtvTextButton(onClick = onRetry) { Text(stringResource(R.string.hub_retry)) }
@@ -362,14 +359,19 @@ internal fun rememberHubPageOpener(): (HubSource, String) -> Unit {
 }
 
 @Composable
-internal fun ServerAccountLinks(hub: HubSource, openPage: (HubSource, HubArea) -> Unit, compact: Boolean = false) {
+internal fun ServerAccountLinks(
+    hub: HubSource,
+    onOpenAccount: (Long) -> Unit,
+    openBrowser: (HubSource, String) -> Unit,
+    compact: Boolean = false,
+) {
     Card(Modifier.fillMaxWidth()) {
         Column {
             DestinationRow(
                 icon = Icons.Outlined.Person,
                 title = stringResource(R.string.hub_open_account),
                 description = if (compact) null else stringResource(R.string.hub_open_account_description),
-                onClick = { openPage(hub, HubArea.ACCOUNT) },
+                onClick = { onOpenAccount(hub.id) },
             )
             if (hub.canAdminister) {
                 HorizontalDivider()
@@ -377,14 +379,16 @@ internal fun ServerAccountLinks(hub: HubSource, openPage: (HubSource, HubArea) -
                     icon = Icons.Outlined.AdminPanelSettings,
                     title = stringResource(R.string.hub_open_admin),
                     description = if (compact) null else stringResource(R.string.hub_open_admin_description),
-                    onClick = { openPage(hub, HubArea.ADMIN) },
+                    external = true,
+                    onClick = { openBrowser(hub, HubEndpoints.webAdmin(hub.baseUrl)) },
                 )
                 HorizontalDivider()
                 DestinationRow(
                     icon = Icons.Outlined.Devices,
                     title = stringResource(R.string.hub_open_sessions),
                     description = null,
-                    onClick = { openPage(hub, HubArea.PLAYBACK) },
+                    external = true,
+                    onClick = { openBrowser(hub, HubEndpoints.webSessions(hub.baseUrl)) },
                 )
             }
         }

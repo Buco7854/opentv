@@ -218,7 +218,6 @@
         <item quantity="one">%1$d season</item>
         <item quantity="other">%1$d seasons</item>
     </plurals>
-    <string name="details_loading_episodes">Loading episodes…</string>
     <string name="details_no_episodes">No episodes to show for this series. If its playlist is being refreshed, they will come back when that finishes.</string>
 
     <!-- Settings -->
@@ -419,6 +418,9 @@
     <string name="watch_together_dont_join">Don\'t join</string>
     <string name="watch_together_your_other_device">Your other device</string>
     <string name="watch_together_you">You</string>
+    <string name="watch_together_participants">Participants · %1$d</string>
+    <string name="watch_together_join_request">Wants to join the room</string>
+    <string name="watch_together_control_request">Wants to control playback</string>
     <string name="watch_together_host">Host</string>
     <string name="watch_together_controller">Controller</string>
     <string name="watch_together_viewer">Viewer</string>

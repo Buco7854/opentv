@@ -469,6 +469,21 @@ class WatchTogetherCoordinatorTest {
     }
 
     @Test
+    fun rosterRefreshKeepsOnlyOutstandingViewerControlRequests() = runTest {
+        val coordinator = coordinator(FakeWatchTogetherHub(), FakeWatchTogetherPlayer())
+        val host = RoomMemberDto("self", "Me", host = true, controller = true)
+        val guest = RoomMemberDto("guest", "Guest", host = false, controller = false)
+        fun roster() = command(type = "room-state", members = listOf(host, guest))
+        coordinator.handleCommand(roster())
+        coordinator.handleCommand(command(type = "control-request", peerId = guest.id))
+        coordinator.handleCommand(command(type = "control-request", peerId = "departed"))
+        coordinator.handleCommand(roster())
+        assertEquals(guest.id, coordinator.state.value.controlRequests.single().peerId)
+        coordinator.handleCommand(command(type = "room-state", members = listOf(host, guest.copy(controller = true))))
+        assertTrue(coordinator.state.value.controlRequests.isEmpty())
+    }
+
+    @Test
     fun roomStateReplacesTheRosterOnReconnect() = runTest {
         val coordinator = coordinator(FakeWatchTogetherHub(), FakeWatchTogetherPlayer())
         coordinator.handleCommand(

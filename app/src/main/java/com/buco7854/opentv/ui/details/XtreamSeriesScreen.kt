@@ -3,7 +3,6 @@ package com.buco7854.opentv.ui.details
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.CircularProgressIndicator
+import com.buco7854.opentv.ui.components.PendingRows
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -137,12 +136,7 @@ fun XtreamSeriesScreen(
             null -> Unit
         }
         if (state.loading && detail == null) {
-            androidx.compose.foundation.layout.Box(
-                Modifier.padding(padding).fillMaxSize(),
-                contentAlignment = androidx.compose.ui.Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-            }
+            DetailPending(Modifier.padding(padding))
             return@Scaffold
         }
         LazyColumn(
@@ -150,30 +144,30 @@ fun XtreamSeriesScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
         ) {
             item {
-                Poster(series?.imageUrl, Icons.Outlined.VideoLibrary)
-                Spacer(Modifier.height(18.dp))
-                Text(series?.title.orEmpty(), style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    series?.group?.let { Pill(it) }
-                    series?.rating?.let { Pill("★ %.1f".format(it)) }
-                    if (episodes.isNotEmpty()) {
-                        Pill(
-                            pluralStringResource(
-                                R.plurals.details_episode_count,
-                                state.episodeTotal,
-                                state.episodeTotal,
-                            ),
+                DetailHeader(artwork = { Poster(series?.imageUrl, Icons.Outlined.VideoLibrary) }) {
+                    Text(series?.title.orEmpty(), style = MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.height(10.dp))
+                    DetailTags {
+                        series?.group?.let { Pill(it) }
+                        series?.rating?.let { Pill("★ %.1f".format(it)) }
+                        if (episodes.isNotEmpty()) {
+                            Pill(
+                                pluralStringResource(
+                                    R.plurals.details_episode_count,
+                                    state.episodeTotal,
+                                    state.episodeTotal,
+                                ),
+                            )
+                        }
+                    }
+                    series?.genre?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                series?.genre?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 detail?.description?.let {
                     Spacer(Modifier.height(12.dp))
@@ -197,11 +191,7 @@ fun XtreamSeriesScreen(
                 }
                 Spacer(Modifier.height(18.dp))
                 when {
-                    state.loading && episodes.isEmpty() -> Text(
-                        stringResource(R.string.details_loading_episodes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    state.loading && episodes.isEmpty() -> PendingRows(3, compact = true)
                     showsNoEpisodes(state.loading, episodes.size, state.episodeTotal) ->
                         NoEpisodes(viewModel::retry)
                     seasons.isNotEmpty() -> {

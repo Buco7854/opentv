@@ -88,12 +88,7 @@ fun AccountScreen(source: SourceId, onBack: () -> Unit) {
         contentWindowInsets = WindowInsets(0.dp),
     ) { padding ->
         when {
-            state.loading -> Box(
-                Modifier.padding(padding).fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-            }
+            state.loading -> com.buco7854.opentv.ui.components.PendingRows(3, Modifier.padding(padding).padding(20.dp))
 
             !state.hasProviderAccount -> Column(Modifier.padding(padding)) {
                 EmptyState(

@@ -3,22 +3,31 @@ package com.buco7854.opentv.ui.player
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -26,8 +35,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -36,7 +49,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,8 +62,11 @@ import com.buco7854.opentv.contract.WatchIntentPeer
 import com.buco7854.opentv.ui.components.OtvButton
 import com.buco7854.opentv.ui.components.OtvTextButton
 import com.buco7854.opentv.ui.components.OtvTonalButton
-import com.buco7854.opentv.ui.components.QualityBadge
-import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
+import com.buco7854.opentv.ui.components.ScreenTitle
+import com.buco7854.opentv.ui.components.focusHighlight
+import com.buco7854.opentv.ui.components.isTelevision
+import com.buco7854.opentv.ui.theme.NavigationAccent
+import com.buco7854.opentv.ui.theme.ViewingAccent
 import kotlinx.coroutines.delay
 
 internal data class WatchTogetherActions(
@@ -69,200 +88,174 @@ internal fun WatchTogetherSheet(
     actions: WatchTogetherActions,
     onDismiss: () -> Unit,
 ) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 520.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        WatchTogetherContent(state, actions)
+    }
+}
+
+@Composable
+internal fun WatchTogetherContent(state: WatchTogetherState, actions: WatchTogetherActions) {
     val initialFocusRequester = remember { FocusRequester() }
+    var expandedId by remember(state.selfId, state.isHost) { mutableStateOf<String?>(null) }
     val manageableMember = state.members.firstOrNull {
         state.isHost && it.id != state.selfId && !it.host
     }
     val firstTarget = when {
         state.duplicateRefused -> "close"
         !state.inRoom && state.peers.isNotEmpty() -> "peer:${state.peers.first().id}"
-        manageableMember != null -> "member:${manageableMember.id}"
         state.joinRequests.isNotEmpty() -> "join:${state.joinRequests.first().requestId}"
         state.controlRequests.isNotEmpty() -> "control:${state.controlRequests.first().peerId}"
+        manageableMember != null -> "member:${manageableMember.id}"
         state.inRoom && !state.canControl -> "request-control"
         state.inRoom -> "leave"
         state.choosing -> "watch-alone"
         else -> null
     }
-    if (firstTarget != null) {
-        RequestInitialFocusOnTv(initialFocusRequester, firstTarget)
+    if (firstTarget != null && isTelevision()) {
+        LaunchedEffect(firstTarget) {
+            // The sheet's focus targets become available after its first layout.
+            withFrameNanos { }
+            initialFocusRequester.requestFocus()
+        }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    Column(
+        Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                stringResource(R.string.watch_together_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
+        ScreenTitle(stringResource(R.string.watch_together_title), Modifier.padding(bottom = 4.dp))
 
-            if (state.duplicateRefused) {
-                Text(
-                    stringResource(R.string.watch_together_duplicate_refused),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+        if (state.duplicateRefused) {
+            Text(
+                stringResource(R.string.watch_together_duplicate_refused),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (!state.duplicateRefused && !state.inRoom && state.peers.isNotEmpty()) {
+            Text(
+                // A required join is not an invitation: nothing plays here unless it is
+                // accepted, so the wording has to say that rather than merely offer.
+                stringResource(
+                    if (state.requiresJoin) {
+                        R.string.watch_together_duplicate_required
+                    } else {
+                        R.string.watch_together_offer
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.peers.forEach { peer ->
+                WatchPeerRow(
+                    name = peerDisplayName(
+                        peer,
+                        stringResource(R.string.watch_together_your_other_device),
+                    ),
+                    actionLabel = stringResource(R.string.watch_together_join),
+                    onAction = { actions.onJoin(peer.id) },
+                    modifier = Modifier.roomFocus(initialFocusRequester.takeIf { firstTarget == "peer:${peer.id}" }),
                 )
             }
-            if (!state.duplicateRefused && !state.inRoom && state.peers.isNotEmpty()) {
+        }
+        if (state.choosing && !state.duplicateRefused) {
+            OtvTonalButton(
+                onClick = actions.onWatchAlone,
+                enabled = !state.transitioning,
+                modifier = Modifier.fillMaxWidth().roomFocus(initialFocusRequester.takeIf { firstTarget == "watch-alone" }),
+            ) {
                 Text(
-                    // A required join is not an invitation: nothing plays here unless it is
-                    // accepted, so the wording has to say that rather than merely offer.
                     stringResource(
                         if (state.requiresJoin) {
-                            R.string.watch_together_duplicate_required
+                            R.string.watch_together_dont_join
                         } else {
-                            R.string.watch_together_offer
+                            R.string.watch_together_watch_alone
                         },
                     ),
-                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        if (state.duplicateRefused) {
+            OtvTonalButton(
+                onClick = actions.onClose,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(initialFocusRequester),
+            ) {
+                Text(stringResource(R.string.common_close))
+            }
+        }
+
+        state.joinRequests.forEach { request ->
+            RoomRequest(
+                name = request.peerName,
+                description = stringResource(R.string.watch_together_join_request),
+                positiveLabel = stringResource(R.string.watch_together_accept),
+                focus = initialFocusRequester.takeIf { firstTarget == "join:${request.requestId}" },
+                onAnswer = { actions.onAnswerJoin(request.requestId, it) },
+            )
+        }
+        state.controlRequests.forEach { request ->
+            RoomRequest(
+                name = request.peerName,
+                description = stringResource(R.string.watch_together_control_request),
+                positiveLabel = stringResource(R.string.watch_together_allow),
+                focus = initialFocusRequester.takeIf { firstTarget == "control:${request.peerId}" },
+                onAnswer = { actions.onAnswerControl(request.peerId, it) },
+            )
+        }
+        if (state.inRoom) {
+            Row(
+                Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Group, null, Modifier.size(18.dp), tint = NavigationAccent)
+                Text(
+                    stringResource(R.string.watch_together_participants, state.members.size),
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                state.peers.forEach { peer ->
-                    WatchPeerRow(
-                        name = peerDisplayName(
-                            peer,
-                            stringResource(R.string.watch_together_your_other_device),
-                        ),
-                        actionLabel = stringResource(R.string.watch_together_join),
-                        onAction = { actions.onJoin(peer.id) },
-                        modifier = if (firstTarget == "peer:${peer.id}") {
-                            Modifier.focusRequester(initialFocusRequester)
-                        } else {
-                            Modifier
-                        },
-                    )
-                }
             }
-            if (state.choosing && !state.duplicateRefused) {
-                OtvTonalButton(
-                    onClick = actions.onWatchAlone,
-                    enabled = !state.transitioning,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (firstTarget == "watch-alone") {
-                                Modifier.focusRequester(initialFocusRequester)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) {
-                    Text(
-                        stringResource(
-                            if (state.requiresJoin) {
-                                R.string.watch_together_dont_join
-                            } else {
-                                R.string.watch_together_watch_alone
-                            },
-                        ),
-                    )
-                }
-            }
-            if (state.duplicateRefused) {
-                OtvTonalButton(
-                    onClick = actions.onClose,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(initialFocusRequester),
-                ) {
-                    Text(stringResource(R.string.common_close))
-                }
-            }
-
-            state.members.forEach { member ->
-                RoomMemberRow(
-                    member = member,
-                    isSelf = member.id == state.selfId,
-                    canManage = state.isHost && member.id != state.selfId && !member.host,
-                    onSetControl = { grant -> actions.onSetControl(member.id, grant) },
-                    onKick = { actions.onKick(member.id) },
-                    requestInitialFocus = firstTarget == "member:${member.id}",
-                    initialFocusRequester = initialFocusRequester,
-                )
-            }
-
-            state.joinRequests.forEach { request ->
-                HorizontalDivider()
-                Text(
-                    stringResource(
-                        R.string.watch_together_wants_join,
-                        request.peerName.ifBlank { stringResource(R.string.watch_together_someone) },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                RoomActionRow(
-                    negativeLabel = stringResource(R.string.watch_together_decline),
-                    positiveLabel = stringResource(R.string.watch_together_accept),
-                    onNegative = { actions.onAnswerJoin(request.requestId, false) },
-                    onPositive = { actions.onAnswerJoin(request.requestId, true) },
-                    requestInitialFocus = firstTarget == "join:${request.requestId}",
-                    initialFocusRequester = initialFocusRequester,
-                )
-            }
-
-            state.controlRequests.forEach { request ->
-                HorizontalDivider()
-                Text(
-                    stringResource(
-                        R.string.watch_together_wants_control,
-                        request.peerName.ifBlank { stringResource(R.string.watch_together_someone) },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                RoomActionRow(
-                    negativeLabel = stringResource(R.string.watch_together_decline),
-                    positiveLabel = stringResource(R.string.watch_together_allow),
-                    onNegative = { actions.onAnswerControl(request.peerId, false) },
-                    onPositive = { actions.onAnswerControl(request.peerId, true) },
-                    requestInitialFocus = firstTarget == "control:${request.peerId}",
-                    initialFocusRequester = initialFocusRequester,
-                )
-            }
-
-            if (state.inRoom) {
-                Spacer(Modifier.height(4.dp))
-                if (!state.canControl) {
-                    OtvTonalButton(
-                        onClick = actions.onRequestControl,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (firstTarget == "request-control") {
-                                    Modifier.focusRequester(initialFocusRequester)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    ) {
-                        Text(stringResource(R.string.watch_together_request_control))
+            Column {
+                state.members.forEachIndexed { index, member ->
+                    key(member.id) {
+                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        RoomMemberRow(
+                            member = member,
+                            isSelf = member.id == state.selfId,
+                            canManage = state.isHost && member.id != state.selfId && !member.host,
+                            expanded = expandedId == member.id,
+                            onExpand = { expandedId = if (it) member.id else null },
+                            actions = actions,
+                            focus = initialFocusRequester.takeIf { firstTarget == "member:${member.id}" },
+                        )
                     }
                 }
-                OtvTextButton(
-                    onClick = actions.onLeave,
-                    enabled = !state.transitioning,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (firstTarget == "leave") {
-                                Modifier.focusRequester(initialFocusRequester)
-                            } else {
-                                Modifier
-                            },
-                        ),
+            }
+            if (!state.canControl) {
+                OtvTonalButton(
+                    onClick = actions.onRequestControl,
+                    modifier = Modifier.fillMaxWidth().roomFocus(initialFocusRequester.takeIf { firstTarget == "request-control" }),
                 ) {
-                    Text(stringResource(R.string.watch_together_leave))
+                    Text(stringResource(R.string.watch_together_request_control))
                 }
+            }
+            OtvTextButton(
+                onClick = actions.onLeave,
+                enabled = !state.transitioning,
+                modifier = Modifier.fillMaxWidth().roomFocus(initialFocusRequester.takeIf { firstTarget == "leave" }),
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.watch_together_leave), Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -283,6 +276,7 @@ private fun WatchPeerRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        RoomAvatar(name)
         Text(
             name,
             modifier = Modifier.weight(1f),
@@ -299,108 +293,139 @@ private fun WatchPeerRow(
 }
 
 @Composable
-private fun RoomMemberRow(
-    member: RoomMemberDto,
-    isSelf: Boolean,
-    canManage: Boolean,
-    onSetControl: (Boolean) -> Unit,
-    onKick: () -> Unit,
-    requestInitialFocus: Boolean,
-    initialFocusRequester: FocusRequester,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                MaterialTheme.colorScheme.surfaceContainer,
-                RoundedCornerShape(12.dp),
-            )
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+private fun RoomAvatar(name: String, host: Boolean = false, self: Boolean = false) {
+    val tint = if (host) NavigationAccent else ViewingAccent
+    Box(
+        Modifier.size(36.dp).background(tint.copy(alpha = .14f), CircleShape).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                if (isSelf) stringResource(R.string.watch_together_you) else member.name,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            QualityBadge(
-                stringResource(
-                    when {
-                        member.host -> R.string.watch_together_host
-                        member.controller -> R.string.watch_together_controller
-                        else -> R.string.watch_together_viewer
-                    },
-                ),
-            )
-        }
-        if (canManage) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                OtvTextButton(
-                    onClick = { onSetControl(!member.controller) },
-                    modifier = if (requestInitialFocus) {
-                        Modifier.focusRequester(initialFocusRequester)
-                    } else {
-                        Modifier
-                    },
-                ) {
-                    Text(
-                        stringResource(
-                            if (member.controller) {
-                                R.string.watch_together_revoke_control
-                            } else {
-                                R.string.watch_together_grant_control
-                            },
-                        ),
-                    )
-                }
-                OtvTextButton(
-                    onClick = onKick,
-                    danger = true,
-                ) {
-                    Text(stringResource(R.string.watch_together_kick))
-                }
-            }
+        if (self || name.isBlank()) {
+            Icon(Icons.Outlined.Person, null, Modifier.size(21.dp), tint)
+        } else {
+            val initial = name.trimStart().let { it.substring(0, it.offsetByCodePoints(0, 1)) }
+            Text(initial.uppercase(), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun RoomActionRow(
-    negativeLabel: String,
+private fun RoomRequest(
+    name: String,
+    description: String,
     positiveLabel: String,
-    onNegative: () -> Unit,
-    onPositive: () -> Unit,
-    requestInitialFocus: Boolean,
-    initialFocusRequester: FocusRequester,
+    focus: FocusRequester?,
+    onAnswer: (Boolean) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        OtvTextButton(
-            onClick = onNegative,
-            modifier = if (requestInitialFocus) {
-                Modifier.focusRequester(initialFocusRequester)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoomAvatar(name)
+            Column {
+                Text(name.ifBlank { stringResource(R.string.watch_together_someone) },
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth.value < 210 * LocalDensity.current.fontScale
+            val buttons: @Composable (Modifier) -> Unit = { button ->
+                OtvTonalButton(onClick = { onAnswer(false) }, modifier = button) {
+                    Text(stringResource(R.string.watch_together_decline))
+                }
+                OtvButton(onClick = { onAnswer(true) }, modifier = button.roomFocus(focus)) {
+                    Text(positiveLabel)
+                }
+            }
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
             } else {
-                Modifier
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { buttons(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+private fun Modifier.roomFocus(focus: FocusRequester?) = if (focus != null) focusRequester(focus) else this
+
+@Composable
+private fun RoomMemberRow(
+    member: RoomMemberDto,
+    isSelf: Boolean,
+    canManage: Boolean,
+    expanded: Boolean,
+    onExpand: (Boolean) -> Unit,
+    actions: WatchTogetherActions,
+    focus: FocusRequester?,
+) {
+    val role = stringResource(
+        when {
+            member.host -> R.string.watch_together_host
+            member.controller -> R.string.watch_together_controller
+            else -> R.string.watch_together_viewer
+        },
+    )
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    val trigger = remember { FocusRequester() }
+    val television = isTelevision()
+    fun collapse() {
+        if (television) trigger.requestFocus()
+        onExpand(false)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RoomAvatar(member.name, member.host, isSelf)
+        Text(
+            if (isSelf) stringResource(R.string.watch_together_you) else member.name,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val target = if (canManage) {
+            Modifier.roomFocus(focus).focusRequester(trigger).focusHighlight(shape)
+                .clickable(role = Role.Button) { onExpand(!expanded) }
+                .semantics { contentDescription = "${member.name}, $role" }
+                .heightIn(min = 48.dp)
+        } else Modifier
+        Box(target, contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.background(if (canManage) colors.surfaceContainerHighest else Color.Transparent, shape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(role, style = MaterialTheme.typography.labelMedium,
+                    color = if (member.host) NavigationAccent else if (canManage) colors.onSurface else colors.onSurfaceVariant)
+                if (canManage) Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    null, Modifier.size(18.dp))
+            }
+        }
+    }
+    if (canManage && expanded) {
+        OtvTonalButton(
+            onClick = {
+                collapse()
+                actions.onSetControl(member.id, !member.controller)
             },
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(negativeLabel)
+            Text(stringResource(if (member.controller) R.string.watch_together_revoke_control else R.string.watch_together_grant_control))
         }
-        OtvButton(
-            onClick = onPositive,
-        ) {
-            Text(positiveLabel)
-        }
+        OtvTextButton(
+            onClick = {
+                collapse()
+                actions.onKick(member.id)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            danger = true,
+        ) { Text(stringResource(R.string.watch_together_kick)) }
     }
 }
 
@@ -491,7 +516,7 @@ internal fun WatchTogetherNoticeOverlay(notice: WatchTogetherNotice) {
 
 @Composable
 internal fun WatchTogetherLoadingOverlay() {
-    Box(Modifier.fillMaxWidth().padding(top = 72.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 72.dp), contentAlignment = Alignment.TopCenter) {
         Surface(
             color = Color.Black.copy(alpha = 0.75f),
             contentColor = Color.White,
@@ -503,11 +528,11 @@ internal fun WatchTogetherLoadingOverlay() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 CircularProgressIndicator(
-                    modifier = Modifier.height(24.dp),
+                    modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp,
-                    color = Color.White,
+                    color = ViewingAccent,
                 )
-                Text(stringResource(R.string.watch_together_syncing))
+                Text(stringResource(R.string.watch_together_syncing), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

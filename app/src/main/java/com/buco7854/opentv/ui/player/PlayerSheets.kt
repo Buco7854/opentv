@@ -18,7 +18,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import com.buco7854.opentv.ui.components.ScreenTitle
+import com.buco7854.opentv.ui.theme.NavigationAccent
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -117,7 +124,8 @@ internal fun TrackSheet(
             Modifier
         }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = 520.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -173,7 +181,8 @@ internal fun HubAudioTrackSheet(
     if (tracks.names.isNotEmpty()) {
         RequestInitialFocusOnTv(initialFocusRequester, tracks.names)
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = 520.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -309,16 +318,11 @@ internal fun PlayerGuideSheet(
 
 @Composable
 private fun SheetHeading(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(bottom = 6.dp),
-    )
+    ScreenTitle(text, Modifier.padding(bottom = 12.dp))
 }
 
 @Composable
-private fun TrackOption(
+internal fun TrackOption(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
@@ -327,17 +331,19 @@ private fun TrackOption(
     Row(
         modifier
             .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .then(if (selected) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(10.dp)) else Modifier)
             .focusHighlight(RoundedCornerShape(10.dp))
             .selectable(
                 selected = selected,
                 onClick = onClick,
                 role = Role.RadioButton,
             )
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 10.dp, horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(22.dp), tint = NavigationAccent)
     }
 }
 

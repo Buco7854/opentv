@@ -974,7 +974,7 @@
     --c-scrim: rgba(0, 0, 0, 0.45);
     --shadow-float: 0 8px 30px rgba(0, 0, 0, 0.5);
   }
-  .player-frame.chrome-hidden { cursor: none; }
+  .player-frame.chrome-hidden:not(:has(.sheet)) { cursor: none; }
   .player-frame video { @apply size-full bg-black object-contain; }
   .player-frame video.zoom { @apply object-cover; }
   .player-frame video.stretch { @apply object-fill; }
@@ -1011,7 +1011,7 @@
   }
   .player-ui .title-block .s { @apply truncate text-white/60; font: var(--type-body-small); }
   /* Circular state layer matching the Android IconButton ripple. */
-  .player-ui .icon-btn, .player-choose-close .icon-btn { @apply size-11 rounded-full text-white; }
+  .player-ui .icon-btn { @apply size-11 rounded-full text-white; }
   .player-ui .icon-btn .icon { @apply size-6; }
   .player-ui .icon-btn:active { background: rgba(255, 255, 255, 0.22); }
   @media (hover: hover) { .player-ui .icon-btn:hover { background: rgba(255, 255, 255, 0.1); } }
@@ -1054,13 +1054,40 @@
     background: #34D399;
     --tw-ring-color: rgba(0, 0, 0, 0.6);
   }
-  .watch-row { @apply flex items-center gap-2 py-1.5; }
-  .watch-chip {
-    @apply inline-flex h-8 shrink-0 items-center rounded-lg px-3 text-on-surface-variant;
-    background: var(--c-input);
+  .sheet:has(.watch-title) { max-height: min(680px, 90dvh); }
+  /* The player stays dark even when the library follows the light theme. */
+  .player-frame .sheet:has(.watch-title) {
+    --accent-warm: #FF885D;
+    --c-accent: #8FA8FF;
+    --c-input: rgba(255, 255, 255, 0.09);
+  }
+  .sheet:has(.watch-title) .sheet-close { display: flex; margin: -4px -6px -4px 0; }
+  .sheet:has(.watch-title) .sheet-body { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .watch-row { @apply flex min-h-[60px] items-center gap-3 py-1.5; }
+  .watch-member + .watch-member { border-top: 1px solid var(--c-hairline); }
+  .watch-avatar {
+    @apply grid size-9 shrink-0 place-items-center rounded-full;
+    color: var(--c-accent);
+    background: color-mix(in srgb, currentColor 14%, transparent);
     font: var(--type-label-large);
   }
-  .watch-act { @apply shrink-0 px-2 py-1; }
+  .watch-avatar .icon { @apply size-5; }
+  .watch-host, .watch-count .icon { color: var(--accent-warm); }
+  .watch-count {
+    @apply mt-2 mb-2 flex items-center gap-2 text-on-surface-variant;
+    font: var(--type-label-large);
+  }
+  .watch-count .icon { @apply size-[18px]; }
+  .watch-request { @apply mb-4 rounded-2xl p-3.5; background: var(--c-press); }
+  .watch-request .btn { @apply min-h-12 h-auto px-2; }
+  .watch-role { @apply shrink-0 px-2.5 text-sm; }
+  button.watch-role {
+    @apply inline-flex min-h-11 items-center gap-1 rounded-xl font-medium;
+    background: var(--c-input);
+  }
+  .watch-role .icon { @apply size-[18px]; }
+  .watch-actions { @apply grid gap-1 pb-1; }
+  .watch-footer { @apply mt-3 grid justify-items-center gap-2; }
 
   /* Our own subtitle overlay (the selected track is kept hidden so cues fire
      without native ::cue rendering). Standard low position, as players like
@@ -1158,8 +1185,6 @@
     @apply absolute inset-0 z-20 flex items-center justify-center;
     background: rgba(0, 0, 0, 0.35);
   }
-  .player-choose-close { @apply absolute right-3 top-3; }
-  .player-choose-close .icon-btn .icon { @apply size-6; }
 
   .menu-option {
     @apply flex w-full items-center gap-2.5 rounded-[10px] px-4 py-3 text-left;

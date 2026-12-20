@@ -218,7 +218,6 @@
         <item quantity="one">%1$d saison</item>
         <item quantity="other">%1$d saisons</item>
     </plurals>
-    <string name="details_loading_episodes">Chargement des épisodes…</string>
     <string name="details_no_episodes">Aucun épisode à afficher pour cette série. Si sa playlist est en cours d’actualisation, ils réapparaîtront une fois celle-ci terminée.</string>
 
     <!-- Settings -->
@@ -419,6 +418,9 @@
     <string name="watch_together_dont_join">Ne pas rejoindre</string>
     <string name="watch_together_your_other_device">Votre autre appareil</string>
     <string name="watch_together_you">Vous</string>
+    <string name="watch_together_participants">Participants · %1$d</string>
+    <string name="watch_together_join_request">Souhaite rejoindre la salle</string>
+    <string name="watch_together_control_request">Demande le contrôle de la lecture</string>
     <string name="watch_together_host">Hôte</string>
     <string name="watch_together_controller">Contrôle</string>
     <string name="watch_together_viewer">Spectateur</string>

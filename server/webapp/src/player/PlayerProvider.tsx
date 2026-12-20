@@ -698,7 +698,6 @@ function LeasedPlayerSurface({
         subStyle={subStyle}
         wt={wt}
         onClose={onClose}
-        onOpenWatchTogether={() => setWtMenu(true)}
       />
 
       {!visibleError && !wt.choosing && (
@@ -790,8 +789,9 @@ function LeasedPlayerSurface({
           onPlayCatchup={(cid, startMs, endMs) => { setGuideChannel(null); onPlayCatchup(cid, startMs, endMs); }}
         />
       )}
-      {wtMenu && (
-        <WatchTogetherSheet wt={wt} container={rootRef.current} onDismiss={() => setWtMenu(false)} />
+      {(wtMenu || (wt.choosing && !visibleError)) && (
+        <WatchTogetherSheet wt={wt} container={rootRef.current}
+                            onDismiss={wt.choosing ? onClose : () => setWtMenu(false)} />
       )}
     </div>
   );

@@ -1,9 +1,10 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, SessionCommand, WatchIntent } from '../api';
 import type { SessionCommandInput } from '../api';
 import * as errors from '../errors';
-import { useWatchTogether } from './WatchTogether';
+import { t } from '../i18n';
+import { useWatchTogether, WatchTogetherSheet } from './WatchTogether';
 
 const command = (overrides: Partial<SessionCommand>): SessionCommand => ({
   type: 'room-audio',
@@ -25,6 +26,44 @@ describe('watch-together capacity preflight', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('keeps the player open while joining and separates role changes from request answers', async () => {
+    const hook = renderHook(() => useWatchTogether({
+      selfId: 'host', video: { current: null }, active: false, live: true, sharesRoomRead: true,
+      contentId: 'content', send: { current: null },
+    }));
+    const guest = { id: 'guest', name: 'Alex', host: false, controller: false };
+    const ask = vi.fn();
+    const onDismiss = vi.fn();
+    const watchAlone = vi.fn();
+    const choice = { ...hook.result.current, choosing: true, requiresJoin: true, ask, watchAlone,
+      peers: [{ ...guest, sameAccount: true }] };
+    const view = render(<WatchTogetherSheet wt={choice} onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+    expect(ask).toHaveBeenCalledWith('guest');
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(watchAlone).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: t('watch.dontJoin') }));
+    expect(watchAlone).toHaveBeenCalledOnce();
+
+    const setControl = vi.fn();
+    const answerControl = vi.fn();
+    const leave = vi.fn().mockResolvedValue(undefined);
+    const room = { ...hook.result.current, isHost: true, canControl: true, inRoom: true,
+      controlRequests: [{ peerId: guest.id, peerName: guest.name }],
+      members: [{ id: 'host', name: 'Host', host: true, controller: true }, guest],
+      setControl, answerControl, leave };
+    view.rerender(<WatchTogetherSheet wt={room} onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    expect(answerControl).toHaveBeenCalledWith('guest', true);
+    expect(screen.queryByText('Remove')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Alex,/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Grant control' }));
+    expect(setControl).toHaveBeenCalledWith('guest', true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Leave room' })); });
+    expect(leave).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 
   it('ignores an intent response that arrives after fail-open released playback', async () => {
@@ -92,6 +131,32 @@ describe('watch-together capacity preflight', () => {
       type: 'room-go', generation: 8, sequence: 10, audioIndex: null,
     })));
     expect(view.result.current.loading).toBe(false);
+  });
+
+  it('keeps pending control requests on roster refresh until a guest leaves or gains control', async () => {
+    vi.spyOn(api, 'playbackIntent').mockResolvedValue({
+      sameContent: [], full: false, limit: 1, requiresJoin: false,
+    });
+    const video = { current: null };
+    const view = renderHook(() => useWatchTogether({
+      selfId: 'host', video, active: true, live: true, sharesRoomRead: true,
+      contentId: 'content', send: { current: null },
+    }));
+    await act(async () => {});
+    const host = { id: 'host', name: 'Me', host: true, controller: true };
+    const guest = { id: 'guest', name: 'Guest', host: false, controller: false };
+    const roster = command({ type: 'room-state', members: [host, guest] });
+    act(() => {
+      view.result.current.onCommand(roster);
+      view.result.current.onCommand(command({ type: 'control-request', peerId: guest.id }));
+      view.result.current.onCommand(command({ type: 'control-request', peerId: 'departed' }));
+      view.result.current.onCommand(roster);
+    });
+    expect(view.result.current.controlRequests.map((r) => r.peerId)).toEqual([guest.id]);
+    act(() => view.result.current.onCommand(command({
+      type: 'room-state', members: [host, { ...guest, controller: true }],
+    })));
+    expect(view.result.current.controlRequests).toEqual([]);
   });
 
   it('does not clear provider-full when the lease has no real shared room transport', async () => {

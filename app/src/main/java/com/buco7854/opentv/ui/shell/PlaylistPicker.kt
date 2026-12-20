@@ -21,7 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.CircularProgressIndicator
+import com.buco7854.opentv.ui.components.PendingRows
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -183,10 +183,7 @@ internal fun PlaylistPickerContent(
             }
         }
         if (loading) item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodyMedium)
-            }
+            PendingRows(count = if (sources.isEmpty()) 3 else 1, compact = true)
         }
         if (unreachableHubs > 0) item {
             Column {

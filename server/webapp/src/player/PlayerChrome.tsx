@@ -52,7 +52,7 @@ function useEpgNow(live: boolean, channelId: number | undefined) {
 }
 
 export function PlayerOverlays({
-  error, busy, uiVisible, cueText, subStyle, wt, onClose, onOpenWatchTogether,
+  error, busy, uiVisible, cueText, subStyle, wt, onClose,
 }: {
   error: string | null;
   busy: boolean;
@@ -61,7 +61,6 @@ export function PlayerOverlays({
   subStyle: SubtitleStyle;
   wt: WatchTogether;
   onClose: () => void;
-  onOpenWatchTogether: () => void;
 }) {
   const cueScale = useCssVar<HTMLSpanElement>('--cue-scale', subStyle.scale);
   return (
@@ -79,22 +78,6 @@ export function PlayerOverlays({
       {/* Room track change: block input for everyone and show loading until all have reloaded. */}
       {!error && wt.loading && (
         <div className="player-lock"><span className="btn-spinner" aria-hidden /></div>
-      )}
-
-      {!error && wt.choosing && (
-        <div className="player-error">
-          <span className="player-choose-close">
-            <IconBtn name="close" label={t('player.stop')} onClick={onClose} />
-          </span>
-          <h3>{t('watch.title')}</h3>
-          <p>{t(wt.requiresJoin ? 'watch.chooseRequiredPrompt' : 'watch.choosePrompt')}</p>
-          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-            <button className="btn tonal w-auto" onClick={onOpenWatchTogether}>{t('watch.title')}</button>
-            <button className="btn text w-auto" onClick={() => void wt.watchAlone()}>
-              {t(wt.requiresJoin ? 'watch.dontJoin' : 'watch.watchAlone')}
-            </button>
-          </div>
-        </div>
       )}
 
       {error && (
@@ -188,7 +171,7 @@ export function PlayerControls({
         </div>
         {wt.available && (
           <span className="relative inline-flex">
-            <IconBtn name="person" label={t('watch.title')} onClick={onOpenWatchTogether} />
+            <IconBtn name="users" label={t('watch.title')} onClick={onOpenWatchTogether} />
             {wt.hasPending && <span className="wt-badge" aria-hidden />}
           </span>
         )}

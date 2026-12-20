@@ -9,7 +9,8 @@ import { MutableRefObject, RefObject, useCallback, useEffect, useRef, useState }
 import {
   api, RoomMember, SessionCommand, SessionCommandInput, SyncState, WatchIntentPeer,
 } from '../api';
-import { Select, Sheet, toast } from '../components/Primitives';
+import { Icon } from '../components/Icons';
+import { Sheet, toast } from '../components/Primitives';
 import {
   errorMessage, GENERIC, reportError, reportSuccess,
 } from '../errors';
@@ -327,13 +328,15 @@ export function useWatchTogether(opts: {
       setRequiresJoin(false);
       setRefusal(null);
       if (sharesRoomRead) setBlocked(false);
-      // Anyone now in the room no longer has a pending request to answer.
-      setJoinRequests((list) => list.filter((r) => !ids.has(r.peerId)));
-      setControlRequests((list) => list.filter((r) => !ids.has(r.peerId)));
+      // Joining resolves an invitation. Control requests belong to viewers still waiting in the room.
+      const nowHost = roster.some((member) => member.id === selfId && member.host);
+      setJoinRequests((list) => list.filter((r) => nowHost && !ids.has(r.peerId)));
+      setControlRequests((list) => list.filter((r) =>
+        nowHost && roster.some((member) => member.id === r.peerId && !member.controller),
+      ));
       // Catch a genuinely new member up from the established host. Becoming host because the old
       // host left is different: the replacement may still be landing the old host's last seek,
       // and broadcasting its stale local position as a deliberate seek would undo that command.
-      const nowHost = roster.some((member) => member.id === selfId && member.host);
       if (!nowHost) pendingHostSnap.current = false;
       if (roster.length > previousSize && roster.length >= 2 && nowHost) {
         pendingHostSnap.current = true;
@@ -528,84 +531,136 @@ export function useWatchTogether(opts: {
   };
 }
 
-/** The watch-together sheet, opened from the top-bar icon: roster, pending requests, actions. */
+function RoomAvatar({ name, host, self }: { name: string; host?: boolean; self?: boolean }) {
+  const initial = name.trim().codePointAt(0);
+  return (
+    <span aria-hidden="true" className={`watch-avatar${host ? ' watch-host' : ''}`}>
+      {self || initial == null ? <Icon name="person" /> : String.fromCodePoint(initial).toUpperCase()}
+    </span>
+  );
+}
+
+function RoomRequest({ name, join, onAnswer }: {
+  name: string;
+  join?: boolean;
+  onAnswer: (accepted: boolean) => Promise<void>;
+}) {
+  const label = name || t('watch.someone');
+  return (
+    <div className="watch-request" role="group" aria-label={label}>
+      <div className="mb-3.5 flex items-center gap-3">
+        <RoomAvatar name={name} />
+        <div className="min-w-0">
+          <div className="truncate font-semibold">{label}</div>
+          <div className="type-body-medium text-on-surface-variant">
+            {join ? t('watch.joinRequest') : t('watch.controlRequest')}
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <button className="btn tonal" onClick={() => void onAnswer(false)}>{t('watch.decline')}</button>
+        <button className="btn" onClick={() => void onAnswer(true)}>{join ? t('watch.accept') : t('watch.allow')}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Keep host actions in the sheet's own scroll area, including in short landscape windows. */
+function RoomRoster({ wt }: { wt: WatchTogether }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  return (
+    <>
+      <div className="watch-count"><Icon name="users" />{t('watch.participants', { count: wt.members.length })}</div>
+      {wt.members.map((member) => {
+        const { id, name, host, controller } = member;
+        const self = id === wt.selfId;
+        const manage = wt.isHost && !self && !host;
+        const expanded = manage && expandedId === id;
+        const role = host ? t('watch.roleHost') : controller ? t('watch.roleController') : t('watch.roleViewer');
+        return (
+          <div key={id} className="watch-member">
+            <div className="watch-row">
+              <RoomAvatar name={name} host={host} self={self} />
+              <span className="min-w-0 flex-1 truncate font-medium">{self ? t('watch.you') : name}</span>
+              {manage ? (
+                <button className="watch-role" aria-label={`${name}, ${role}`} aria-expanded={expanded}
+                        onClick={() => setExpandedId(expanded ? null : id)}>
+                  {role}<Icon name={expanded ? 'expandLess' : 'expandMore'} />
+                </button>
+              ) : (
+                <span className={`watch-role ${host ? 'watch-host' : 'text-on-surface-variant'}`}>{role}</span>
+              )}
+            </div>
+            {expanded && (
+              <div className="watch-actions">
+                <button className="btn tonal" onClick={() => { setExpandedId(null); void wt.setControl(id, !controller); }}>
+                  {controller ? t('watch.revoke') : t('watch.grant')}
+                </button>
+                <button className="btn danger-text" onClick={() => { setExpandedId(null); void wt.kick(id); }}>
+                  {t('watch.kick')}
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 export function WatchTogetherSheet({ wt, onDismiss, container }: {
   wt: WatchTogether;
   onDismiss: () => void;
   container?: Element | null;
 }) {
-  const rows: React.ReactNode[] = [];
-
-  wt.members.forEach((m) => {
-    const isSelf = m.id === wt.selfId;
-    // The host sets a guest's role with a segmented control and removes them with the icon; the
-    // host's own row and everyone else's just carry a role chip, so nothing scatters.
-    const manage = wt.isHost && !isSelf && !m.host;
-    const role = m.host ? t('watch.roleHost') : m.controller ? t('watch.roleController') : t('watch.roleViewer');
-    rows.push(
-      <div className="watch-row" key={`m-${m.id}`}>
-        <span className="min-w-0 flex-1 truncate">{isSelf ? t('watch.you') : m.name}</span>
-        {manage ? (
-          <Select
-            ariaLabel={m.name}
-            selected={m.controller ? 'control' : 'viewer'}
-            options={[['viewer', t('watch.roleViewer')], ['control', t('watch.roleController')], ['remove', t('watch.kick')]]}
-            onSelect={(v) => {
-              if (v === 'remove') void wt.kick(m.id);
-              else void wt.setControl(m.id, v === 'control');
-            }}
-          />
-        ) : (
-          <span className="watch-chip">{role}</span>
-        )}
-      </div>,
-    );
-  });
-
-  wt.joinRequests.forEach((r) => rows.push(
-    <div className="watch-row" key={`j-${r.requestId}`}>
-      <span className="min-w-0 flex-1 truncate">{t('watch.wantsToJoinShort', { name: r.peerName })}</span>
-      <button className="btn text watch-act" onClick={() => void wt.answerJoin(r.requestId, false)}>{t('watch.decline')}</button>
-      <button className="btn text watch-act" onClick={() => void wt.answerJoin(r.requestId, true)}>{t('watch.accept')}</button>
-    </div>,
-  ));
-
-  wt.controlRequests.forEach((r) => rows.push(
-    <div className="watch-row" key={`c-${r.peerId}`}>
-      <span className="min-w-0 flex-1 truncate">{t('watch.wantsControlShort', { name: r.peerName })}</span>
-      <button className="btn text watch-act" onClick={() => void wt.answerControl(r.peerId, false)}>{t('watch.decline')}</button>
-      <button className="btn text watch-act" onClick={() => void wt.answerControl(r.peerId, true)}>{t('watch.allow')}</button>
-    </div>,
-  ));
-
-  // Not in a room yet: each viewer on this content is someone you can join.
-  if (!wt.inRoom) {
-    wt.peers.forEach((p) => rows.push(
-      <div className="watch-row" key={`p-${p.id}`}>
-        <span className="min-w-0 flex-1 truncate">
-          {p.sameAccount ? t('watch.yourOtherDevice') : p.name}
-        </span>
-        <button className="btn text watch-act" onClick={() => { wt.ask(p.id); onDismiss(); }}>{t('watch.joinPeer')}</button>
-      </div>,
-    ));
-  }
-
   return (
     <Sheet onDismiss={onDismiss} container={container}
-           header={<h3 className="sheet-title">{t('watch.title')}</h3>}>
+           header={<h3 className="sheet-title watch-title">{t('watch.title')}</h3>}>
+      {wt.joinRequests.map((r) => (
+        <RoomRequest key={r.requestId} name={r.peerName} join onAnswer={(accept) => wt.answerJoin(r.requestId, accept)} />
+      ))}
+      {wt.controlRequests.map((r) => (
+        <RoomRequest key={r.peerId} name={r.peerName} onAnswer={(accept) => wt.answerControl(r.peerId, accept)} />
+      ))}
       {!wt.inRoom && wt.peers.length > 0 && (
-        <p className="py-1 type-body-medium text-on-surface-variant">{t('watch.offerBody')}</p>
+        <>
+          <p className="pb-3 type-body-medium text-on-surface-variant">
+            {t(wt.requiresJoin ? 'watch.chooseRequiredPrompt' : wt.choosing ? 'watch.choosePrompt' : 'watch.offerBody')}
+          </p>
+          {wt.peers.map((peer) => {
+            const name = peer.sameAccount ? t('watch.yourOtherDevice') : peer.name;
+            return (
+              <div className="watch-row" key={peer.id}>
+                <RoomAvatar name={name} self={peer.sameAccount} />
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <button className="btn w-auto shrink-0" disabled={wt.transitioning}
+                        onClick={() => { wt.ask(peer.id); if (!wt.choosing) onDismiss(); }}>
+                  {t('watch.joinPeer')}
+                </button>
+              </div>
+            );
+          })}
+        </>
       )}
-      {rows}
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {wt.inRoom && !wt.canControl && (
-          <button className="btn tonal" onClick={() => { void wt.requestControl(); onDismiss(); }}>{t('watch.requestControl')}</button>
-        )}
-        {wt.inRoom && (
-          <button className="btn text" disabled={wt.transitioning}
-                  onClick={() => { void wt.leave().then(onDismiss).catch(() => {}); }}>{t('watch.leave')}</button>
-        )}
-      </div>
+      {wt.choosing && (
+        <button className="btn tonal mt-3" disabled={wt.transitioning} onClick={() => void wt.watchAlone()}>
+          {t(wt.requiresJoin ? 'watch.dontJoin' : 'watch.watchAlone')}
+        </button>
+      )}
+      {wt.inRoom && (
+        <>
+          <RoomRoster wt={wt} />
+          <div className="watch-footer">
+            {!wt.canControl && (
+              <button className="btn tonal" onClick={() => { void wt.requestControl(); onDismiss(); }}>{t('watch.requestControl')}</button>
+            )}
+            <button className="btn text" disabled={wt.transitioning}
+                    onClick={() => { void wt.leave().then(onDismiss).catch(() => {}); }}>
+              <Icon name="logout" />{t('watch.leave')}
+            </button>
+          </div>
+        </>
+      )}
     </Sheet>
   );
 }

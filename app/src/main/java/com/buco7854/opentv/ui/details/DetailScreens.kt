@@ -28,7 +28,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -159,23 +163,60 @@ internal fun Poster(logo: String?, fallback: androidx.compose.ui.graphics.vector
 
 /** Portrait and actions share one compact header; synopsis follows the primary task. */
 @Composable
-private fun DetailHeader(
-    logo: String?,
-    fallback: androidx.compose.ui.graphics.vector.ImageVector,
+internal fun DetailTags(content: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+@Composable
+internal fun DetailHeader(
+    artwork: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= 600.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Poster(logo, fallback)
+                artwork()
                 Column(Modifier.weight(1f), content = content)
             }
         } else {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Poster(logo, fallback) }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { artwork() }
                 Column(content = content)
             }
         }
+    }
+}
+
+@Composable
+internal fun DetailPending(modifier: Modifier = Modifier, episode: Boolean = false) {
+    val label = stringResource(R.string.common_loading)
+    val shape = RoundedCornerShape(12.dp)
+    val block = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
+    val copy: @Composable ColumnScope.() -> Unit = {
+        Spacer(Modifier.fillMaxWidth(.7f).height(25.dp).then(block))
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.fillMaxWidth(.46f).height(14.dp).then(block))
+        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.fillMaxWidth().height(48.dp).then(block))
+    }
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).semantics {
+            contentDescription = label
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (episode) {
+            Spacer(Modifier.fillMaxWidth().height(220.dp).then(block))
+            Column(content = copy)
+        } else {
+            DetailHeader(artwork = { Spacer(Modifier.size(144.dp, 216.dp).then(block)) }, content = copy)
+        }
+        Spacer(Modifier.fillMaxWidth().height(12.dp).then(block))
+        Spacer(Modifier.fillMaxWidth(.8f).height(12.dp).then(block))
     }
 }
 
@@ -271,9 +312,7 @@ fun MovieDetailScreen(
             null -> Unit
         }
         if (state.loading && channel == null) {
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-            }
+            DetailPending(Modifier.padding(padding))
             return@Scaffold
         }
         val movie = channel ?: return@Scaffold
@@ -283,13 +322,10 @@ fun MovieDetailScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
         ) {
             item {
-                DetailHeader(meta?.posterUrl ?: movie.imageUrl, Icons.Outlined.Movie) {
+                DetailHeader(artwork = { Poster(meta?.posterUrl ?: movie.imageUrl, Icons.Outlined.Movie) }) {
                     Text(movie.title, style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(10.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    DetailTags {
                         metaChips(movie, meta).take(3).forEach { Pill(it) }
                         BadgeRow(mediaTags(movie.title))
                     }
@@ -500,9 +536,7 @@ fun SeriesDetailScreen(
             null -> Unit
         }
         if (state.loading && detail == null) {
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-            }
+            DetailPending(Modifier.padding(padding))
             return@Scaffold
         }
         LazyColumn(
@@ -510,38 +544,36 @@ fun SeriesDetailScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
         ) {
             item {
-                Poster(
-                    meta?.posterUrl ?: detail?.item?.imageUrl
-                    ?: episodes.firstOrNull { it.imageUrl != null }?.imageUrl,
-                    Icons.Outlined.VideoLibrary,
-                )
-                Spacer(Modifier.height(18.dp))
-                Text(seriesTitle, style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (detail?.item?.group ?: episodes.firstOrNull()?.group)?.let { Pill(it) }
-                    Pill(
-                        pluralStringResource(
-                            R.plurals.details_episode_count,
-                            state.episodeTotal,
-                            state.episodeTotal,
-                        ),
-                    )
-                    if (seasons.size > 1) {
+                val poster = meta?.posterUrl ?: detail?.item?.imageUrl
+                    ?: episodes.firstOrNull { it.imageUrl != null }?.imageUrl
+                DetailHeader(artwork = { Poster(poster, Icons.Outlined.VideoLibrary) }) {
+                    Text(seriesTitle, style = MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.height(10.dp))
+                    DetailTags {
+                        (detail?.item?.group ?: episodes.firstOrNull()?.group)?.let { Pill(it) }
                         Pill(
                             pluralStringResource(
-                                R.plurals.details_season_count,
-                                seasons.size,
-                                seasons.size,
+                                R.plurals.details_episode_count,
+                                state.episodeTotal,
+                                state.episodeTotal,
                             ),
                         )
+                        if (seasons.size > 1) {
+                            Pill(
+                                pluralStringResource(
+                                    R.plurals.details_season_count,
+                                    seasons.size,
+                                    seasons.size,
+                                ),
+                            )
+                        }
+                        meta?.rating?.let { Pill("★ %.1f".format(it)) }
                     }
-                    meta?.rating?.let { Pill("★ %.1f".format(it)) }
-                }
-                meta?.infoLine?.let { line ->
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        line.split(" · ").take(4).forEach { Pill(it) }
+                    meta?.infoLine?.let { line ->
+                        Spacer(Modifier.height(8.dp))
+                        DetailTags {
+                            line.split(" · ").take(4).forEach { Pill(it) }
+                        }
                     }
                 }
                 MetadataBlock(meta)
@@ -773,9 +805,7 @@ fun EpisodeDetailScreen(
             null -> Unit
         }
         if (state.loading && episode == null) {
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-            }
+            DetailPending(Modifier.padding(padding), episode = true)
             return@Scaffold
         }
         val ep = episode ?: return@Scaffold
@@ -822,7 +852,7 @@ fun EpisodeDetailScreen(
                 }
                 Text(info?.title ?: ep.title, style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DetailTags {
                     episodeTag(ep)?.let { Pill(it) }
                     (ep.airDate ?: info?.year)?.let { Pill(it) }
                     (ep.durationSecs?.let { formatDuration(it) } ?: info?.infoLine)?.let { Pill(it) }

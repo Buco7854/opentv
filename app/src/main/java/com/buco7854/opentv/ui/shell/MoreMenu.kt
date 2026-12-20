@@ -39,12 +39,13 @@ import com.buco7854.opentv.ui.components.DestinationRow
 import com.buco7854.opentv.ui.components.OtvTextButton
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.hub.ServerAccountLinks
-import com.buco7854.opentv.ui.hub.HubArea
+import com.buco7854.opentv.ui.hub.accountLabel
+import com.buco7854.opentv.ui.hub.rememberHubPageOpener
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MoreMenu(
-    openPage: (HubSource, HubArea) -> Unit,
+    onOpenAccount: (Long) -> Unit,
     activeHubId: Long?,
     onDismiss: () -> Unit,
     onSettings: () -> Unit,
@@ -52,6 +53,7 @@ internal fun MoreMenu(
     onLog: () -> Unit,
 ) {
     val hubs by OpenTvApp.graph.hubAccounts.sources.collectAsStateWithLifecycle(initialValue = emptyList())
+    val openBrowser = rememberHubPageOpener()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -64,7 +66,8 @@ internal fun MoreMenu(
             onLog = { onDismiss(); onLog() },
             hubs = hubs,
             activeHubId = activeHubId,
-            openPage = { hub, area -> onDismiss(); openPage(hub, area) },
+            onOpenAccount = { onDismiss(); onOpenAccount(it) },
+            openBrowser = openBrowser,
         )
     }
 }
@@ -76,7 +79,8 @@ internal fun MoreMenuContent(
     onLog: () -> Unit,
     hubs: List<HubSource>,
     activeHubId: Long?,
-    openPage: (HubSource, HubArea) -> Unit,
+    onOpenAccount: (Long) -> Unit,
+    openBrowser: (HubSource, String) -> Unit,
 ) {
     val initialFocus = remember { FocusRequester() }
     RequestInitialFocusOnTv(initialFocus)
@@ -88,14 +92,19 @@ internal fun MoreMenuContent(
             modifier = Modifier.focusRequester(initialFocus), onClick = onSettings)
         DestinationRow(Icons.Outlined.Download, stringResource(R.string.common_downloads), null, onClick = onDownloads)
         val signedIn = hubs.filter { it.userId != null }
-        if (signedIn.isNotEmpty()) AccountMenu(signedIn, activeHubId, openPage)
+        if (signedIn.isNotEmpty()) AccountMenu(signedIn, activeHubId, onOpenAccount, openBrowser)
         DestinationRow(Icons.Outlined.BugReport, stringResource(R.string.common_error_log), null, onClick = onLog)
     }
 }
 
 /** Switching the account here never changes the playlist being browsed. */
 @Composable
-private fun AccountMenu(hubs: List<HubSource>, activeHubId: Long?, openPage: (HubSource, HubArea) -> Unit) {
+private fun AccountMenu(
+    hubs: List<HubSource>,
+    activeHubId: Long?,
+    onOpenAccount: (Long) -> Unit,
+    openBrowser: (HubSource, String) -> Unit,
+) {
     var selected by remember(activeHubId) { mutableStateOf(activeHubId) }
     val hub = hubs.find { it.id == selected } ?: hubs.first()
     val label = hub.accountLabel
@@ -119,7 +128,5 @@ private fun AccountMenu(hubs: List<HubSource>, activeHubId: Long?, openPage: (Hu
             }
         }
     }
-    ServerAccountLinks(hub, openPage, compact = true)
+    ServerAccountLinks(hub, onOpenAccount, openBrowser, compact = true)
 }
-
-private val HubSource.accountLabel: String get() = listOfNotNull(name, username).joinToString(" · ")

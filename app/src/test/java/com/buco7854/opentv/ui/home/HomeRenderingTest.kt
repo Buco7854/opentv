@@ -245,6 +245,41 @@ class HomeRenderingTest {
     }
 
     @Test
+    fun `pending chooser stays manageable and never offers a placeholder playlist`() {
+        render("playlist-picker-pending", dark = false) {
+            Surface(Modifier.fillMaxSize()) {
+                PlaylistPickerContent(emptyList(), selectedSource = null, loading = true, unreachableHubs = 0,
+                    onChoose = {}, onDismiss = {}, onManage = {}, onRetry = {})
+            }
+        }.use { screen ->
+            assertTrue(screen.hasText("Manage playlists and servers"))
+            assertTrue(screen.nodes().any { it.config.contains(SemanticsProperties.ProgressBarRangeInfo) })
+            assertFalse(screen.hasText("Loading…"))
+            assertFalse(screen.hasText("No playlists are available."))
+            assertFalse(screen.nodes().any { it.config.contains(SemanticsProperties.Selected) })
+        }
+    }
+
+    @Test
+    fun `server refresh keeps existing playlists visible without placeholders`() {
+        val existing = CatalogSourceEntry(SourceId.Hub(4, 8), "Cinema", itemCount = 120)
+        render("server-refresh", dark = true) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(24.dp)) {
+                    ServerPlaylistSection(
+                        HubWorkspaceState(playlists = listOf(existing), loading = true),
+                        onRetry = {}, onManage = null,
+                    ) { Text(it.title, modifier = Modifier.padding(16.dp)) }
+                }
+            }
+        }.use { screen ->
+            assertTrue(screen.hasText("Cinema"))
+            assertFalse(screen.nodes().any { it.config.contains(SemanticsProperties.ProgressBarRangeInfo) })
+            assertFalse(screen.hasText("Loading…"))
+        }
+    }
+
+    @Test
     fun `unreachable chooser offers retry without offering account creation`() {
         var retried = false
         render("playlist-picker-offline", dark = false) {

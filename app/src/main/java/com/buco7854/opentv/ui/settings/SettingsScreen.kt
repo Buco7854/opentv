@@ -170,12 +170,7 @@ fun SettingsScreen(
         contentWindowInsets = WindowInsets(0.dp),
     ) { padding ->
         if (current == null) {
-            Box(
-                Modifier.padding(padding).fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-            }
+            com.buco7854.opentv.ui.components.PendingRows(4, Modifier.padding(padding).padding(20.dp))
             return@Scaffold
         }
         var selected by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE) }

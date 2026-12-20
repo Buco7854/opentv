@@ -473,6 +473,7 @@ internal class WatchTogetherCoordinator(
     private fun replaceRoster(roster: List<RoomMemberDto>) {
         val previous = mutableState.value
         val ids = roster.mapTo(mutableSetOf(), RoomMemberDto::id)
+        val hosting = roster.any { it.id == hub.selfId && it.host }
         mutate {
             copy(
                 selfId = hub.selfId,
@@ -485,8 +486,10 @@ internal class WatchTogetherCoordinator(
                 duplicateRefused = if (roster.isNotEmpty()) false else duplicateRefused,
                 blocked = if (roster.isNotEmpty() && sharesRoomRead()) false else blocked,
                 transitioning = false,
-                joinRequests = joinRequests.filterNot { it.peerId in ids },
-                controlRequests = controlRequests.filterNot { it.peerId in ids },
+                joinRequests = joinRequests.filter { hosting && it.peerId !in ids },
+                controlRequests = controlRequests.filter { request ->
+                    hosting && roster.any { it.id == request.peerId && !it.controller }
+                },
             )
         }
         val current = mutableState.value

@@ -24,7 +24,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import com.buco7854.opentv.ui.components.PendingRows
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -436,12 +436,7 @@ fun SearchScreen(
                     stringResource(R.string.search_empty_title),
                     stringResource(R.string.search_empty_subtitle),
                 )
-                state.loading -> androidx.compose.foundation.layout.Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-                }
+                state.loading -> PendingRows(5, Modifier.padding(16.dp), compact = true)
                 results.isEmpty -> EmptyState(
                     stringResource(R.string.search_no_results),
                     stringResource(R.string.search_no_results_subtitle, query),

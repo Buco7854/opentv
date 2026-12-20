@@ -29,7 +29,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import com.buco7854.opentv.ui.components.PendingRows
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -225,9 +225,7 @@ fun BrowseScreen(
         catalog.error is CatalogLoadError.Unreachable -> ({ SourceUnreachable(viewModel::retry) })
         catalog.error is CatalogLoadError.Failed -> ({ SourceLoadFailed(message = null, onRetry = viewModel::retry) })
         browseListLoading(catalog.loading, group != null, groups.size, items.size) -> ({
-            Box(Modifier.fillMaxWidth().heightIn(min = 240.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurface)
-            }
+            PendingRows(4, compact = true)
         })
         else -> null
     }

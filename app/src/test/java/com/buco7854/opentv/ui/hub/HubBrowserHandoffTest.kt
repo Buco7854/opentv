@@ -34,6 +34,16 @@ class HubBrowserHandoffTest {
         )
     }
 
+    @Test
+    fun `both administrator shortcuts offer a same-origin QR on TV`() {
+        val browser = HubBrowserHandoff(televisionContext())
+        val base = "https://tv.example/opentv"
+        for (page in listOf("$base/admin", "$base/sessions")) {
+            assertEquals(HandoffResult.ShowQrInstead(page), browser.open(base, page))
+            assertEquals(HandoffResult.Rejected, browser.open("https://other.example", page))
+        }
+    }
+
     private fun televisionContext(): Context = ApplicationProvider.getApplicationContext<Application>().also {
         Shadows.shadowOf(it.packageManager).setSystemFeature("android.software.leanback", true)
     }

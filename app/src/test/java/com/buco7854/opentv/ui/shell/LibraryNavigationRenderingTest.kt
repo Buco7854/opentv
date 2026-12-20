@@ -1,25 +1,6 @@
 package com.buco7854.opentv.ui.shell
 
 import android.app.Application
-import com.buco7854.opentv.ui.hub.AdminNavigation
-import com.buco7854.opentv.ui.hub.HubArea
-import com.buco7854.opentv.ui.hub.Panel
-import com.buco7854.opentv.ui.hub.PanelList
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.text.AnnotatedString
-import com.buco7854.opentv.source.CatalogItem
-import com.buco7854.opentv.source.ContentRef
-import com.buco7854.opentv.ui.browse.BrowseChrome
-import com.buco7854.opentv.ui.browse.BrowseScrollPosition
-import com.buco7854.opentv.ui.browse.ChannelList
-import com.buco7854.opentv.ui.browse.SeriesList
-import com.buco7854.opentv.ui.browse.XtreamSeriesList
-import com.buco7854.opentv.ui.components.PosterGrid
-import com.buco7854.opentv.ui.components.PosterItem
-import com.buco7854.opentv.ui.components.SourceUnreachable
-import com.buco7854.opentv.ui.components.SourceLoadFailed
-import com.buco7854.opentv.ui.components.SourceSignedOut
-import com.buco7854.opentv.ui.components.kindIcon
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -31,59 +12,99 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import com.buco7854.opentv.core.model.HubSource
-import com.buco7854.opentv.ui.settings.SettingsNavigation
-import com.buco7854.opentv.ui.settings.SettingsSection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.buco7854.opentv.contract.RoomMemberDto
 import com.buco7854.opentv.core.model.ChannelKind
+import com.buco7854.opentv.core.model.HubSource
+import com.buco7854.opentv.data.prefs.PlayerSettings
 import com.buco7854.opentv.source.CatalogGroup
+import com.buco7854.opentv.source.CatalogItem
+import com.buco7854.opentv.source.ContentRef
 import com.buco7854.opentv.source.SourceId
 import com.buco7854.opentv.ui.browse.BrowseCategories
-import com.buco7854.opentv.ui.browse.BrowseTabs
+import com.buco7854.opentv.ui.browse.BrowseChrome
 import com.buco7854.opentv.ui.browse.BrowseHeading
+import com.buco7854.opentv.ui.browse.BrowseScrollPosition
+import com.buco7854.opentv.ui.browse.BrowseTabs
 import com.buco7854.opentv.ui.browse.BrowseToolbar
+import com.buco7854.opentv.ui.browse.ChannelList
 import com.buco7854.opentv.ui.browse.FilterField
+import com.buco7854.opentv.ui.browse.SeriesList
+import com.buco7854.opentv.ui.browse.XtreamSeriesList
+import com.buco7854.opentv.ui.components.PendingRows
+import com.buco7854.opentv.ui.components.Pill
+import com.buco7854.opentv.ui.components.PosterGrid
+import com.buco7854.opentv.ui.components.PosterItem
 import com.buco7854.opentv.ui.components.ScreenHeader
+import com.buco7854.opentv.ui.components.ScreenTitle
+import com.buco7854.opentv.ui.components.SourceLoadFailed
+import com.buco7854.opentv.ui.components.SourceSignedOut
+import com.buco7854.opentv.ui.components.SourceUnreachable
+import com.buco7854.opentv.ui.components.kindIcon
+import com.buco7854.opentv.ui.details.DetailHeader
+import com.buco7854.opentv.ui.details.DetailPending
+import com.buco7854.opentv.ui.details.DetailTags
+import com.buco7854.opentv.ui.details.Poster
 import com.buco7854.opentv.ui.home.CatalogSourceEntry
-import com.buco7854.opentv.ui.home.HomeLibrary
 import com.buco7854.opentv.ui.home.HomeFeed
+import com.buco7854.opentv.ui.home.HomeLibrary
 import com.buco7854.opentv.ui.home.HomeShowcase
 import com.buco7854.opentv.ui.home.HomeTitle
+import com.buco7854.opentv.ui.hub.AccountNavigation
+import com.buco7854.opentv.ui.hub.AccountPage
+import com.buco7854.opentv.ui.hub.ServerAccountLinks
+import com.buco7854.opentv.ui.hub.rememberHubPageOpener
+import com.buco7854.opentv.ui.player.PendingControlRequest
 import com.buco7854.opentv.ui.player.PlayerChrome
 import com.buco7854.opentv.ui.player.PlayerChromeActions
 import com.buco7854.opentv.ui.player.PlayerChromeState
-import com.buco7854.opentv.data.prefs.PlayerSettings
+import com.buco7854.opentv.ui.player.TrackOption
+import com.buco7854.opentv.ui.player.WatchTogetherActions
+import com.buco7854.opentv.ui.player.WatchTogetherContent
+import com.buco7854.opentv.ui.player.WatchTogetherState
+import com.buco7854.opentv.ui.settings.SettingsNavigation
+import com.buco7854.opentv.ui.settings.SettingsSection
 import com.buco7854.opentv.ui.settings.ThemePicker
 import com.buco7854.opentv.ui.theme.OpenTvDesign
 import java.io.File
@@ -129,20 +150,28 @@ class LibraryNavigationRenderingTest {
         var settings = false
         val member = HubSource(2, "Local", "https://local.example", "one", "alex", "USER", 1)
         val admin = HubSource(3, "Cinema", "https://tv.example", "two", "alex", "ADMIN", 1)
-        var opened: Pair<Long, HubArea>? = null
+        var opened: String? = null
+        var account: Long? = null
         render("more-fr", width = 320, height = 640) {
             MoreMenuContent(onSettings = { settings = true }, onDownloads = {}, onLog = {},
-                hubs = listOf(member, admin), activeHubId = admin.id, openPage = { hub, area -> opened = hub.id to area })
+                hubs = listOf(member, admin), activeHubId = admin.id, onOpenAccount = { account = it },
+                openBrowser = { _, url -> opened = url })
         }.use { screen ->
+            screen.tap(screen.destination("Votre compte"))
+            assertEquals(admin.id, account)
+            assertEquals(null, opened)
             screen.tap(screen.destination("Administration"))
-            assertEquals(admin.id to HubArea.ADMIN, opened)
+            assertEquals("https://tv.example/admin", opened)
+            screen.tap(screen.destination("Lectures en cours"))
+            assertEquals("https://tv.example/sessions", opened)
             screen.tap(screen.destination("Réglages"))
             assertTrue(settings)
             assertTrue(screen.hasText("Téléchargements"))
         }
         render("more-member-fr", width = 320, height = 640) {
             MoreMenuContent(onSettings = {}, onDownloads = {}, onLog = {},
-                hubs = listOf(member, admin.copy(userId = null)), activeHubId = member.id, openPage = { _, _ -> })
+                hubs = listOf(member, admin.copy(userId = null)), activeHubId = member.id,
+                onOpenAccount = {}, openBrowser = { _, _ -> })
         }.use { screen ->
             assertTrue(screen.hasText("Votre compte"))
             assertFalse(screen.hasText("Administration"))
@@ -346,37 +375,256 @@ class LibraryNavigationRenderingTest {
 
     @Test
     @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
-    fun `native administration fits narrow French phones`() {
-        var selected: Panel? = null
-        render("admin-fr", width = 320, height = 640) {
-            PanelList { item { AdminNavigation { selected = it } } }
+    fun `personal account fits narrow phones and keeps security external`() {
+        var selected: AccountPage? = null
+        var security = false
+        render("account-fr", width = 320, height = 640) {
+            Surface(Modifier.fillMaxSize()) {
+                Column {
+                    ScreenHeader("Votre compte", {}, listOf("Cinéma · alex"))
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        AccountNavigation({ security = true }) { selected = it }
+                    }
+                }
+            }
         }.use { screen ->
-            listOf("Utilisateurs", "Playlists par défaut", "Demandes SSO en attente", "Lectures en cours").forEach {
+            listOf("Sécurité", "Appareils connectés", "Historique de lecture").forEach {
                 val bounds = screen.destination(it).boundsInRoot
                 assertTrue(bounds.left >= 0f && bounds.right <= 320f && bounds.height >= 48f)
             }
-            screen.tap(screen.destination("Lectures en cours"))
-            assertEquals(Panel.PLAYBACK, selected)
+            screen.tap(screen.destination("Sécurité"))
+            assertTrue(security)
+            screen.tap(screen.destination("Historique de lecture"))
+            assertEquals(AccountPage.HISTORY, selected)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
+    fun `pending history has one loading description and only back is interactive`() {
+        var back = false
+        render("history-pending-fr", width = 320, height = 640) {
+            Surface(Modifier.fillMaxSize()) {
+                Column {
+                    ScreenHeader("Historique de lecture", { back = true }, listOf("Cinéma · alex"))
+                    PendingRows(3, Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+                }
+            }
+        }.use { screen ->
+            val pending = screen.nodes().single { it.config.contains(SemanticsProperties.ProgressBarRangeInfo) }
+            assertEquals(listOf("Chargement…"), pending.config[SemanticsProperties.ContentDescription])
+            assertFalse(screen.hasText("Chargement…"))
+            screen.tap(screen.nodes().single { it.config.contains(SemanticsActions.OnClick) })
+            assertTrue(back)
         }
     }
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-television-mdpi")
-    fun `TV administrators can reach a native panel with the remote`() {
-        var selected: Panel? = null
-        render("admin-tv", width = 960, height = 540, keyboard = true) {
-            PanelList { item { AdminNavigation { selected = it } } }
+    fun `TV remote reaches both browser shortcuts in the server workspace`() {
+        val admin = HubSource(3, "Cinema", "https://tv.example/base", "two", "alex", "ADMIN", 1)
+        var opened: String? = null
+        render("account-tv", width = 960, height = 540, keyboard = true) {
+            ServerAccountLinks(admin, {}, { _, url -> opened = url })
         }.use { screen ->
-            screen.focus(screen.destination("Users"))
-            screen.awaitFocusRing(screen.destination("Users"))
+            screen.focus(screen.destination("Your account"))
             screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-            assertTrue(screen.destination("Default playlists").config.getOrNull(SemanticsProperties.Focused) == true)
+            screen.awaitFocusRing(screen.destination("Administration"))
             screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-            assertEquals(Panel.TEMPLATE, selected)
-            repeat(4) { screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+            assertEquals("https://tv.example/base/admin", opened)
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
             screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-            assertEquals(Panel.SETTINGS, selected)
-            screen.capture("admin-tv-focus")
+            assertEquals("https://tv.example/base/sessions", opened)
+            screen.capture("account-tv-focus")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-television-mdpi")
+    fun `opening administration from More leaves the QR dialog visible on TV`() {
+        val admin = HubSource(3, "Cinema", "https://tv.example", "two", "alex", "ADMIN", 1)
+        render("more-tv", width = 960, height = 540, keyboard = true) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Shadows.shadowOf(context.packageManager).setSystemFeature("android.software.leanback", true)
+            MoreMenuContent(
+                onSettings = {}, onDownloads = {}, onLog = {}, hubs = listOf(admin),
+                activeHubId = admin.id, onOpenAccount = { error("Expected a browser handoff") },
+                openBrowser = rememberHubPageOpener(),
+            )
+        }.use { screen ->
+            screen.focus(screen.destination("Administration"))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            screen.refresh()
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            assertTrue(dialog?.isShowing == true)
+            val window = checkNotNull(dialog.window)
+            val root = views(window.decorView).filterIsInstance<RootForTest>().single().semanticsOwner.rootSemanticsNode
+            assertTrue(screen.nodes(root).any {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == "https://tv.example/admin" } == true
+            })
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
+    fun `room requests stay above members and French controls fit narrow screens`() {
+        var granted = false
+        val state = WatchTogetherState(
+            selfId = "host",
+            members = listOf(
+                RoomMemberDto("host", "Me", host = true, controller = true),
+                RoomMemberDto("guest", "Alex", host = false, controller = false),
+            ),
+            controlRequests = listOf(PendingControlRequest("guest", "Alex")),
+        )
+        val actions = WatchTogetherActions(
+            onClose = {}, onWatchAlone = {}, onJoin = {}, onAnswerJoin = { _, _ -> },
+            onRequestControl = {}, onAnswerControl = { id, allow -> granted = id == "guest" && allow },
+            onSetControl = { _, _ -> }, onKick = {}, onLeave = {},
+        )
+        render("room-actions-fr", width = 320, height = 640, fontScale = 1.15f) {
+            RoomPreview(state, actions)
+        }.use { screen ->
+            val accept = screen.clickableText("Autoriser")
+            val role = screen.clickableText("Spectateur")
+            assertTrue(accept.boundsInRoot.bottom < role.boundsInRoot.top)
+            assertFalse(screen.hasText("Retirer"))
+            screen.tap(role)
+            screen.capture("room-manage-fr")
+            val manage = screen.clickableText("Donner le contrôle")
+            val allow = screen.clickableText("Autoriser")
+            assertTrue("${allow.boundsInRoot} / ${manage.boundsInRoot}", allow.boundsInRoot.bottom < manage.boundsInRoot.top)
+            for (target in listOf(allow, screen.clickableText("Spectateur"), manage, screen.clickableText("Retirer"), screen.clickableText("Refuser"))) {
+                assertTrue(target.boundsInRoot.width >= 48f && target.boundsInRoot.height >= 48f)
+                assertTrue(target.boundsInRoot.left >= 0f && target.boundsInRoot.right <= 320f)
+            }
+            screen.tap(allow)
+            assertTrue(granted)
+        }
+        render("room-phone-fr", width = 390, height = 560) {
+            RoomPreview(state.copy(members = state.members + RoomMemberDto("three", "Camille", false, true)), actions)
+        }.use { screen ->
+            assertTrue(screen.hasText("Camille"))
+            screen.tap(screen.clickableText("Contrôle"))
+            assertTrue(screen.hasText("Retirer le contrôle"))
+        }
+        render("room-viewer-fr", width = 390, height = 440, dark = false) {
+            RoomPreview(state.copy(selfId = "guest", controlRequests = emptyList(),
+                members = listOf(state.members.first().copy(name = "Camille"), state.members.last())), actions)
+        }.use { screen ->
+            assertTrue(screen.hasText("Hôte"))
+            assertFalse(screen.hasText("Retirer"))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "fr-w960dp-h540dp-television-mdpi")
+    fun `TV room role menu is reachable without focusing remove first`() {
+        var granted = false
+        val state = WatchTogetherState(
+            selfId = "host",
+            members = listOf(
+                RoomMemberDto("host", "Me", host = true, controller = true),
+                RoomMemberDto("guest", "Alex", host = false, controller = false),
+            ),
+        )
+        val actions = WatchTogetherActions(
+            onClose = {}, onWatchAlone = {}, onJoin = {}, onAnswerJoin = { _, _ -> },
+            onRequestControl = {}, onAnswerControl = { _, _ -> },
+            onSetControl = { id, grant -> granted = id == "guest" && grant }, onKick = {}, onLeave = {},
+        )
+        render("room-tv-fr", width = 960, height = 540, keyboard = true) {
+            RoomPreview(state, actions)
+        }.use { screen ->
+            screen.awaitFocusRing(screen.clickableText("Spectateur"))
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertTrue(screen.hasText("Donner le contrôle"))
+            screen.capture("room-tv-role-fr")
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            screen.awaitFocusRing(screen.clickableText("Donner le contrôle"))
+            screen.capture("room-tv-open-fr")
+            screen.key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            assertTrue(granted)
+            assertFalse(screen.hasText("Retirer"))
+            screen.awaitFocusRing(screen.clickableText("Spectateur"))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "fr-w320dp-h640dp-mdpi")
+    fun `detail metadata wraps below the artwork on small screens`() {
+        val tags = listOf("Science-fiction", "28 épisodes", "3 saisons", "★ 8.6")
+        render("series-header-fr", width = 320, height = 460, fontScale = 1.15f) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(20.dp)) {
+                    DetailHeader(
+                        artwork = { Poster(null, Icons.Outlined.VideoLibrary) },
+                    ) {
+                        Text("Les horizons", style = MaterialTheme.typography.headlineMedium)
+                        Spacer(Modifier.height(10.dp))
+                        com.buco7854.opentv.ui.details.DetailTags {
+                            tags.forEach { Pill(it) }
+                        }
+                    }
+                }
+            }
+        }.use { screen ->
+            val bounds = tags.map { tag ->
+                screen.nodes().single {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == tag } == true
+                }.boundsInRoot
+            }
+            assertTrue(bounds.all { it.left >= 20f && it.right <= 300f && it.width > 0 })
+            assertTrue(bounds.last().top > bounds.first().bottom)
+        }
+        render("series-pending-fr", width = 320, height = 460) {
+            Surface(Modifier.fillMaxSize()) {
+                DetailPending(Modifier.padding(top = 16.dp))
+            }
+        }.use { screen ->
+            assertTrue(screen.nodes().any { it.config.contains(SemanticsProperties.ProgressBarRangeInfo) })
+        }
+    }
+
+    @Test
+    fun `audio options reserve a full touch target and show a single selected language`() {
+        var picked = -1
+        render("audio-options", width = 390, height = 360) {
+            SheetPreview {
+                Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                    ScreenTitle("Audio", Modifier.padding(bottom = 12.dp))
+                    listOf("English · Dolby Digital 5.1", "Français · AAC", "Español · AAC", "日本語 · AAC").forEachIndexed { index, name ->
+                        TrackOption(name, selected = index == 1) { picked = index }
+                    }
+                }
+            }
+        }.use { screen ->
+            val selected = screen.clickableText("Français · AAC")
+            assertTrue(selected.config[SemanticsProperties.Selected])
+            assertTrue(selected.boundsInRoot.height >= 48f)
+            screen.tap(screen.clickableText("Español · AAC"))
+            assertEquals(2, picked)
+        }
+    }
+
+    @Composable
+    private fun RoomPreview(state: WatchTogetherState, actions: WatchTogetherActions) =
+        SheetPreview { WatchTogetherContent(state, actions) }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Composable
+    private fun SheetPreview(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                modifier = Modifier.widthIn(max = 520.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    BottomSheetDefaults.DragHandle()
+                    content()
+                }
+            }
         }
     }
 
@@ -812,7 +1060,7 @@ class LibraryNavigationRenderingTest {
         private val settle: () -> Unit,
         private val dispose: () -> Unit,
     ) : AutoCloseable {
-        fun nodes(): Sequence<SemanticsNode> = walk(root())
+        fun nodes(node: SemanticsNode = root()): Sequence<SemanticsNode> = walk(node)
         private fun walk(node: SemanticsNode): Sequence<SemanticsNode> = sequence {
             yield(node)
             node.children.forEach { yieldAll(walk(it)) }

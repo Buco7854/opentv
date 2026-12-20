@@ -66,13 +66,9 @@ current playlist selected. You can also reach the same controls through
   position, clear your history or sign out other devices while keeping this one.
   Password, passkey and two-step verification settings open on the server’s
   website. On a TV, scan the QR code with your phone.
-- **Administration** lets administrators manage users, assign playlists, set
-  defaults for new accounts, approve pending SSO requests, manage shared
-  downloads and change server settings. When creating a local account, leave
-  the password empty to display a one-time activation QR code. Only share it
-  with the intended user.
-- **Now watching** lets administrators pause, resume, message or stop a stream.
-  The list updates automatically while open.
+- Administrators can open **Administration** and **Now watching** in the
+  server’s web interface. On Android TV or a device without a browser, scan
+  the QR code with your phone. The browser has its own sign-in session.
 
 These controls use the selected server account. Local playlists, device settings
 and local downloads work independently of a server.
