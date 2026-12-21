@@ -39,8 +39,10 @@ export class AppErrorBoundary extends Component<Props, State> {
  */
 export function RouteErrorBoundary({ children }: Props) {
   const { key, pathname, state } = useLocation();
-  // Replacing an episode keeps the fullscreen host alive. All other navigation
-  // gets a fresh boundary so a crashed feature can recover.
+  // Keep the search input, selection, and pending requests mounted when only
+  // the query changes. Switching playlists still resets the entire screen.
+  if (pathname.startsWith('/search/')) return <AppErrorBoundary key={pathname}>{children}</AppErrorBoundary>;
+  // Replacing an episode keeps the fullscreen host alive.
   const playbackKey = /^\/watch\/[^/]+$/.test(pathname) ? state?.episodePlaybackKey : undefined;
   return <AppErrorBoundary key={typeof playbackKey === 'string' ? playbackKey : key}>{children}</AppErrorBoundary>;
 }

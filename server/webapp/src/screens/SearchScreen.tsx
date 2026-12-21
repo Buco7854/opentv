@@ -2,7 +2,7 @@
 // Mirrors SearchScreen.kt.
 
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
 import { api, canShowGuide, Channel, ChannelKind, hasCatchup, SearchResults } from '../api';
 import { mediaTags } from '../components/Badges';
 import { EmptyState, LoadFailed } from '../components/Common';
@@ -22,8 +22,18 @@ export function SearchScreen() {
   const navigate = useNavigate();
   const { playChannel, playCatchup } = usePlayer();
   const [searchParams, setSearchParams] = useSearchParams();
-  const query = searchParams.get('q') ?? '';
-  const setQuery = (value: string) => setSearchParams(value ? { q: value } : {}, { replace: true });
+  const urlQuery = searchParams.get('q') ?? '';
+  const navigationType = useNavigationType();
+  // Router updates are transitions. Keep the controlled field synchronous so a
+  // delayed URL update can't move the caret or overwrite a newer keystroke.
+  const [query, setQuery] = useState(urlQuery);
+  useEffect(() => {
+    if (navigationType !== 'REPLACE') setQuery(urlQuery);
+  }, [navigationType, urlQuery, playlistId]);
+  function editQuery(value: string) {
+    setQuery(value);
+    setSearchParams(value ? { q: value } : {}, { replace: true });
+  }
   const [pending, setPending] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +95,7 @@ export function SearchScreen() {
   return (
     <>
       <ScreenHeader title={t('search.title')} subtitle={<span className="subtitle">{t('search.scope')}</span>} />
-      <SearchField placeholder={t('search.placeholder')} value={query} onChange={setQuery} autoFocus />
+      <SearchField placeholder={t('search.placeholder')} value={query} onChange={editQuery} autoFocus />
 
       <div className="search-status" role="status" aria-live="polite">
         {pending ? t('search.pending') : results ? t('search.resultsCount', {

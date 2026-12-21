@@ -1,6 +1,6 @@
-import { lazy, ReactNode, Suspense, useEffect, useRef, useSyncExternalStore } from 'react';
+import { lazy, ReactNode, Suspense, useEffect, useSyncExternalStore } from 'react';
 import {
-  BrowserRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams,
+  BrowserRouter, Route, Routes, useLocation, useNavigate, useParams,
 } from 'react-router';
 import { EmptyState } from './components/Common';
 import { Dock } from './components/Dock';
@@ -11,6 +11,7 @@ import { Spinner } from './components/Primitives';
 import { localeStore, t } from './i18n';
 import { LibraryProvider, useLibrary } from './library';
 import { prefetchReachableScreens } from './prefetch';
+import { useScreenTransition } from './useScreenTransition';
 import { PlayerNavigationProvider } from './player/PlayerNavigation';
 import {
   AuthProvider, AuthReturnHandler, OfflineScreen, RequireAdmin, RequireAuth, useAuth,
@@ -47,28 +48,6 @@ function RouteFallback() {
   const { pathname } = useLocation();
   if (pathname === '/') return <HomePending />;
   return <div className="spinner" role="status" aria-label={t('common.working')} />;
-}
-
-const scrollOffsets = new Map<string, number>();
-
-function useScreenTransition() {
-  const { key, pathname, state } = useLocation();
-  const episodeSwitch = /^\/watch\/[^/]+$/.test(pathname) && typeof state?.episodePlaybackKey === 'string';
-  const navigationType = useNavigationType();
-  const mainRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!episodeSwitch) {
-      window.scrollTo({ top: navigationType === 'POP' ? scrollOffsets.get(key) ?? 0 : 0 });
-      mainRef.current?.focus({ preventScroll: true });
-    }
-    const remember = () => scrollOffsets.set(key, window.scrollY);
-    window.addEventListener('scroll', remember, { passive: true });
-    return () => {
-      remember();
-      window.removeEventListener('scroll', remember);
-    };
-  }, [key, navigationType, episodeSwitch]);
-  return mainRef;
 }
 
 /**

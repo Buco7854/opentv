@@ -14,6 +14,7 @@ describe('SearchField', () => {
 
     fireEvent.click(screen.getByRole('button'));
     expect(onChange).toHaveBeenCalledWith('');
+    expect(document.activeElement).toBe(input);
   });
 });
 
