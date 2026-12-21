@@ -63,7 +63,7 @@ internal class PlayerSession(
     title: String,
     settings: PlayerSettings,
     initialLive: Boolean,
-    private val resumeTargetMs: Long,
+    resumeTargetMs: Long,
     private val saveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     private val markWatched: () -> Unit,
     choices: PlaybackChoices = PlaybackChoices(),
@@ -75,7 +75,6 @@ internal class PlayerSession(
     private val closed = AtomicBoolean(false)
     private val playbackMonitorToken = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var resumeApplied = false
     private var resumeAfterStart = false
     private var currentUrl = url
     private var progressEnabled = !initialLive
@@ -89,7 +88,8 @@ internal class PlayerSession(
     )
     override val events: Flow<WatchTogetherPlaybackEvent> = playbackEvents.asSharedFlow()
 
-    val player: ExoPlayer = createPlayer(context, url, settings, dataSourceFactory)
+    val player: ExoPlayer = createPlayer(context, settings, dataSourceFactory)
+    private val seeks = PlaybackSeeks(scope, resumeTargetMs, player::seekTo)
     override val positionMs: Long get() = currentPositionMs()
     override val paused: Boolean get() = closed.get() || !player.playWhenReady
     override val playbackRate: Double
@@ -122,9 +122,12 @@ internal class PlayerSession(
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) {
-                update {
-                    copy(isLive = player.isCurrentMediaItemDynamic || player.isCurrentMediaItemLive)
-                }
+                val live = isLive
+                update { copy(isLive = live) }
+                // Seek as soon as the manifest permits it, before buffering the opening
+                // segment and fetching subtitles at the wrong end of a resumed title.
+                seeks.resumeIfPossible(player.duration, player.isCurrentMediaItemSeekable, live)
+                updatePosition()
             }
         }
 
@@ -142,6 +145,7 @@ internal class PlayerSession(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            updatePosition()
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 playbackEvents.tryEmit(WatchTogetherPlaybackEvent.Changed(seek = true))
             }
@@ -149,16 +153,14 @@ internal class PlayerSession(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             update { copy(buffering = playbackState == Player.STATE_BUFFERING) }
-            val live = player.isCurrentMediaItemLive || player.isCurrentMediaItemDynamic
             if (playbackState == Player.STATE_READY) {
-                playbackEvents.tryEmit(WatchTogetherPlaybackEvent.Ready)
-                if (!resumeApplied && !live) {
-                    resumeApplied = true
-                    if (shouldApplyResume(resumeTargetMs, player.duration)) {
-                        player.seekTo(resumeTargetMs)
-                    }
+                seeks.resumeIfPossible(player.duration, player.isCurrentMediaItemSeekable, isLive)
+                // A late resume can synchronously return the player to buffering.
+                if (player.playbackState == Player.STATE_READY && seeks.pendingMs == null) {
+                    playbackEvents.tryEmit(WatchTogetherPlaybackEvent.Ready)
                 }
             } else if (playbackState == Player.STATE_ENDED) {
+                if (seeks.pendingMs != null) return
                 if (progressEnabled) markWatched()
                 // playWhenReady remains true at end-of-stream unless we clear it, which
                 // leaves the chrome/PiP showing Pause and makes a replay action ineffective.
@@ -173,14 +175,13 @@ internal class PlayerSession(
         player.setPlaybackSpeed(choices.speed ?: 1f)
         restoreTrack(player.currentTracks, C.TRACK_TYPE_TEXT, selectedSubtitle)
         updatePlaybackMonitor(url)
+        // Install listeners and saved subtitle policy before the first track selection.
+        player.setMediaItem(MediaItem.fromUri(url))
+        player.playWhenReady = true
+        player.prepare()
         scope.launch {
             while (true) {
-                update {
-                    copy(
-                        positionMs = player.currentPosition.coerceAtLeast(0),
-                        durationMs = player.duration.takeIf { it > 0 } ?: 0,
-                    )
-                }
+                updatePosition()
                 delay(500)
             }
         }
@@ -201,28 +202,43 @@ internal class PlayerSession(
         }
     }
 
-    fun seekBack() {
+    fun seekBack() = jump(forward = false)
+    fun seekForward() = jump(forward = true)
+
+    private fun jump(forward: Boolean) {
         if (closed.get()) return
-        resumeApplied = true
-        player.seekBack()
+        if (isLive || player.duration <= 0) {
+            seeks.reset()
+            if (forward) player.seekForward() else player.seekBack()
+        } else {
+            val step = if (forward) player.seekForwardIncrement else -player.seekBackIncrement
+            scrubTo(currentPositionMs() + step)
+        }
     }
 
-    fun seekForward() {
+    fun scrubTo(positionMs: Long) {
         if (closed.get()) return
-        resumeApplied = true
-        player.seekForward()
+        if (isLive || player.duration <= 0) return seekTo(positionMs)
+        seeks.request(positionMs, player.duration)
+        updatePosition()
     }
 
     override fun seekTo(positionMs: Long) {
         if (closed.get()) return
         // A room sync can arrive while the initial source is still preparing.
         // That explicit seek supersedes the stored solo resume point.
-        resumeApplied = true
+        seeks.reset()
         player.seekTo(positionMs)
     }
 
     fun currentPositionMs(): Long =
-        if (closed.get()) state.value.positionMs else player.currentPosition.coerceAtLeast(0)
+        if (closed.get()) state.value.positionMs else seeks.pendingMs ?: player.currentPosition.coerceAtLeast(0)
+
+    private fun updatePosition() {
+        val position = currentPositionMs()
+        val duration = player.duration.coerceAtLeast(0)
+        update { copy(positionMs = position, durationMs = duration) }
+    }
 
     override fun play() {
         if (closed.get()) return
@@ -241,7 +257,7 @@ internal class PlayerSession(
 
     fun playCatchup(url: String) {
         if (closed.get()) return
-        resumeApplied = true
+        seeks.reset()
         // In-screen live catch-up has no durable content identity of its own. Saving
         // it through the original callback would create a VOD resume on the live URL.
         progressEnabled = false
@@ -257,16 +273,16 @@ internal class PlayerSession(
         if (closed.get()) return
         if (url == currentUrl) return
         val resumePlayback = player.playWhenReady
+        val resumePosition = seeks.pendingMs ?: positionMs ?: player.currentPosition
         currentUrl = url
         updatePlaybackMonitor(url)
-        resumeApplied = true
+        seeks.reset()
         update { copy(error = null, buffering = true) }
         val mediaItem = MediaItem.fromUri(url)
         if (positionMs == C.TIME_UNSET) {
             player.setMediaItem(mediaItem)
         } else {
-            val restorePositionMs = (positionMs ?: player.currentPosition).coerceAtLeast(0)
-            player.setMediaItem(mediaItem, restorePositionMs)
+            player.setMediaItem(mediaItem, resumePosition.coerceAtLeast(0))
         }
         player.prepare()
         player.playWhenReady = resumePlayback
@@ -274,6 +290,7 @@ internal class PlayerSession(
 
     fun stopWithError(message: String) {
         if (closed.get()) return
+        seeks.reset()
         player.pause()
         player.stop()
         update { copy(playing = false, buffering = false, error = message) }
@@ -383,11 +400,11 @@ internal class PlayerSession(
 
     private fun persistProgressIfNeeded(onlyWhilePlaying: Boolean) {
         if (!progressEnabled) return
-        if (onlyWhilePlaying && !player.isPlaying) return
+        if (onlyWhilePlaying && (!player.isPlaying || seeks.pendingMs != null)) return
         val live = player.isCurrentMediaItemLive || player.isCurrentMediaItemDynamic
         val durationMs = player.duration
         if (!shouldPersistProgress(durationMs, live)) return
-        saveProgress(player.currentPosition.coerceAtLeast(0), durationMs)
+        saveProgress(seeks.pendingMs ?: player.currentPosition.coerceAtLeast(0), durationMs)
     }
 
     private fun updatePlaybackMonitor(url: String) {
@@ -396,7 +413,7 @@ internal class PlayerSession(
     }
 
     private fun restartPlayback() {
-        resumeApplied = true
+        seeks.reset()
         if (player.isCurrentMediaItemLive || player.isCurrentMediaItemDynamic) {
             player.seekToDefaultPosition()
         } else {
@@ -418,7 +435,6 @@ internal class PlayerSession(
 @OptIn(UnstableApi::class)
 private fun createPlayer(
     context: Context,
-    url: String,
     settings: PlayerSettings,
     dataSourceFactoryOverride: DataSource.Factory?,
 ): ExoPlayer {
@@ -457,9 +473,6 @@ private fun createPlayer(
                 .setPreferredAudioLanguage(settings.preferredAudioLang.ifEmpty { null })
                 .setPreferredTextLanguage(settings.preferredTextLang.ifEmpty { null })
                 .build()
-            setMediaItem(MediaItem.fromUri(url))
-            playWhenReady = true
-            prepare()
         }
 }
 

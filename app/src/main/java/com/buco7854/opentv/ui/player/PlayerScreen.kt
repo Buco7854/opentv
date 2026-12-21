@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -378,7 +379,6 @@ fun PlayerScreen(
 
         if (!inPip && !switchingEpisode && playback.error == null) {
             PlayerGestureSurface(
-                seekSeconds = settings.seekSeconds,
                 remoteEnabled = !controlsVisible,
                 remoteFocusRequester = remoteSurfaceFocusRequester,
                 onToggleControls = { controlsVisible = !controlsVisible },
@@ -463,7 +463,7 @@ fun PlayerScreen(
                     onScrubFinished = {
                         if (!watchTogether.loading) {
                             scrubFraction?.let { fraction ->
-                                session.seekTo((fraction * playback.durationMs).toLong())
+                                session.scrubTo((fraction * playback.durationMs).toLong())
                             }
                         }
                         scrubFraction = null
@@ -638,24 +638,27 @@ private fun problemMessage(problem: PlayerProblem): String = stringResource(
 
 @Composable
 private fun PlayerGestureSurface(
-    seekSeconds: Int,
     remoteEnabled: Boolean,
     remoteFocusRequester: FocusRequester,
     onToggleControls: () -> Unit,
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
 ) {
+    // Keep an in-progress double tap, but dispatch against the latest session and room lock.
+    val toggle by rememberUpdatedState(onToggleControls)
+    val seekBack by rememberUpdatedState(onSeekBack)
+    val seekForward by rememberUpdatedState(onSeekForward)
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(seekSeconds) {
+            .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { onToggleControls() },
+                    onTap = { toggle() },
                     onDoubleTap = { offset ->
                         when {
-                            offset.x < size.width / 3f -> onSeekBack()
-                            offset.x > size.width * 2f / 3f -> onSeekForward()
-                            else -> onToggleControls()
+                            offset.x < size.width / 3f -> seekBack()
+                            offset.x > size.width * 2f / 3f -> seekForward()
+                            else -> toggle()
                         }
                     },
                 )
