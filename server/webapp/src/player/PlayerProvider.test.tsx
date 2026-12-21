@@ -1,9 +1,11 @@
 import { StrictMode } from 'react';
+import type Hls from 'hls.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, PlaybackLease } from '../api';
 import { ApiError } from '../api/http';
 import { PlayerSurface, PlayRequest } from './PlayerProvider';
+import * as engine from './usePlaybackEngine';
 import { savePlaybackChoices } from './playbackChoices';
 import { storage } from '../preferences';
 
@@ -103,6 +105,32 @@ describe('playback lease ownership', () => {
     view.unmount();
     resolve(leaseNumbered(42));
     await waitFor(() => expect(endedLeases()).toEqual(['lease-42']));
+  });
+
+  it('ignores a deferred HLS subtitle switch after the viewer has picked Off', async () => {
+    const hls = { subtitleTrack: -1 } as Hls;
+    const playback = vi.spyOn(engine, 'usePlaybackEngine').mockReturnValue({
+      hlsRef: { current: hls }, mpegtsRef: { current: null },
+    });
+    const view = render(<PlayerSurface request={request} onClose={vi.fn()} onPlayCatchup={vi.fn()} />);
+    const subtitles = await screen.findByRole('button', { name: 'Subtitles' });
+    act(() => playback.mock.lastCall![0].actions.setTracks({
+      subs: { names: ['French', 'English'], current: -1 },
+      audio: { names: [], current: -1 },
+    }));
+    const pending: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((next) => pending.push(next));
+    const select = (name: string) => {
+      fireEvent.click(subtitles);
+      fireEvent.click(screen.getByRole('button', { name }));
+    };
+    select('French');
+    select('English');
+    select('Off');
+    expect(pending.length).toBeGreaterThan(0);
+    act(() => pending.forEach((next) => next(0)));
+    expect(hls.subtitleTrack).toBe(-1);
+    view.unmount();
   });
 
   it('applies saved and adjusted subtitle sizes after gaps between cues', async () => {
@@ -241,6 +269,68 @@ describe('playback lease ownership', () => {
     expect(subtitles.map(({ mode }) => mode)).toEqual(['disabled', 'hidden']);
     expect(video.playbackRate).toBe(1.5);
     view.unmount();
+  });
+
+  async function mountDirectVod() {
+    const streamUrl = '/api/v1/stream?u=d.token&sid=lease-1&g=grant-1';
+    vi.mocked(api.createPlayback).mockResolvedValue({ ...leaseNumbered(1), streamUrl });
+    vi.mocked(api.playbackIntent).mockResolvedValue({ sameContent: [], full: false, limit: 1, requiresJoin: false });
+    vi.spyOn(api, 'saveResume').mockResolvedValue(null);
+    const { container } = render(<PlayerSurface
+      request={{ ...request, live: false }} onClose={vi.fn()} onPlayCatchup={vi.fn()}
+    />);
+    await waitFor(() => expect(container.querySelector('video')?.getAttribute('src')).toBe(streamUrl));
+    const video = container.querySelector('video')!;
+    Object.defineProperty(video, 'duration', { value: 100 });
+    return { video, range: screen.getByRole<HTMLInputElement>('slider') };
+  }
+
+  it('attaches direct playback while the probe’s history read is pending, then resumes once', async () => {
+    vi.mocked(api.remuxAvailable).mockResolvedValue({ available: true });
+    vi.spyOn(api, 'remuxStart').mockRejectedValue(new ApiError('No extra tracks', 404, 'no_extra_tracks'));
+    let finish!: (value: Awaited<ReturnType<typeof api.resumeAll>>) => void;
+    vi.mocked(api.resumeAll).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const { video } = await mountDirectVod();
+    await act(async () => finish([{
+      contentId: request.contentId, positionMs: 45678, durationMs: 3600000, updatedMs: 1, watched: false,
+    }]));
+    fireEvent.loadedMetadata(video);
+    expect(api.resumeAll).toHaveBeenCalledOnce();
+    expect(video.currentTime).toBeCloseTo(45.678);
+  });
+
+  it('bounds rapid jumps and releases an unreachable target while time keeps updating', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { video, range } = await mountDirectVod();
+    video.currentTime = 95;
+    fireEvent.timeUpdate(video);
+    for (let i = 0; i < 10; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(video.currentTime).toBe(100);
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(video.currentTime).toBe(90);
+    for (let i = 0; i < 9; i++) {
+      video.currentTime = 60 + i;
+      fireEvent.timeUpdate(video);
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+    }
+    expect(range.value).toBe('680');
+  });
+
+  it('discards interrupted scrubs and keeps only the last drag position', async () => {
+    const { video, range } = await mountDirectVod();
+    video.currentTime = 42;
+    fireEvent.timeUpdate(video);
+    fireEvent.change(range, { target: { value: '800' } });
+    fireEvent.pointerCancel(range);
+    expect(range.value).toBe('420');
+    fireEvent.change(range, { target: { value: '600' } });
+    fireEvent.change(range, { target: { value: '300' } });
+    expect(video.currentTime).toBe(42);
+    fireEvent.pointerUp(range);
+    expect(video.currentTime).toBe(30);
+    video.currentTime = 35;
+    fireEvent.keyUp(range, { key: 'Tab' });
+    expect(video.currentTime).toBe(35);
   });
 
   it('announces lease acquisition instead of exposing a silent empty player', () => {

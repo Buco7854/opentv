@@ -286,7 +286,7 @@ function LeasedPlayerSurface({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const { status, actions } = usePlaybackStatus();
-  const { setError, setTracks, setCueText } = actions;
+  const { setError, setTracks } = actions;
 
   const [menu, setMenu] = useState<PlayerMenu | null>(null);
   const [wtMenu, setWtMenu] = useState(false);
@@ -302,7 +302,11 @@ function LeasedPlayerSurface({
   // Held-seek target for the seek closures, so a relative nudge starts from where
   // the bar is heading, not stale media time.
   const pendingSeekRef = useRef(pendingSeek);
-  pendingSeekRef.current = pendingSeek;
+  const holdSeek = useCallback((target: number | null) => {
+    // Media keys can arrive in a burst before React commits the next position.
+    pendingSeekRef.current = target;
+    setPendingSeek(target);
+  }, []);
 
   const choiceKey = live || catchup ? null : request.contentId;
   const seriesKey = choiceKey == null ? undefined : request.seriesPreferenceKey;
@@ -538,19 +542,20 @@ function LeasedPlayerSurface({
     chosenTracks.current.subtitleLabel = subtitleLabel;
     savePlaybackChoices(choiceKey, { subs: index, subtitleLabel }, seriesKey);
     setTracks((old) => ({ ...old, subs: { ...old.subs, current: index } }));
-    if (index < 0) setCueText('');
     // hls.js aligns the cues to the video's timeline. Switching straight to another track
     // leaves the already-buffered stretch on the old track, so the new one shows nothing
     // until playback passes it; deselect first so it reloads from the current position.
     if (hlsRef.current) {
       const hls = hlsRef.current;
       hls.subtitleTrack = -1;
-      if (index >= 0) requestAnimationFrame(() => { if (hlsRef.current === hls) hls.subtitleTrack = index; });
+      if (index >= 0) requestAnimationFrame(() => {
+        if (hlsRef.current === hls && chosenTracks.current.subs === index) hls.subtitleTrack = index;
+      });
       return;
     }
     // 'hidden' not 'showing': cues fire for our overlay without browser rendering.
     nativeTracks.current.text.forEach((track, i) => { track.mode = i === index ? 'hidden' : 'disabled'; });
-  }, [hlsRef, nativeTracks, setCueText, setTracks, choiceKey, seriesKey, status.tracks.subs.names]);
+  }, [hlsRef, nativeTracks, setTracks, choiceKey, seriesKey, status.tracks.subs.names]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current!;
@@ -559,11 +564,18 @@ function LeasedPlayerSurface({
   }, []);
 
   // hls.js (remux) and native players both seek in place; the whole file is addressable.
+  const fullDuration = remux.session?.duration ?? status.time.duration;
   const seekTo = useCallback((target: number) => {
-    const clamped = Math.max(0, target);
-    setPendingSeek(clamped);
-    videoRef.current!.currentTime = clamped;
-  }, []);
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(target)) return;
+    // Never accumulate a virtual position past the end. The next rewind needs
+    // to move immediately, even while the browser is still settling the seek.
+    const duration = Number.isFinite(fullDuration) ? fullDuration : video.duration;
+    const clamped = Math.max(0, duration > 0 ? Math.min(duration, target) : target);
+    if (pendingSeekRef.current === clamped) return;
+    holdSeek(clamped);
+    video.currentTime = clamped;
+  }, [fullDuration, holdSeek]);
 
   const seekBy = useCallback((delta: number) => {
     // Start from the held target if any, else media time: a seek still buffering
@@ -618,19 +630,22 @@ function LeasedPlayerSurface({
 
   // ---- derived playback view ----
 
-  const fullDuration = remux.session?.duration ?? status.time.duration;
-  useEffect(() => { setPendingSeek(null); }, [sourceKey, activeSourceKey, status.error]);
+  useEffect(() => { holdSeek(null); }, [sourceKey, activeSourceKey, status.error, holdSeek]);
   // Release the held seek target once media reaches it (within ~1.5s).
   useEffect(() => {
     if (pendingSeek == null) return;
     const position = status.time.position;
     if (isFinite(position) && Math.abs(position - pendingSeek) < 1.5) {
-      setPendingSeek(null);
-      return;
+      holdSeek(null);
     }
-    const timer = window.setTimeout(() => setPendingSeek(null), PENDING_SEEK_TIMEOUT_MS);
+  }, [status.time.position, pendingSeek, holdSeek]);
+  // Time updates can continue indefinitely after a browser snaps to a nearby
+  // keyframe. Only another seek should extend the deadline.
+  useEffect(() => {
+    if (pendingSeek == null) return;
+    const timer = window.setTimeout(() => holdSeek(null), PENDING_SEEK_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [status.time.position, pendingSeek]);
+  }, [pendingSeek, holdSeek]);
 
   // Report playback to the activity dashboard. Engine mirrors the wiring module's choice;
   // remux takes precedence since it re-serves the source as HLS.

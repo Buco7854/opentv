@@ -95,6 +95,8 @@ describe('remux session lifecycle', () => {
     const { result } = mountSession(document.createElement('video'));
 
     await waitFor(() => expect(result.current.state).toBe('none'));
+    await expect(result.current.takeDirectResume?.()).resolves.toBe(0);
+    expect(result.current.takeDirectResume?.()).toBeUndefined();
     expect(prepare).toHaveBeenCalledOnce();
     expect(prepare).toHaveBeenCalledWith(lease.remuxStartUrl, 0, false);
     expect(toast).not.toHaveBeenCalled();
@@ -170,6 +172,20 @@ describe('remux session lifecycle', () => {
     expect(result.current.session).toBeNull();
     history.resolve([{ contentId: lease.contentId, positionMs: 47_000, durationMs: 300_000, updatedMs: 20, watched: false }]);
     await waitFor(() => expect(result.current.session?.startAt).toBe(47));
+  });
+
+  it.each([0, 900])('continues a pending track switch at the newer seek position %i', async (target) => {
+    const change = deferred<RemuxStart>();
+    const video = document.createElement('video');
+    vi.spyOn(api, 'remuxStart').mockResolvedValueOnce(started()).mockReturnValueOnce(change.promise);
+    const { result } = mountSession(video);
+    await waitFor(() => expect(result.current.session?.id).toBe('remux-1'));
+    Object.defineProperty(video, 'readyState', { value: 1 });
+    video.currentTime = 500;
+    act(() => result.current.start(1, video.currentTime));
+    video.currentTime = target;
+    await act(async () => change.resolve(started({ id: 'remux-2', audio: 1 })));
+    expect(result.current.session?.startAt).toBe(target);
   });
 
   it('terminates if a fresh grant is rejected again', async () => {

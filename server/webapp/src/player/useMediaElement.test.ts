@@ -77,6 +77,67 @@ describe('native media tracks', () => {
     view.unmount();
   });
 
+  it('immediately clears the old subtitle and reads only the settled time during a seek burst', () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    let seeking = false;
+    Object.defineProperty(video, 'seeking', { get: () => seeking });
+    const cues = [
+      { startTime: 0, endTime: 2, text: 'Start' },
+      { startTime: 40, endTime: 43, text: 'Final' },
+      { startTime: 600, endTime: 605, text: 'Intermediate' },
+    ];
+    const getCues = vi.fn(() => cues);
+    Object.defineProperty(video, 'textTracks', { value: [
+      { kind: 'subtitles', mode: 'hidden', get cues() { return getCues(); } },
+    ] });
+    const status = actions();
+    const view = observeMedia(video, status);
+    try {
+      expect(status.setCueText).toHaveBeenLastCalledWith('Start');
+      getCues.mockClear();
+      seeking = true;
+      for (const target of [601, 0, 603, 41]) {
+        video.currentTime = target;
+        video.dispatchEvent(new Event('seeking'));
+        expect(status.setCueText).toHaveBeenLastCalledWith('');
+        vi.advanceTimersByTime(75);
+      }
+      expect(getCues).not.toHaveBeenCalled();
+      seeking = false;
+      video.dispatchEvent(new Event('seeked'));
+      expect(status.setCueText).toHaveBeenLastCalledWith('Final');
+      expect(status.setCueText).not.toHaveBeenCalledWith('Intermediate');
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('picks up native tracks arriving after metadata and clears removed tracks immediately', () => {
+    const video = document.createElement('video');
+    const events = new EventTarget();
+    const track = { kind: 'subtitles', label: 'English', mode: 'showing',
+      cues: [{ startTime: 0, endTime: 3, text: 'Welcome' }] };
+    const tracks = Object.assign([] as (typeof track)[], {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    });
+    Object.defineProperty(video, 'textTracks', { value: tracks });
+    const status = actions();
+    const view = observeMedia(video, status);
+    video.dispatchEvent(new Event('loadedmetadata'));
+    tracks.push(track);
+    events.dispatchEvent(new Event('addtrack'));
+    expect(track.mode).toBe('hidden');
+    expect(status.setCueText).toHaveBeenLastCalledWith('Welcome');
+    tracks.pop();
+    events.dispatchEvent(new Event('removetrack'));
+    expect(status.setCueText).toHaveBeenLastCalledWith('');
+    expect(view.result.current.current.text).toEqual([]);
+    view.unmount();
+  });
+
   it('shows late and overlapping dialogue while paused and clears it on a backward seek', async () => {
     const video = document.createElement('video');
     const cues: Partial<VTTCue>[] = [];

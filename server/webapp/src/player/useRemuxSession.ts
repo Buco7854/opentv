@@ -34,6 +34,8 @@ export type RemuxState = 'idle' | 'loading' | 'none' | 'failed';
 export interface RemuxController {
   session: RemuxSession | null;
   state: RemuxState;
+  /** Reuse the pending history read if the probe selects direct playback. */
+  takeDirectResume?: () => Promise<number> | undefined;
   /** null until the ffmpeg availability probe answers. */
   available: boolean | null;
   /** Both readable from inside the engine's closures. */
@@ -81,6 +83,13 @@ export function useRemuxSession(opts: {
   const ref = useRef(session);
   useEffect(() => { ref.current = session; }, [session]);
   const requestSequence = useRef(0);
+  const directResume = useRef<Promise<number> | undefined>(undefined);
+  const takeDirectResume = useCallback(() => {
+    // A later reattach needs fresh history, never this opening position.
+    const pending = directResume.current;
+    directResume.current = undefined;
+    return pending;
+  }, []);
   const availableRef = useRef(available);
   useEffect(() => { availableRef.current = available; }, [available]);
   const lastStartAt = useRef(0);
@@ -103,6 +112,7 @@ export function useRemuxSession(opts: {
     setSession(null);
     setState('idle');
     lastStartAt.current = 0;
+    directResume.current = undefined;
     setError(null);
   }, [sourceKey, lease.id, release, setError]);
 
@@ -128,6 +138,7 @@ export function useRemuxSession(opts: {
     const request = ++requestSequence.current;
     const audioIndex = Math.max(0, audio);
     const previousId = ref.current?.id;
+    const openingPosition = videoRef.current?.currentTime;
     const requestLease = leaseRef.current;
     setState('loading');
     try {
@@ -136,7 +147,7 @@ export function useRemuxSession(opts: {
       const result = await (audioLabel == null
         ? api.remuxStart(requestLease.remuxStartUrl, audioIndex, catchup)
         : api.remuxStart(requestLease.remuxStartUrl, audioIndex, catchup, audioLabel));
-      const startAt = await position;
+      const requestedStart = await position;
       const currentLease = leaseRef.current;
       if (request !== requestSequence.current || currentLease.id !== requestLease.id) {
         if (ref.current?.id !== result.id) {
@@ -150,6 +161,11 @@ export function useRemuxSession(opts: {
         }
         return;
       }
+      // The old engine stays interactive during a track switch or recovery.
+      // Follow a later seek (including a rewind to zero) into the new playlist.
+      const video = videoRef.current;
+      const startAt = video && video.readyState >= 1 && video.currentTime !== openingPosition
+        ? video.currentTime : requestedStart;
       lastStartAt.current = startAt;
       // Switching audio or share group makes a new session; release the old one so this viewer
       // never holds two of the provider's connections at once.
@@ -186,6 +202,14 @@ export function useRemuxSession(opts: {
         onTerminate(cause.status);
         return;
       }
+      if (cause instanceof ApiError && cause.code === 'no_extra_tracks') {
+        // A directly playable source can attach immediately. Its normal
+        // loadedmetadata handler will apply history unless a seek wins first.
+        directResume.current = Promise.resolve(position);
+        setState('none');
+        setSession(null);
+        return;
+      }
       const startAt = await position;
       if (request !== requestSequence.current) return;
       lastStartAt.current = startAt;
@@ -197,14 +221,12 @@ export function useRemuxSession(opts: {
         setError(t('player.connectionLimit'));
         return;
       }
-      // "No additional tracks" is normal (source plays directly); anything else surfaces.
-      const noTracks = cause instanceof ApiError && cause.code === 'no_extra_tracks';
-      setState(noTracks ? 'none' : 'failed');
+      setState('failed');
       setSession(null);
-      if (!noTracks) reportError(cause);
+      reportError(cause);
     }
   }, [
-    catchup, chosenTracks, leaseRef, onTerminate, recoverMediaGrant, setError, setTracks,
+    catchup, chosenTracks, leaseRef, onTerminate, recoverMediaGrant, setError, setTracks, videoRef,
   ]);
 
   // Engine closures re-request the session without re-running on every prepare.
@@ -224,7 +246,7 @@ export function useRemuxSession(opts: {
     // reads and bound the optional history lookup before attaching the playlist.
     const current = reopenAt();
     const position = catchup || current > 0 ? current : api.resumeAll(PLAYBACK_HISTORY_TIMEOUT_MS)
-      .then(points => Math.floor(resumePosition(points.find(point => point.contentId === contentId)) / 1000))
+      .then(points => resumePosition(points.find(point => point.contentId === contentId)) / 1000)
       .catch(() => 0);
     const chosen = chosenTracks.current;
     void startRemux(chosen.audio, position, inRoom ? undefined : chosen.audioLabel);
@@ -298,5 +320,6 @@ export function useRemuxSession(opts: {
 
   return {
     session, state, available, ref, availableRef, start, markPlaying, markDied,
+    takeDirectResume: state === 'none' ? takeDirectResume : undefined,
   };
 }

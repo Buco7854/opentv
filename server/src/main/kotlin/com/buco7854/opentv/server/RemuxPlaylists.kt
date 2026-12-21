@@ -24,7 +24,7 @@ internal object RemuxPlaylists {
     }
 
     /** Master playlist: the video/audio rendition plus one WebVTT rendition per subtitle track. */
-    fun master(session: RemuxSession, mediaQuery: String): String = buildString {
+    fun master(session: RemuxSession, mediaQuery: String, videoQuery: String = mediaQuery): String = buildString {
         append("#EXTM3U\n#EXT-X-VERSION:7\n")
         session.subLabels.forEachIndexed { index, label ->
             append("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"${label.replace('"', '\'')}\",")
@@ -32,7 +32,7 @@ internal object RemuxPlaylists {
         }
         append("#EXT-X-STREAM-INF:BANDWIDTH=3000000")
         if (session.subLabels.isNotEmpty()) append(",SUBTITLES=\"subs\"")
-        append("\nmain.m3u8$mediaQuery\n")
+        append("\nmain.m3u8$videoQuery\n")
     }
 
     /** A subtitle rendition's own playlist: one WebVTT segment per video segment, so cues become
@@ -50,10 +50,10 @@ internal object RemuxPlaylists {
     }
 
     /** Media playlists are served with the caller's lease query appended to every child URL. */
-    fun withMediaQuery(playlist: String, mediaQuery: String): String {
-        if (mediaQuery.isEmpty()) return playlist
+    fun withMediaQuery(playlist: String, mediaQuery: String, initQuery: String = mediaQuery): String {
+        if (mediaQuery.isEmpty() && initQuery.isEmpty()) return playlist
         return playlist
-            .replace("URI=\"init.mp4\"", "URI=\"init.mp4$mediaQuery\"")
+            .replace("URI=\"init.mp4\"", "URI=\"init.mp4$initQuery\"")
             .lineSequence()
             .joinToString("\n") { line ->
                 if (line.isNotBlank() && !line.startsWith("#")) line + mediaQuery else line

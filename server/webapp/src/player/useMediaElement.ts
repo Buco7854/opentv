@@ -118,6 +118,10 @@ export function useMediaElement(opts: {
           const mode = i === selectedSubtitle ? 'hidden' : 'disabled';
           if (track.mode !== mode) track.mode = mode;
         });
+      } else {
+        // A late browser default can start in showing mode and paint a second
+        // copy over our styled overlay. Native fullscreen owns rendering there.
+        for (const track of text) if (track.mode === 'showing') track.mode = 'hidden';
       }
       // Safari owns the text tracks even for a remux. Keep the server's menus
       // and audio selection since the playlist contains only the chosen audio.
@@ -158,6 +162,7 @@ export function useMediaElement(opts: {
     ];
     listeners.forEach(([event, listener]) => video.addEventListener(event, listener));
     video.textTracks?.addEventListener?.('addtrack', readNativeTracks);
+    video.textTracks?.addEventListener?.('removetrack', readNativeTracks);
     video.textTracks?.addEventListener?.('change', readNativeTracks);
     // Safari fills audioTracks after loadedmetadata; listen for the adds.
     type TrackList = {
@@ -170,6 +175,7 @@ export function useMediaElement(opts: {
     return () => {
       listeners.forEach(([event, listener]) => video.removeEventListener(event, listener));
       video.textTracks?.removeEventListener?.('addtrack', readNativeTracks);
+      video.textTracks?.removeEventListener?.('removetrack', readNativeTracks);
       video.textTracks?.removeEventListener?.('change', readNativeTracks);
       audioTrackList?.removeEventListener?.('addtrack', readNativeTracks);
       audioTrackList?.removeEventListener?.('change', readNativeTracks);
@@ -190,7 +196,16 @@ export function useMediaElement(opts: {
     const video = videoRef.current!;
     let last: string | undefined;
     const readCues = createCueReader();
+    const show = (text: string) => {
+      if (text === last) return;
+      last = text;
+      setCueText(subtitleText(text));
+    };
+    const clear = () => show('');
     const tick = () => {
+      // Repeated back-and-forth seeks invalidate the cue cursor. Avoid scanning
+      // an entire movie's cues for intermediate positions during a drag.
+      if (video.seeking || chosenTracks?.current.subs === -1) return clear();
       const list = video.textTracks;
       const now = video.currentTime;
       let text = '';
@@ -202,21 +217,26 @@ export function useMediaElement(opts: {
         text = readCues(cues, now);
         if (text) break;
       }
-      if (text !== last) {
-        last = text;
-        setCueText(subtitleText(text));
-      }
+      show(text);
     };
     // A paused track can acquire late cues without firing a timeupdate or cuechange.
     // Keep checking, without walking a whole movie's cues at display refresh rate.
     tick();
     const timer = window.setInterval(tick, 50);
+    const tracks = video.textTracks;
+    const trackEvents = ['addtrack', 'removetrack', 'change'];
+    trackEvents.forEach((event) => tracks?.addEventListener?.(event, tick));
+    video.addEventListener('loadedmetadata', tick);
+    video.addEventListener('seeking', clear);
     video.addEventListener('seeked', tick);
     return () => {
       window.clearInterval(timer);
+      trackEvents.forEach((event) => tracks?.removeEventListener?.(event, tick));
+      video.removeEventListener('loadedmetadata', tick);
+      video.removeEventListener('seeking', clear);
       video.removeEventListener('seeked', tick);
     };
-  }, [activeUrl, videoRef, setCueText]);
+  }, [activeUrl, videoRef, setCueText, chosenTracks]);
 
   return nativeTracks;
 }

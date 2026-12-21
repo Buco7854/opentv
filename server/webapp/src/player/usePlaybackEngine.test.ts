@@ -41,6 +41,7 @@ const { FakeHls, FakeMpegtsPlayer, createMpegtsPlayer } = vi.hoisted(() => {
     audioTrack = -1;
     subtitleTrack = -1;
     subtitleDisplay = true;
+    inFlightFragments = { main: { state: 'FRAG_LOADING', frag: { start: 850, sn: 170 } } };
     loadSource = vi.fn();
     attachMedia = vi.fn();
     startLoad = vi.fn();
@@ -62,6 +63,12 @@ const { FakeHls, FakeMpegtsPlayer, createMpegtsPlayer } = vi.hoisted(() => {
 
     emitError(data: ErrorData) {
       this.handlers.get(FakeHls.Events.ERROR)?.forEach((handler) => handler(FakeHls.Events.ERROR, data));
+    }
+
+    emitSubtitleSwitch(index: number) {
+      this.subtitleTrack = index;
+      this.handlers.get(FakeHls.Events.SUBTITLE_TRACK_SWITCH)
+        ?.forEach((handler) => handler(FakeHls.Events.SUBTITLE_TRACK_SWITCH, {}));
     }
 
     emitBufferCodecs(data: Exclude<HlsEventData, ErrorData>) {
@@ -177,7 +184,7 @@ async function mountEngine(
     sourceKey: '/api/v1/stream?u=d.token&sid=lease-1',
     videoRef: { current: video },
     remux,
-    chosenTracks: { current: { audio: -1, subs: null } },
+    chosenTracks: { current: { audio: -1, subs: null as number | null } },
     actions,
     recoverMediaGrant,
     onTerminate,
@@ -188,6 +195,7 @@ async function mountEngine(
     ...view,
     video,
     actions,
+    choices: opts.chosenTracks.current,
     start,
     recoverMediaGrant,
     onTerminate,
@@ -222,6 +230,15 @@ describe('hls playback engine', () => {
     expect(video.currentTime).toBe(234);
   });
 
+  it('keeps an explicit Off choice when HLS applies a manifest default after track discovery', async () => {
+    const { choices, hls } = await mountEngine();
+    hls.emitSubtitleSwitch(1);
+    expect(hls.subtitleTrack).toBe(1);
+    choices.subs = -1;
+    hls.emitSubtitleSwitch(0);
+    expect(hls.subtitleTrack).toBe(-1);
+  });
+
   it.each(['h', 'l'])('uses native live HLS for %s when MediaSource cannot play TS', async (tag) => {
     mediaSourceAvailable.mockReturnValueOnce(false);
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
@@ -229,6 +246,11 @@ describe('hls playback engine', () => {
     const { video } = await mountEngine(null, { ...lease, streamUrl, transcodeUrl: '/transcode' }, false, true);
     expect(video.getAttribute('src')).toBe(streamUrl + (tag === 'l' ? '&hls=1' : ''));
     expect(createMpegtsPlayer).not.toHaveBeenCalled();
+  });
+
+  it('opens the remux at the saved position while retaining the lease grant', async () => {
+    const { hls } = await mountEngine({ ...session, startAt: 123.5 });
+    expect(hls.loadSource).toHaveBeenCalledExactlyOnceWith(session.playlistUrl + '&start=123.5');
   });
 
   it('re-requests an evicted remux session instead of failing playback', async () => {
@@ -239,6 +261,42 @@ describe('hls playback engine', () => {
 
     expect(start).toHaveBeenCalledWith(session.audio, 942);
     expect(vi.mocked(actions.setError).mock.calls).toEqual([[null]]);
+  });
+
+  it('redirects a stranded HLS download to the last of many unbuffered rewinds only once', async () => {
+    vi.useFakeTimers();
+    const { hls, video } = await mountEngine();
+    for (let i = 0; i < 80; ++i) {
+      video.currentTime = i % 2 ? 300 - i : 900 + i;
+      video.dispatchEvent(new Event('seeking'));
+      vi.advanceTimersByTime(10);
+    }
+    expect(hls.startLoad).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(150);
+    expect(hls.startLoad).toHaveBeenCalledExactlyOnceWith(221, true);
+    expect(hls.loadSource).toHaveBeenCalledOnce();
+    expect(hls.destroy).not.toHaveBeenCalled();
+  });
+
+  it('preserves buffered seeks, settled seeks and on-target downloads, and cancels work on close', async () => {
+    vi.useFakeTimers();
+    const { hls, video, unmount } = await mountEngine();
+    Object.defineProperty(video, 'buffered', { value: { length: 1, start: () => 10, end: () => 25 } });
+    const seek = (seconds: number) => {
+      video.currentTime = seconds;
+      video.dispatchEvent(new Event('seeking'));
+    };
+    seek(15);
+    vi.advanceTimersByTime(200);
+    seek(30);
+    video.dispatchEvent(new Event('seeked'));
+    vi.advanceTimersByTime(200);
+    seek(850);
+    vi.advanceTimersByTime(200);
+    seek(50);
+    unmount();
+    vi.advanceTimersByTime(200);
+    expect(hls.startLoad).not.toHaveBeenCalled();
   });
 
   it('drops every pending network retry when the engine is torn down', async () => {

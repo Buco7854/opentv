@@ -136,8 +136,8 @@ export function PlayerControls({
   const [scrub, setScrub] = useState<number | null>(null);
 
   const episodeControls = previousEpisode != null || nextEpisode != null;
-  const seekable = !!duration && isFinite(duration);
-  const seekFrac = scrub != null ? scrub / 1000 : seekable ? position / duration : 0;
+  const seekable = duration > 0 && isFinite(duration);
+  const seekFrac = scrub != null ? scrub / 1000 : seekable ? Math.min(1, position / duration) : 0;
   const bufferedFrac = seekable ? Math.max(seekFrac, Math.min(1, bufferedEnd / duration)) : 0;
   const seekPercent = (seekFrac * 100).toFixed(2);
   const bufferedPercent = (bufferedFrac * 100).toFixed(2);
@@ -147,8 +147,8 @@ export function PlayerControls({
       + `rgba(255,255,255,0.45) ${bufferedPercent}%, `
       + `rgba(255,255,255,0.18) ${bufferedPercent}%)`,
   };
-  const commitScrub = (value: number) => {
-    if (seekable) onSeekTo((value / 1000) * duration);
+  const commitScrub = () => {
+    if (scrub != null && seekable) onSeekTo((scrub / 1000) * duration);
     setScrub(null);
   };
 
@@ -215,10 +215,15 @@ export function PlayerControls({
             </span>
             <input
               className="seek" type="range" min={0} max={1000} style={seekStyle}
-              value={scrub ?? (duration ? Math.floor((position / duration) * 1000) : 0)}
+              disabled={!seekable}
+              value={scrub ?? Math.floor(seekFrac * 1000)}
               onChange={(e) => { setScrub(Number(e.target.value)); poke(); }}
-              onPointerUp={(e) => commitScrub(Number((e.target as HTMLInputElement).value))}
-              onKeyUp={(e) => commitScrub(Number((e.target as HTMLInputElement).value))}
+              onPointerDown={(e) => e.currentTarget.setPointerCapture?.(e.pointerId)}
+              onPointerUp={commitScrub}
+              onKeyUp={commitScrub}
+              onPointerCancel={() => setScrub(null)}
+              onLostPointerCapture={() => setScrub(null)}
+              onBlur={() => setScrub(null)}
             />
             <span className="time-label">{formatPlaybackTime(duration)}</span>
           </div>

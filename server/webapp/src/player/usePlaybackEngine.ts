@@ -47,6 +47,36 @@ const loadMpegts = async (): Promise<typeof mpegts> =>
 /** The panel serves an HLS variant of a live .ts under an extra query flag. */
 const engineUrl = (url: string, hlsVariant: boolean) => (hlsVariant ? hlsVariantOf(url) : url);
 
+// hls.js cancels an outstanding fragment on a forward jump, but can leave a
+// backward seek waiting on a distant fragment. Let its own seek handler run,
+// then redirect only a still-blocking download after the last seek in a burst.
+function followHlsSeeks(video: HTMLVideoElement, hls: Hls) {
+  let timer: ReturnType<typeof setTimeout>;
+  const check = () => {
+    const { frag, state } = hls.inFlightFragments.main;
+    const target = video.currentTime;
+    if (state !== 'FRAG_LOADING' || !frag || frag.sn === 'initSegment' || target + 0.5 >= frag.start) return;
+    const ranges = video.buffered;
+    for (let i = 0; i < ranges.length; ++i) {
+      if (ranges.start(i) <= target && target < ranges.end(i)) return;
+    }
+    // Restart loading in place. The element already holds the desired position.
+    hls.startLoad(target, true);
+  };
+  const cancel = () => clearTimeout(timer);
+  const seek = () => {
+    cancel();
+    timer = setTimeout(check, 150);
+  };
+  video.addEventListener('seeking', seek);
+  video.addEventListener('seeked', cancel);
+  return () => {
+    cancel();
+    video.removeEventListener('seeking', seek);
+    video.removeEventListener('seeked', cancel);
+  };
+}
+
 /** Media libraries expose only the HTTP status, but these two admission statuses have one stable
  * meaning on lease-scoped media routes and must not degrade into codec/retry-loop failures. */
 const admissionError = (status: number | undefined): string | null => {
@@ -165,6 +195,7 @@ export function usePlaybackEngine(opts: {
     let triedTsFallback = false;
     let cancelled = false;
     let resumeSeek: (() => void) | undefined;
+    let cancelSeekCheck: (() => void) | undefined;
     let alreadySeeking = false;
     const skipResume = () => { alreadySeeking = true; };
     const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -192,6 +223,7 @@ export function usePlaybackEngine(opts: {
 
     const kind = remuxRef.current ? streamKind(activeUrl) : sourceKind(leaseRef.current.streamUrl);
     const stopEngines = () => {
+      cancelSeekCheck?.();
       cancelScheduled();
       hlsRef.current?.destroy(); hlsRef.current = null;
       mpegtsRef.current?.destroy(); mpegtsRef.current = null;
@@ -352,6 +384,7 @@ export function usePlaybackEngine(opts: {
         manifestLoadingTimeOut: 20_000,
       });
       hlsRef.current = hls;
+      if (!live) cancelSeekCheck = followHlsSeeks(video, hls);
       // Keep the track 'hidden' (cues fire, browser draws nothing) so our overlay renders them.
       hls.subtitleDisplay = false;
       let mediaRecoveries = 0;
@@ -363,7 +396,15 @@ export function usePlaybackEngine(opts: {
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         if (performance.now() - lastMediaError > 5000) { mediaRecoveries = 0; netRetries = 0; }
       });
-      hls.loadSource(engineUrl(target, hlsVariant));
+      // The server can prepare init.mp4 at the first fragment hls.js will actually request.
+      const source = engineUrl(target, hlsVariant);
+      if (session?.duration != null && !catchup && startPosition > 0 && startPosition < session.duration) {
+        const url = new URL(source, window.location.origin);
+        url.searchParams.set('start', String(startPosition));
+        hls.loadSource(url.pathname + url.search);
+      } else {
+        hls.loadSource(source);
+      }
       hls.attachMedia(video);
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (cancelled || hlsRef.current !== hls) return;
@@ -431,7 +472,16 @@ export function usePlaybackEngine(opts: {
         readHlsTracks(hls);
       });
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => readHlsTracks(hls));
-      hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, () => readHlsTracks(hls));
+      hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, () => {
+        if (cancelled || hlsRef.current !== hls) return;
+        // A manifest default may be applied *after* SUBTITLE_TRACKS_UPDATED.
+        // Respect an explicit Off choice, but allow untouched tracks to default.
+        if (chosenTracks.current.subs === -1 && hls.subtitleTrack >= 0 && !hls.subtitleDisplay) {
+          hls.subtitleTrack = -1;
+          return;
+        }
+        readHlsTracks(hls);
+      });
     };
 
     // HLS rooms share untouched manifests/segments through the server's explicit shared-HLS
@@ -457,12 +507,13 @@ export function usePlaybackEngine(opts: {
     if (!live && !catchup && !remuxRef.current) {
       // Resume VOD position (remux already starts there); catch-up never resumes.
       video.addEventListener('seeking', skipResume, { once: true });
-      api.resumeAll(PLAYBACK_HISTORY_TIMEOUT_MS).then((points) => {
+      const resume = remux.takeDirectResume?.() ?? api.resumeAll(PLAYBACK_HISTORY_TIMEOUT_MS)
+        .then(points => resumePosition(points.find(point => point.contentId === contentId)) / 1000);
+      resume.then((seconds) => {
         if (cancelled || alreadySeeking) return;
-        const positionMs = resumePosition(points.find((point) => point.contentId === contentId));
-        if (positionMs > 0) {
+        if (seconds > 0) {
           const apply = () => {
-            if (!alreadySeeking) video.currentTime = positionMs / 1000;
+            if (!alreadySeeking) video.currentTime = seconds;
           };
           if (video.readyState >= 1) apply();
           else {
@@ -540,7 +591,7 @@ export function usePlaybackEngine(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     sourceKey, activeSourceKey, live, catchup, hold, roomLive, contentId,
-    remux.session?.id, remux.session?.startAt, remux.available, remuxRef, remuxAvailableRef,
+    remux.session?.id, remux.session?.startAt, remux.available, remux.takeDirectResume, remuxRef, remuxAvailableRef,
     leaseRef, videoRef, chosenTracks, transportContext, startRemux, markPlaying,
     recoverMediaGrant, onTerminate,
     setError, setBuffering, setBufferedEnd, setAudioTranscoded, setTracks,

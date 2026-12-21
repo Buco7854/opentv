@@ -106,6 +106,7 @@ class RemuxService(
         private const val SEGMENT_WAIT_MS = 20_000L
         /** Maximum wait for a subtitle window that hasn't been extracted yet. */
         private const val SUBTITLE_WAIT_MS = 8_000L
+        private const val SUBTITLE_SETTLE_MS = 500L
         /** Restart the read if a requested segment is more than this far ahead of what
          *  ffmpeg has written (a real seek, not just buffering ahead). */
         private const val FORWARD_RESTART_GAP_SEC = 24
@@ -500,8 +501,9 @@ class RemuxService(
                 if (!alive) launch(session, 0)
                 return@synchronized session.process
             }
-            // This is only reached with segment [n] missing. The running ffmpeg will
-            // deliver it only if it's just ahead of what's written; anything else - a
+            // A concurrent request can finish the fragment while we wait for launchLock.
+            if (alive && Files.exists(session.segmentFile(n))) return@synchronized process
+            // ffmpeg will deliver it only if it's just ahead of what's written. Anything else - a
             // seek back to a pruned segment, or far past the write head - needs a restart.
             val gapSegments = (FORWARD_RESTART_GAP_SEC / session.segLenSec).toInt().coerceAtLeast(1)
             val written = synchronized(session.fragmentLock) { writtenThrough(session) }
@@ -623,15 +625,28 @@ class RemuxService(
 
     // ---- HTTP ----
 
+    // hls.js fetches the init file before the first media fragment. Forward a validated
+    // resume hint only along master -> video playlist -> init, never to individual fragments.
+    private fun RemuxSession.openingPosition(call: ApplicationCall): Double? =
+        call.request.queryParameters["start"]?.toDoubleOrNull()?.takeIf {
+            !timeshift && it > 0 && it < durationSec
+        }
+
+    private fun RemuxSession.openingQuery(call: ApplicationCall, mediaQuery: String): String {
+        val position = openingPosition(call) ?: return mediaQuery
+        val separator = if (mediaQuery.isEmpty()) "?" else "&"
+        return "$mediaQuery${separator}start=$position"
+    }
+
     suspend fun playlist(id: String, call: ApplicationCall, mediaQuery: String = "") {
         val session = touched(id) ?: return notFound(call)
         val stored = withContext(Dispatchers.IO) { Files.readString(session.playlistFile) }
-        respondPlaylist(call, RemuxPlaylists.withMediaQuery(stored, mediaQuery))
+        respondPlaylist(call, RemuxPlaylists.withMediaQuery(stored, mediaQuery, session.openingQuery(call, mediaQuery)))
     }
 
     suspend fun master(id: String, call: ApplicationCall, mediaQuery: String = "") {
         val session = touched(id) ?: return notFound(call)
-        respondPlaylist(call, RemuxPlaylists.master(session, mediaQuery))
+        respondPlaylist(call, RemuxPlaylists.master(session, mediaQuery, session.openingQuery(call, mediaQuery)))
     }
 
     suspend fun subtitlePlaylist(id: String, index: Int, call: ApplicationCall, mediaQuery: String = "") {
@@ -647,7 +662,10 @@ class RemuxService(
         // ffmpeg leaves init.mp4 empty until the first segment is written; wait for that,
         // not init's mere existence, or hls.js gets a 0-byte init and can't decode.
         if (!hasContent(init)) {
-            val start = session.startNumber.coerceAtLeast(0)
+            val start = session.startNumber.takeIf { it >= 0 } ?: session.openingPosition(call)?.let {
+                val index = session.starts.binarySearch(it)
+                if (index >= 0) index else (-index - 2).coerceAtLeast(0)
+            } ?: 0
             if (!produceOrRefuse(session, start, session.segmentFile(start), call)) return
         }
         if (!hasContent(init)) return failed(session, call)
@@ -691,6 +709,7 @@ class RemuxService(
         val file = session.dir.resolve("sub_$index.vtt")
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SUBTITLE_WAIT_MS)
         var previousSize = -1L
+        var settledAt = Long.MAX_VALUE
         var previousProcess: Process? = null
         var extractedThrough = 0.0
         var cues = emptyList<SubtitleCue>()
@@ -716,15 +735,18 @@ class RemuxService(
                 extractedThrough = snapshot.extractedThrough
                 previousSize = size
                 previousProcess = process
+                settledAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SUBTITLE_SETTLE_MS)
             }
             // Copied video can cut only every few target durations. The sidecar may
             // already cover this window while video fragment n is still far ahead.
             val extracted = start >= 0 && n >= start && written >= start && extractedThrough >= window.endInclusive
-            // A cue trailing in from the previous window alone doesn't establish that
-            // the next line has arrived. hls.js caches the whole response for this window.
-            if (finished || extracted || cues.any { it.start >= window.start || it.end >= window.endInclusive }) {
-                return cues
-            }
+            // hls.js caches this entire window. When subtitles lead the video and only
+            // part of the window is available, allow successive lines to flush together.
+            // A tail from the preceding window alone says nothing about new dialogue.
+            if (finished || extracted) return cues
+            if (System.nanoTime() >= settledAt &&
+                cues.any { it.start >= window.start || it.end >= window.endInclusive }
+            ) return cues
             delay(200)
         }
     }

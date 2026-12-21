@@ -387,12 +387,67 @@ class StreamingPipelineReviewTest {
             withTimeout(3_000) {
                 val previous = async { client.get("/video/0") }
                 while (processes.isEmpty()) delay(10)
-                assertEquals(HttpStatusCode.OK, client.get("/video/30").status)
+                val jumps = (1..10).flatMap { listOf(31 - it, it) }
+                for (jump in jumps) {
+                    assertEquals(HttpStatusCode.OK, client.get("/video/$jump").status)
+                }
                 previous.await()
-                assertEquals(2, processes.size)
-                assertTrue(processes.first().destroyed)
+                assertEquals(jumps.size + 1, processes.size)
+                assertTrue(processes.dropLast(1).all { it.destroyed })
                 assertTrue(processes.last().isAlive)
             }
+        } finally {
+            remux.close()
+            connections.closeAll()
+        }
+    }
+
+    @Test
+    fun `a resumed HLS init starts just one provider read at the requested fragment`() = testApplication {
+        val connections = ProviderConnections()
+        val starts = CopyOnWriteArrayList<Int>()
+        val runner = MediaProcessRunner { request ->
+            when {
+                "-version" in request.command -> MemoryProcess()
+                request.command.first() == "ffprobe" -> {
+                    Files.writeString(request.stdoutFile, playableProbe)
+                    MemoryProcess()
+                }
+                else -> {
+                    val directory = requireNotNull(request.workingDirectory)
+                    val start = request.command[request.command.indexOf("-start_number") + 1].toInt()
+                    starts.add(start)
+                    Files.write(directory.resolve("init.mp4"), byteArrayOf(1))
+                    Files.write(directory.resolve("main$start.m4s"), byteArrayOf(2))
+                    LatchingProcess()
+                }
+            }
+        }
+        val remux = RemuxService(ServerHttp(), connections, processRunner = runner)
+        try {
+            val result = remux.start(
+                "https://provider.example/movie.mkv", 0, MediaCapabilities.BROWSER, false, 1, "viewer", emptySet(),
+            )
+            val grant = "?sid=viewer&g=test"
+            application {
+                routing {
+                    get("/master.m3u8") { remux.master(result.id, call, grant) }
+                    get("/main.m3u8") { remux.playlist(result.id, call, grant) }
+                    get("/init.mp4") { remux.initSegment(result.id, call) }
+                    get("/main30.m4s") { remux.segment(result.id, 30, call) }
+                }
+            }
+            val query = "$grant&start=90.2"
+            for (invalid in listOf("-1", "120", "NaN", "Infinity")) {
+                assertFalse("start=" in client.get("/master.m3u8?start=$invalid").bodyAsText())
+            }
+            assertTrue("main.m3u8$query" in client.get("/master.m3u8$query").bodyAsText())
+            val media = client.get("/main.m3u8$query").bodyAsText()
+            assertTrue("init.mp4$query\"" in media)
+            assertTrue("main30.m4s$grant\n" in media)
+            assertEquals(HttpStatusCode.OK, client.get("/init.mp4$query").status)
+            assertEquals(HttpStatusCode.OK, client.get("/main30.m4s$grant").status)
+            assertEquals(listOf(30), starts.toList())
         } finally {
             remux.close()
             connections.closeAll()
@@ -477,8 +532,10 @@ class StreamingPipelineReviewTest {
                 val upcoming = async { subtitle(55) }
                 delay(200)
                 Files.writeString(sidecarFile, "01:50.300 --> 01:51.000\nNext line\n\n", StandardOpenOption.APPEND)
+                delay(300)
+                Files.writeString(sidecarFile, "01:51.100 --> 01:51.900\nLast line\n\n", StandardOpenOption.APPEND)
                 val text = upcoming.await()
-                assertTrue("Trailing line" in text && "Next line" in text, text)
+                assertTrue("Trailing line" in text && "Next line" in text && "Last line" in text, text)
             }
             connections.closeAll()
             assertFalse("-->" in subtitle(53))
