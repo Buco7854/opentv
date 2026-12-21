@@ -28,7 +28,7 @@ ktor = "3.6.2"
 logback = "1.6.0"
 bouncycastle = "1.85"
 webauthn4j = "0.32.1.RELEASE"
-nimbus = "11.38.2"
+nimbus = "11.39.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
