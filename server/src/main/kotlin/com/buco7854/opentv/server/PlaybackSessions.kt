@@ -861,6 +861,12 @@ class PlaybackSessionRegistry(
         return out
     }
 
+    /** Membership may have changed since the browser sent its pagehide notification. */
+    @Synchronized
+    fun removeIfSolo(id: String) {
+        if (roomFor(id) == null) remove(id)
+    }
+
     @Synchronized
     fun remove(id: String) {
         val priorRoom = memberRoom[id]

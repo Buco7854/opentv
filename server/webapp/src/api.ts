@@ -732,8 +732,8 @@ export const api = {
       `/playback/${encodeURIComponent(id)}/heartbeat`,
       { ...post(body), keepalive: true },
     ),
-  playbackEnd: (id: string) =>
-    browserApiHttp.raw(`/playback/${encodeURIComponent(id)}`, {
+  playbackEnd: (id: string, scope?: 'solo') =>
+    browserApiHttp.raw(`/playback/${encodeURIComponent(id)}${scope === 'solo' ? '/solo' : ''}`, {
       method: 'DELETE', keepalive: true,
     }, { timeoutMs: 2_500 }).catch(() => {}),
   refreshMediaGrant: (id: string) =>

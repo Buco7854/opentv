@@ -7,8 +7,7 @@ internal class SubtitleCue(val start: Double, val end: Double, val block: String
 
 internal class SubtitleSnapshot(
     val cues: List<SubtitleCue>,
-    // Only the current file can establish that a silent stretch has been read.
-    // The shared cache may contain later cues from a previous seek.
+    // The current run's read head. The last cue in the union may be from a later seek.
     val extractedThrough: Double,
 )
 
@@ -44,7 +43,8 @@ internal class SubtitleCueStore(root: Path) {
             val stored = runCatching { Files.readString(file) }.getOrNull()
             val cues = LinkedHashMap<String, SubtitleCue>()
             val extracted = parse(fresh)
-            if (stored != fresh) parse(stored).forEach { cues.putIfAbsent(it.block, it) }
+            val previous = cached?.snapshot ?: SubtitleSnapshot(parse(stored), 0.0)
+            previous.cues.forEach { cues.putIfAbsent(it.block, it) }
             extracted.forEach { cues.putIfAbsent(it.block, it) }
             val sorted = cues.values.sortedBy { it.start }
             val merged = if (sorted.isEmpty()) "" else buildString {

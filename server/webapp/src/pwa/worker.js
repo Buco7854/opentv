@@ -51,6 +51,15 @@ async function navigate(request) {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  // A controlled tab can disappear before the browser falls through to the
+  // network. Let the worker finish the keepalive without touching Cache Storage.
+  if (request.keepalive && request.method === 'DELETE') {
+    const url = new URL(request.url);
+    if (url.origin === self.location.origin && url.pathname.startsWith('/api/v1/playback/')) {
+      event.respondWith(fetch(request));
+    }
+    return;
+  }
   if (request.method !== 'GET' || request.headers.has('authorization') || request.headers.has('range')) return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;

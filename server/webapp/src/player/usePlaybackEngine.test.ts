@@ -41,7 +41,10 @@ const { FakeHls, FakeMpegtsPlayer, createMpegtsPlayer } = vi.hoisted(() => {
     audioTrack = -1;
     subtitleTrack = -1;
     subtitleDisplay = true;
-    inFlightFragments = { main: { state: 'FRAG_LOADING', frag: { start: 850, sn: 170 } } };
+    inFlightFragments = {
+      main: { state: 'FRAG_LOADING', frag: { start: 850, sn: 170 } },
+      subtitle: { state: 'IDLE', frag: { start: 700, sn: 140 } },
+    };
     loadSource = vi.fn();
     attachMedia = vi.fn();
     startLoad = vi.fn();
@@ -276,6 +279,45 @@ describe('hls playback engine', () => {
     expect(hls.startLoad).toHaveBeenCalledExactlyOnceWith(221, true);
     expect(hls.loadSource).toHaveBeenCalledOnce();
     expect(hls.destroy).not.toHaveBeenCalled();
+  });
+
+  it('redirects an outstanding subtitle request after the buffered video has already resumed', async () => {
+    vi.useFakeTimers();
+    const { hls, video } = await mountEngine();
+    hls.subtitleTrack = 0;
+    hls.inFlightFragments.subtitle.state = 'FRAG_LOADING';
+    hls.inFlightFragments.main.state = 'IDLE';
+    for (const target of [210, 160, 95]) {
+      video.currentTime = target;
+      video.dispatchEvent(new Event('seeking'));
+      video.dispatchEvent(new Event('seeked'));
+      vi.advanceTimersByTime(40);
+    }
+    vi.advanceTimersByTime(150);
+    expect(hls.startLoad).toHaveBeenCalledExactlyOnceWith(95, true);
+    expect(hls.loadSource).toHaveBeenCalledOnce();
+  });
+
+  it('leaves subtitle prefetch, on-target fragments and disabled tracks alone', async () => {
+    vi.useFakeTimers();
+    const { hls, video } = await mountEngine();
+    const { subtitle } = hls.inFlightFragments;
+    hls.subtitleTrack = 0;
+    subtitle.state = 'FRAG_LOADING';
+    const seek = (seconds: number) => {
+      video.currentTime = seconds;
+      video.dispatchEvent(new Event('seeking'));
+      video.dispatchEvent(new Event('seeked'));
+    };
+    seek(700);
+    vi.advanceTimersByTime(200);
+    seek(100);
+    subtitle.frag = { start: 120, sn: 24 };
+    vi.advanceTimersByTime(200);
+    seek(40);
+    hls.subtitleTrack = -1;
+    vi.advanceTimersByTime(200);
+    expect(hls.startLoad).not.toHaveBeenCalled();
   });
 
   it('preserves buffered seeks, settled seeks and on-target downloads, and cancels work on close', async () => {

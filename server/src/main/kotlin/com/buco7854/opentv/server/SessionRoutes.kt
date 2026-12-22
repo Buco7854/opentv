@@ -142,6 +142,10 @@ internal fun Route.sessionRoutes(
                     close(LEASE_ENDED)
                 }
             }
+            delete("/solo") {
+                service.remove(call.actor, call.requiredParameter("id"), soloOnly = true)
+                call.respond(HttpStatusCode.NoContent)
+            }
             delete {
                 service.remove(call.actor, call.requiredParameter("id"))
                 call.respond(HttpStatusCode.NoContent)

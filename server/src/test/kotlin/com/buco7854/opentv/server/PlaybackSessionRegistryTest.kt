@@ -794,6 +794,23 @@ class PlaybackSessionRegistryTest {
     }
 
     @Test
+    fun pageExitReleasesOnlySoloPlaybackEvenWhenADelayedExitFollowsAJoin() {
+        val sessions = PlaybackSessionRegistry(reapInBackground = false)
+        val solo = create(sessions, "solo")
+        val host = create(sessions, "host")
+        val guest = create(sessions, "guest")
+        join(sessions, host, guest)
+
+        sessions.removeIfSolo(solo)
+        sessions.removeIfSolo(host)
+        sessions.removeIfSolo(guest)
+
+        assertFailsWith<PlaybackRevokedException> { sessions.mediaScope(solo) }
+        assertEquals(setOf(host, guest), sessions.roomMembers(host))
+        sessions.close()
+    }
+
+    @Test
     fun nonControllerCannotDriveRoom() {
         val sessions = PlaybackSessionRegistry(reapInBackground = false)
         val host = create(sessions, "host")

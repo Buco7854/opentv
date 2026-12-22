@@ -175,7 +175,13 @@ export function PlayerSurface(props: PlayerSurfaceProps) {
       else setLeaseError(errorMessage(cause));
     });
     let unloading = false;
-    const onPageHide = () => { unloading = true; };
+    // A real page exit need not unmount React. Release the provider slot via
+    // keepalive, letting the server preserve room members across a reload.
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (event.persisted || unloading) return;
+      unloading = true;
+      if (created && endingLease.current?.id !== created.id) void api.playbackEnd(created.id, 'solo');
+    };
     window.addEventListener('pagehide', onPageHide);
     return () => {
       cancelled = true;

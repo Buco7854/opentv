@@ -66,6 +66,17 @@ describe('playback lease ownership', () => {
     vi.restoreAllMocks();
   });
 
+  it('releases only solo playback on page exit and leaves a cached page resumable', async () => {
+    const view = render(<PlayerSurface request={request} onClose={vi.fn()} onPlayCatchup={vi.fn()} />);
+    await waitFor(() => expect(view.container.querySelector('video')).toBeTruthy());
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    expect(api.playbackEnd).not.toHaveBeenCalled();
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    expect(api.playbackEnd).toHaveBeenCalledExactlyOnceWith('lease-1', 'solo');
+    view.unmount();
+    expect(api.playbackEnd).toHaveBeenCalledTimes(1);
+  });
+
   it('uses fit on portrait entry and keeps the landscape preference after a manual override', async () => {
     storage.write('resizeMode', 'stretch');
     const orientation = Object.assign(new EventTarget(), { matches: true });

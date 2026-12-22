@@ -329,9 +329,9 @@ class SessionApplicationService(
         sessions.update(actor, client.ip, client.userAgent, heartbeat)
     }
 
-    fun remove(actor: Actor, id: String) {
+    fun remove(actor: Actor, id: String, soloOnly: Boolean = false) {
         sessions.owned(actor, id)
-        sessions.remove(id)
+        if (soloOnly) sessions.removeIfSolo(id) else sessions.remove(id)
     }
 
     fun adminRemove(actor: Actor, id: String) {

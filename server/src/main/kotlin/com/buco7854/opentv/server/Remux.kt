@@ -107,9 +107,6 @@ class RemuxService(
         /** Maximum wait for a subtitle window that hasn't been extracted yet. */
         private const val SUBTITLE_WAIT_MS = 8_000L
         private const val SUBTITLE_SETTLE_MS = 500L
-        /** Restart the read if a requested segment is more than this far ahead of what
-         *  ffmpeg has written (a real seek, not just buffering ahead). */
-        private const val FORWARD_RESTART_GAP_SEC = 24
         /** Segments kept behind the current one before deletion, to bound disk use. */
         private const val KEEP_BEHIND = 4
         // Nothing is decodable until one whole fragment closes, so this is the floor on
@@ -416,10 +413,38 @@ class RemuxService(
 
     // ---- on-demand segments ----
 
+    // A seek overwrites the sidecars, even when the browser still has video
+    // buffered from that run. Move used tracks aside before launching FFmpeg.
+    // Parse and persist outside the launch lock, never opening another provider read.
+    private fun preserveSubtitles(session: RemuxSession) {
+        val first = session.startNumber
+        if (first < 0 || session.requestedSubtitles.isEmpty()) return
+        val last = synchronized(session.fragmentLock) { writtenThrough(session) }
+        if (last < first) return
+        for (track in session.requestedSubtitles) {
+            val file = session.subtitleFile(track)
+            val archived = file.resolveSibling("saved_${track}_${System.nanoTime()}.vtt")
+            if (runCatching { Files.move(file, archived) }.isFailure) continue
+            scope.launch {
+                try {
+                    val text = runCatching { Files.readString(archived) }.getOrNull() ?: return@launch
+                    val snapshot = subtitles.merge(session.url, track, text)
+                    val until = session.starts.binarySearch(snapshot.extractedThrough)
+                    val beforeLastCue = if (until >= 0) until - 1 else -until - 3
+                    // hls.js asks for the previous window first, just as on a fresh seek.
+                    session.rememberWindows(track, maxOf(0, first - 1), maxOf(last, beforeLastCue))
+                } finally {
+                    runCatching { Files.deleteIfExists(archived) }
+                }
+            }
+        }
+    }
+
     // Always called under launchLock (from ensureReaching), so it can't race evict.
     private fun launch(session: RemuxSession, startNumber: Int) {
         if (sessions[session.id] !== session) return // evicted; don't spawn an orphan
         killProcess(session)
+        preserveSubtitles(session)
         Files.createDirectories(session.dir)
         // Reserve the provider slot (this file's connection, shared with any other viewer of
         // it, evicting background downloads if need be); the callback stops this session if
@@ -505,9 +530,10 @@ class RemuxService(
             if (alive && Files.exists(session.segmentFile(n))) return@synchronized process
             // ffmpeg will deliver it only if it's just ahead of what's written. Anything else - a
             // seek back to a pruned segment, or far past the write head - needs a restart.
-            val gapSegments = (FORWARD_RESTART_GAP_SEC / session.segLenSec).toInt().coerceAtLeast(1)
             val written = synchronized(session.fragmentLock) { writtenThrough(session) }
-            val willReachSoon = alive && n > written && n <= written + gapSegments
+            // Keep sequential and adjacent pipelined reads together. Waiting for
+            // FFmpeg to crawl across skipped fragments at 1.5x can stall a seek.
+            val willReachSoon = alive && n > written && n <= written + 2
             if (!willReachSoon) launch(session, n)
             session.process
         }
@@ -617,9 +643,7 @@ class RemuxService(
             } else {
                 minOf(lastToPrune, writtenThrough(session))
             }
-            for (n in pruneThrough downTo 0) {
-                if (!Files.deleteIfExists(session.segmentFile(n))) break
-            }
+            session.pruneThrough(pruneThrough)
         }
     }
 
@@ -676,13 +700,14 @@ class RemuxService(
         val session = touched(id) ?: return notFound(call)
         if (n !in session.starts.indices) return notFound(call)
         connections.touch(id)
-        val segment = session.segmentFile(n)
-        if (!withContext(Dispatchers.IO) { Files.exists(segment) } &&
-            !produceOrRefuse(session, n, segment, call)
-        ) return
-        if (!withContext(Dispatchers.IO) { Files.exists(segment) }) return failed(session, call)
-        withContext(Dispatchers.IO) { pruneBehind(session, n) }
-        respondFile(call, segment, ContentType.parse("video/iso.segment"))
+        session.withSegment(n) { segment ->
+            if (!withContext(Dispatchers.IO) { Files.exists(segment) } &&
+                !produceOrRefuse(session, n, segment, call)
+            ) return@withSegment
+            if (!withContext(Dispatchers.IO) { Files.exists(segment) }) return@withSegment failed(session, call)
+            withContext(Dispatchers.IO) { pruneBehind(session, n) }
+            respondFile(call, segment, ContentType.parse("video/iso.segment"))
+        }
     }
 
     /** One subtitle segment: the store's cues overlapping this video segment, timestamp-mapped. */
@@ -706,7 +731,8 @@ class RemuxService(
         n: Int,
     ): List<SubtitleCue> {
         val window = session.segmentWindow(n)
-        val file = session.dir.resolve("sub_$index.vtt")
+        session.requestedSubtitles.add(index)
+        val file = session.subtitleFile(index)
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SUBTITLE_WAIT_MS)
         var previousSize = -1L
         var settledAt = Long.MAX_VALUE
@@ -714,6 +740,7 @@ class RemuxService(
         var extractedThrough = 0.0
         var cues = emptyList<SubtitleCue>()
         while (true) {
+            if (sessions[session.id] !== session) return emptyList()
             val process: Process?
             val start: Int
             val written: Int
@@ -726,7 +753,7 @@ class RemuxService(
             // hls.js also asks for the segment immediately preceding its seek target.
             val complete = process != null && !process.isAlive && process.exitValue() == 0
             val videoReady = start >= 0 && n >= start - 1 && (written >= n || complete)
-            val finished = videoReady || System.nanoTime() >= deadline
+            val finished = videoReady || session.hasSavedWindow(index, n) || System.nanoTime() >= deadline
             val size = if (finished) 0L else runCatching { Files.size(file) }.getOrDefault(0L)
             if (finished || size != previousSize || process !== previousProcess) {
                 val fresh = runCatching { Files.readString(file) }.getOrNull()

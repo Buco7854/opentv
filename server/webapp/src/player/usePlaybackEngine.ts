@@ -47,33 +47,41 @@ const loadMpegts = async (): Promise<typeof mpegts> =>
 /** The panel serves an HLS variant of a live .ts under an extra query flag. */
 const engineUrl = (url: string, hlsVariant: boolean) => (hlsVariant ? hlsVariantOf(url) : url);
 
-// hls.js cancels an outstanding fragment on a forward jump, but can leave a
-// backward seek waiting on a distant fragment. Let its own seek handler run,
-// then redirect only a still-blocking download after the last seek in a burst.
+// hls.js cancels a download on a forward jump but can leave a rewind waiting
+// on a distant fragment. Video can already be playing from its buffer while
+// the single subtitle loader is still waiting for the old position.
 function followHlsSeeks(video: HTMLVideoElement, hls: Hls) {
   let timer: ReturnType<typeof setTimeout>;
-  const check = () => {
-    const { frag, state } = hls.inFlightFragments.main;
-    const target = video.currentTime;
-    if (state !== 'FRAG_LOADING' || !frag || frag.sn === 'initSegment' || target + 0.5 >= frag.start) return;
-    const ranges = video.buffered;
-    for (let i = 0; i < ranges.length; ++i) {
-      if (ranges.start(i) <= target && target < ranges.end(i)) return;
-    }
-    // Restart loading in place. The element already holds the desired position.
-    hls.startLoad(target, true);
-  };
-  const cancel = () => clearTimeout(timer);
+  let settled = false;
   const seek = () => {
-    cancel();
-    timer = setTimeout(check, 150);
+    clearTimeout(timer);
+    settled = false;
+    const pending = hls.inFlightFragments.subtitle?.frag;
+    timer = setTimeout(() => {
+      const { main, subtitle } = hls.inFlightFragments;
+      const target = video.currentTime;
+      // Only redirect a request that survived the seek. A new one ahead of
+      // the playhead is ordinary prefetch and must be allowed to finish.
+      const stranded = pending && pending.sn !== 'initSegment' && pending === subtitle?.frag
+        && subtitle.state === 'FRAG_LOADING' && hls.subtitleTrack >= 0 && target + 0.5 < pending.start;
+      if (!stranded) {
+        const { frag, state } = main;
+        if (settled || state !== 'FRAG_LOADING' || !frag || frag.sn === 'initSegment' || target + 0.5 >= frag.start) return;
+        const ranges = video.buffered;
+        for (let i = 0; i < ranges.length; ++i) {
+          if (ranges.start(i) <= target && target < ranges.end(i)) return;
+        }
+      }
+      hls.startLoad(target, true);
+    }, 150);
   };
+  const finish = () => { settled = true; };
   video.addEventListener('seeking', seek);
-  video.addEventListener('seeked', cancel);
+  video.addEventListener('seeked', finish);
   return () => {
-    cancel();
+    clearTimeout(timer);
     video.removeEventListener('seeking', seek);
-    video.removeEventListener('seeked', cancel);
+    video.removeEventListener('seeked', finish);
   };
 }
 

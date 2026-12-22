@@ -1,6 +1,9 @@
 package com.buco7854.opentv.server
 
+import java.nio.file.Files
 import java.nio.file.Path
+import java.util.BitSet
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -64,7 +67,43 @@ internal class RemuxSession(
     val initFile: Path get() = dir.resolve("init.mp4")
     val logFile: Path get() = dir.resolve("ffmpeg.log")
 
+    // Coverage belongs to one session and track. Disjoint FFmpeg runs cannot
+    // establish whether a gap between them contains dialogue.
+    val requestedSubtitles = ConcurrentHashMap.newKeySet<Int>()
+    private val savedWindows = mutableMapOf<Int, BitSet>()
+
+    fun rememberWindows(track: Int, first: Int, last: Int) = synchronized(fragmentLock) {
+        savedWindows.getOrPut(track) { BitSet() }.set(first, last + 1)
+    }
+
+    fun hasSavedWindow(track: Int, n: Int) = synchronized(fragmentLock) {
+        savedWindows[track]?.get(n) == true
+    }
+
+    fun subtitleFile(index: Int): Path = dir.resolve("sub_$index.vtt")
     fun segmentFile(n: Int): Path = dir.resolve("main$n.m4s")
+
+    // A previous seek can finish after a rewind. Protect the file from its
+    // pruning pass until all concurrent viewers have opened and served it.
+    private val readers = mutableMapOf<Int, Int>()
+
+    suspend fun withSegment(n: Int, serve: suspend (Path) -> Unit) {
+        synchronized(fragmentLock) { readers[n] = (readers[n] ?: 0) + 1 }
+        try {
+            serve(segmentFile(n))
+        } finally {
+            synchronized(fragmentLock) {
+                val remaining = readers.getValue(n) - 1
+                if (remaining == 0) readers.remove(n) else readers[n] = remaining
+            }
+        }
+    }
+
+    fun pruneThrough(last: Int) = synchronized(fragmentLock) {
+        for (n in last downTo 0) {
+            if (n in readers || !Files.deleteIfExists(segmentFile(n))) break
+        }
+    }
 
     /** Real length of each segment, from the boundaries the playlist was built on. */
     fun segmentLengths(): List<Double> = starts.indices.map { n ->

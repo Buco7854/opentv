@@ -53,7 +53,22 @@ describe('OpenTV offline shell', () => {
     expect(clients.claim).toHaveBeenCalledOnce();
   });
 
-  it('does not intercept API calls, streams, signed URLs, foreign origins, or credentialed requests', () => {
+  it('forwards a departing player’s keepalive directly, without caching or replaying it', async () => {
+    const { send, fetch, caches } = worker();
+    const request = new Request(origin + '/api/v1/playback/lease/solo', {
+      method: 'DELETE', keepalive: true, headers: { Authorization: 'Bearer test' },
+    });
+    const response = new Response(null, { status: 204 });
+    fetch.mockResolvedValue(response);
+    await expect(send('fetch', request)).resolves.toBe(response);
+    expect(send('fetch', new Request('https://other.example/api/v1/playback/lease/solo', request))).toBeUndefined();
+    expect(send('fetch', new Request(origin + '/api/v1/auth/session', request))).toBeUndefined();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(request);
+    expect(caches.match).not.toHaveBeenCalled();
+    expect(caches.open).not.toHaveBeenCalled();
+  });
+
+  it('ignores ordinary API calls, streams, signed URLs, foreign origins and credentialed reads', () => {
     const { load, fetch, caches } = worker();
     for (const path of ['/api/v1/auth/me', '/login', '/activate', '/img?key=cap', '/stream', '/assets/unrelated.js',
       '/assets/main-12345678.js?query', 'https://other.example/index.html']) {

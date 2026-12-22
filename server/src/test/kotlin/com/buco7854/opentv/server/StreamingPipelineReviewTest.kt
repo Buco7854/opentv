@@ -354,6 +354,29 @@ class StreamingPipelineReviewTest {
         }
 
     @Test
+    fun `pruning respects overlapping fragment readers and releases cancelled readers`() = runTest {
+        val root = Files.createTempDirectory("remux-prune")
+        try {
+            val session = remuxSession(root)
+            val fragment = Files.write(session.segmentFile(0), byteArrayOf(1))
+            val next = Files.write(session.segmentFile(1), byteArrayOf(2))
+            session.withSegment(0) {
+                val other = async { session.withSegment(0) { delay(10_000) } }
+                kotlinx.coroutines.yield()
+                session.pruneThrough(1)
+                assertFalse(Files.exists(next))
+                other.cancelAndJoin()
+                session.pruneThrough(0)
+                assertTrue(Files.exists(fragment))
+            }
+            session.pruneThrough(0)
+            assertFalse(Files.exists(fragment))
+        } finally {
+            deleteTree(root)
+        }
+    }
+
+    @Test
     fun `a stale fragment request cannot stop the replacement process after seeking`() = testApplication {
         val connections = ProviderConnections()
         val processes = CopyOnWriteArrayList<LatchingProcess>()
@@ -435,6 +458,7 @@ class StreamingPipelineReviewTest {
                     get("/main.m3u8") { remux.playlist(result.id, call, grant) }
                     get("/init.mp4") { remux.initSegment(result.id, call) }
                     get("/main30.m4s") { remux.segment(result.id, 30, call) }
+                    get("/main34.m4s") { remux.segment(result.id, 34, call) }
                 }
             }
             val query = "$grant&start=90.2"
@@ -448,6 +472,12 @@ class StreamingPipelineReviewTest {
             assertEquals(HttpStatusCode.OK, client.get("/init.mp4$query").status)
             assertEquals(HttpStatusCode.OK, client.get("/main30.m4s$grant").status)
             assertEquals(listOf(30), starts.toList())
+            // The producer has stopped advancing. A short forward seek must not
+            // wait for it to read all the skipped segments at playback speed.
+            withTimeout(2_000) {
+                assertEquals(HttpStatusCode.OK, client.get("/main34.m4s$grant").status)
+            }
+            assertEquals(listOf(30, 34), starts.toList())
         } finally {
             remux.close()
             connections.closeAll()
@@ -538,6 +568,9 @@ class StreamingPipelineReviewTest {
                 assertTrue("Trailing line" in text && "Next line" in text && "Last line" in text, text)
             }
             connections.closeAll()
+            // Revisiting buffered video should not wait for the current run at 40.
+            assertFalse("-->" in subtitle(11))
+            assertTrue("Cue at segment 12" in subtitle(12))
             assertFalse("-->" in subtitle(53))
             assertTrue("Cue at segment 54" in subtitle(54))
             assertFalse(connections.isOpen(result.id))
