@@ -153,6 +153,8 @@ internal fun Route.sessionRoutes(
         }
     }
 
+    get("/admin/provider-traffic") { call.respond(service.providerTraffic(call.actor)) }
+
     route("/admin/playback") {
         get { call.respond(service.active(call.actor)) }
         post("/{id}/command") {

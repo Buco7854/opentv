@@ -17,7 +17,12 @@ import com.buco7854.opentv.core.xtream.XtreamApi
 import com.buco7854.opentv.core.xtream.XtreamApiException
 import com.buco7854.opentv.core.xtream.XtreamCredentials
 import com.buco7854.opentv.core.xtream.XtreamEpgEntry
+import com.buco7854.opentv.core.xtream.credentials
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.datetime.TimeZone
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.NonCancellable
@@ -37,6 +42,52 @@ data class GuideEntry(
     val startMs: Long,
     val endMs: Long,
     val replayable: Boolean,
+)
+
+/**
+ * Joins concurrent identical provider reads without a scope of its own: the first caller
+ * runs [run]'s block in its own coroutine and later callers await that result. When the
+ * running caller is cancelled, a waiter that is still active retries and takes over, so one
+ * caller leaving never fails or blanks another. Entries live only while a call is in flight.
+ */
+private class SingleFlight<K, V> {
+    private val guard = Mutex()
+    private val inFlight = HashMap<K, CompletableDeferred<V>>()
+
+    suspend fun run(key: K, block: suspend () -> V): V {
+        while (true) {
+            var owner = false
+            val flight = guard.withLock {
+                inFlight.getOrPut(key) { owner = true; CompletableDeferred() }
+            }
+            if (!owner) {
+                try {
+                    return flight.await()
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    continue // The running caller was cancelled; this one is still wanted.
+                }
+            }
+            val result = runCatching { block() }
+            // Remove the entry before waking waiters. An undispatched waiter can
+            // otherwise rejoin the cancelled call before its owner gets to cleanup.
+            withContext(NonCancellable) {
+                guard.withLock { inFlight.remove(key) }
+                result.fold(flight::complete, flight::completeExceptionally)
+            }
+            return result.getOrThrow()
+        }
+    }
+}
+
+/**
+ * One provider read: the playlist, the item and the exact credentials. A caller arriving
+ * after a source edit never joins a request made with the previous credentials.
+ */
+private data class ProviderRead(
+    val playlistId: Long,
+    val itemId: Long,
+    val credentials: XtreamCredentials,
 )
 
 /**
@@ -97,10 +148,7 @@ class XtreamRepository(
                 withCatalogWrite commit@{
                     // The provider request may outlive a source edit, removal, or full catalog refresh.
                     // Only the current source and a still-present series may receive its response.
-                    val currentCredentials = storage.playlists.get(playlistId)?.credentials() ?: return@commit
-                    if (currentCredentials.base != creds.base || currentCredentials.user != creds.user ||
-                        currentCredentials.pass != creds.pass
-                    ) return@commit
+                    if (!sourceUnchanged(playlistId, creds)) return@commit
                     val currentSeries = storage.xtreamSeries.get(playlistId, seriesId) ?: return@commit
                     if (episodes.isEmpty()) {
                         // Say so where it can be read back. Whether the panel truly has no
@@ -163,15 +211,36 @@ class XtreamRepository(
     private fun hasPanelDetail(metadata: Metadata): Boolean =
         metadata.overview != null || metadata.castNames != null || metadata.rating != null
 
+    private val vodFlights = SingleFlight<ProviderRead, Metadata?>()
+
+    // The persistent cache is scoped by playlist id. A slow response from an
+    // edited source must not overwrite data fetched with the new credentials.
+    private suspend fun sourceUnchanged(playlistId: Long, creds: XtreamCredentials): Boolean =
+        storage.playlists.get(playlistId)?.credentials() == creds
+
+    private suspend fun cachedVod(cacheKey: String): Metadata? =
+        storage.metadata.get(cacheKey)?.takeIf { clock() - it.fetchedAtMs < VOD_INFO_CACHE_MS }
+
     suspend fun vodMetadata(channel: Channel): Metadata? {
         val streamId = channel.xtreamStreamId ?: return null
         val cacheKey = "xtreamvod:${channel.playlistId}:$streamId"
-        val now = clock()
-        storage.metadata.get(cacheKey)
-            ?.takeIf { now - it.fetchedAtMs < VOD_INFO_CACHE_MS }
-            ?.let { return it.takeIf(::hasPanelDetail) }
+        cachedVod(cacheKey)?.let { return it.takeIf(::hasPanelDetail) }
 
         val creds = storage.playlists.get(channel.playlistId)?.credentials() ?: return null
+        // Concurrent detail pages for one movie share a single get_vod_info. The cache is
+        // read again inside the flight: a request that just finished has already stored it.
+        return vodFlights.run(ProviderRead(channel.playlistId, streamId, creds)) {
+            cachedVod(cacheKey) ?: fetchVodMetadata(channel, cacheKey, creds, streamId)
+        }?.takeIf(::hasPanelDetail)
+    }
+
+    private suspend fun fetchVodMetadata(
+        channel: Channel,
+        cacheKey: String,
+        creds: XtreamCredentials,
+        streamId: Long,
+    ): Metadata? {
+        val now = clock()
         return try {
             val info = xtreamApi.fetchVodInfo(creds, streamId)
             val credits = info?.let {
@@ -192,8 +261,8 @@ class XtreamRepository(
                 posterUrl = info?.image ?: channel.logo,
                 fetchedAtMs = now,
             )
-            storage.metadata.upsert(entity)
-            entity.takeIf(::hasPanelDetail)
+            if (sourceUnchanged(channel.playlistId, creds)) storage.metadata.upsert(entity)
+            entity
         } catch (e: Exception) {
             e.rethrowCancellation()
             log.log("Movie details", e)
@@ -206,6 +275,7 @@ class XtreamRepository(
         storage.xtreamSeries.get(playlistId, seriesId)
 
     private class CachedEpg(val entries: List<XtreamEpgEntry>, val atMs: Long)
+    private val epgFlights = SingleFlight<ProviderRead, List<XtreamEpgEntry>>()
     private val epgCache = HashMap<String, CachedEpg>()
     private val slowPanelUntilMs = HashMap<Long, Long>()
     private val epgCacheMutex = Mutex()
@@ -216,7 +286,6 @@ class XtreamRepository(
         }
 
     private suspend fun storeEpg(key: String, entries: List<XtreamEpgEntry>, now: Long) {
-        if (entries.isEmpty()) return
         epgCacheMutex.withLock {
             if (epgCache.size >= MAX_EPG_CACHE_ENTRIES) epgCache.clear()
             epgCache[key] = CachedEpg(entries, now)
@@ -277,9 +346,20 @@ class XtreamRepository(
             val creds = storage.playlists.get(channel.playlistId)?.credentials()
             if (creds != null) {
                 val key = "${channel.playlistId}:$streamId"
+                // Viewers opening one channel's guide together share one panel call, its
+                // timeout and its backoff. The cache is read again inside the flight because
+                // a call that just finished has already stored its rows.
                 val cached = cachedEpg(key, now)
-                    ?: fetchPanelEpg(channel.playlistId, creds, streamId)
-                        .also { storeEpg(key, it, now) }
+                    ?: epgFlights.run(ProviderRead(channel.playlistId, streamId, creds)) {
+                        val at = clock()
+                        cachedEpg(key, at)
+                            ?: fetchPanelEpg(channel.playlistId, creds, streamId)
+                                .also { entries ->
+                                    if (entries.isNotEmpty() && sourceUnchanged(channel.playlistId, creds)) {
+                                        storeEpg(key, entries, at)
+                                    }
+                                }
+                    }
                 if (cached.isNotEmpty()) {
                     // has_archive is unreliable (often 0 on archived channels), so also
                     // treat a past programme as replayable inside the declared archive window.

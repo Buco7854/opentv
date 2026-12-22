@@ -3,10 +3,12 @@ import { EmptyState } from '../components/Common';
 import { ConfirmDialog, SelectField } from '../components/Primitives';
 import { reportSuccess } from '../errors';
 import {
-  AdminDownload, AdminPlaylist, AdminUser, adminApi, PendingOidcIdentity,
+  AdminDownload, AdminPlaylist, AdminUser, adminApi, PendingOidcIdentity, ProviderTraffic,
 } from './api';
 import { adminText as c } from './copy';
-import { bytes, dateTime, downloadStatusLabel, initials, reportAdminError } from './format';
+import {
+  bytes, count, dateTime, downloadStatusLabel, duration, initials, reportAdminError, trafficRates,
+} from './format';
 import { AdminSection, AdminSectionFeedback, PlaylistPicker } from './AdminShared';
 import { WatchProgressBar } from '../components/WatchProgress';
 
@@ -216,5 +218,77 @@ export function DownloadsPanel({ downloads, users }: { downloads: AdminSection<A
         />
       )}
     </>
+  );
+}
+
+type TrafficStat = { label: string; value: string; detail?: string | null };
+
+function TrafficCard({ title, help, stats, note }: {
+  title: string;
+  help: string;
+  stats: TrafficStat[];
+  note?: string;
+}) {
+  return (
+    <section className="admin-card">
+      <div>
+        <h3 className="title">{title}</h3>
+        <p className="admin-hint">{help}</p>
+      </div>
+      <dl className="admin-stats">
+        {stats.map(({ label, value, detail }) => (
+          <div className="admin-stat" key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+            {detail && <dd className="admin-stat-detail">{detail}</dd>}
+          </div>
+        ))}
+      </dl>
+      {note && <p className="admin-hint">{note}</p>}
+    </section>
+  );
+}
+
+/** Refreshed only on demand; consecutive samples of one counter epoch yield the rates. */
+export function TrafficPanel({ traffic }: { traffic: AdminSection<ProviderTraffic> }) {
+  const current = traffic.data;
+  const [samples, setSamples] = useState<{ previous: ProviderTraffic | null; current: ProviderTraffic | null }>(
+    { previous: null, current: null },
+  );
+  if (current && current !== samples.current) setSamples({ previous: samples.current, current });
+
+  if (current === null) return <AdminSectionFeedback state={traffic} />;
+  const rates = trafficRates(samples.previous, current);
+  return (
+    <div className="admin-panel-stack">
+      <AdminSectionFeedback state={traffic} />
+      <TrafficCard title={c('trafficNow')} help={c('trafficNowHelp')} stats={[
+        { label: c('trafficStreams'), value: count(current.activeStreams) },
+        { label: c('trafficDownloads'), value: count(current.activeDownloads) },
+      ]} />
+      <p className="admin-hint admin-traffic-epoch">
+        {c('trafficCounted', { date: dateTime(current.sinceMs), sampled: dateTime(current.sampledAtMs) })}
+      </p>
+      <TrafficCard title={c('trafficHttp')} help={c('trafficHttpHelp')} stats={[
+        {
+          label: c('trafficRequests'),
+          value: count(current.httpRequests),
+          detail: rates && c('trafficPerMinute', { rate: count(rates.requestsPerMinute) }),
+        },
+        {
+          label: c('trafficBytes'),
+          value: bytes(current.httpBytes),
+          detail: rates && c('trafficPerSecond', { rate: bytes(rates.bytesPerSecond) }),
+        },
+      ]} note={rates ? c('trafficRateWindow', { duration: duration(rates.elapsedMs) }) : c('trafficRateHint')} />
+      <TrafficCard title={c('trafficMedia')} help={c('trafficMediaHelp')} stats={[
+        {
+          label: c('trafficRemuxStarts'),
+          value: count(current.remuxStarts),
+          detail: `${c('trafficRemuxStartsHelp')} · ${c('trafficRestarts', { count: count(current.remuxRestarts) })}`,
+        },
+        { label: c('trafficRelayReconnects'), value: count(current.relayReconnects), detail: c('trafficRelayHelp') },
+      ]} />
+    </div>
   );
 }

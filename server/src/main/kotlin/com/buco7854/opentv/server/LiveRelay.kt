@@ -159,7 +159,10 @@ class LiveRelay(
 
         private suspend fun pump() {
             val buffer = ByteArray(64 * 1024)
+            var initial = true
             while (currentCoroutineContext().isActive) {
+                if (!initial && isProviderUrl(url)) http.traffic.relayReconnecting()
+                initial = false
                 val stream = try {
                     open()
                 } catch (error: CancellationException) {
@@ -240,7 +243,7 @@ class LiveRelay(
             }
             try {
                 val response = runInterruptible(Dispatchers.IO) {
-                    requestClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
+                    requestClient.send(request, http.traffic.observe(HttpResponse.BodyHandlers.ofInputStream()))
                 }
                 if (response.statusCode() !in 200..299) {
                     response.body().close()

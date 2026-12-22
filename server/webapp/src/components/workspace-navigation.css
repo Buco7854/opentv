@@ -53,7 +53,7 @@
     padding: 4px;
     overflow: visible;
   }
-  .settings-navigation .workspace-destination:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  :is(.admin-navigation, .settings-navigation) .workspace-destination:last-child:nth-child(odd) { grid-column: 1 / -1; }
   :is(.admin-navigation, .settings-navigation) .workspace-destination {
     min-height: 46px;
     padding: 8px;

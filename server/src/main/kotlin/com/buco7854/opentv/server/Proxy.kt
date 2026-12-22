@@ -760,7 +760,7 @@ class StreamProxy private constructor(
         }
         val upstream = try {
             runInterruptible(Dispatchers.IO) {
-                clientUse.client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream())
+                clientUse.client.send(builder.build(), http.traffic.observe(HttpResponse.BodyHandlers.ofInputStream()))
             }
         } catch (error: CancellationException) {
             finishStreamingClient(clientUse, reusable = false)

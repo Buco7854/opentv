@@ -58,7 +58,7 @@ internal fun redactProviderMediaText(text: String): String =
  * and an idle session's ffmpeg reaped quickly.
  */
 class RemuxService(
-    http: ServerHttp,
+    private val http: ServerHttp,
     private val connections: ProviderConnections,
     private val videoEncoder: String = "libx264",
     x264Preset: String = "veryfast",
@@ -463,10 +463,13 @@ class RemuxService(
         if (session.firstLaunchStartedNs.compareAndSet(0, launchStartedNs)) {
             session.firstLaunchSegment.set(startNumber.toLong())
         }
+        val rapidRestart = isProviderUrl(session.url) && session.lastLaunchNs?.let {
+            launchStartedNs - it < TimeUnit.SECONDS.toNanos(5)
+        } == true
         val process = try {
             processRunner.start(
                 MediaProcessRequest(
-                    command = commands.build(session, startNumber),
+                    command = commands.build(session, startNumber, rapidRestart),
                     // Bare fMP4 init filenames land in the session directory on every OS.
                     workingDirectory = session.dir,
                     appendStderrFile = session.logFile,
@@ -480,6 +483,8 @@ class RemuxService(
             connections.close(session.id)
             throw error
         }
+        session.lastLaunchNs = launchStartedNs
+        if (isProviderUrl(session.url)) http.traffic.remuxStarted(restart = session.startNumber >= 0)
         session.firstLaunchFinishedNs.compareAndSet(0, System.nanoTime())
         synchronized(session.fragmentLock) {
             session.process = process
@@ -621,9 +626,12 @@ class RemuxService(
 
     /** Wait (bounded) for ffmpeg to write [file], failing fast if it dies first. */
     private suspend fun awaitFile(session: RemuxSession, process: Process, file: Path, deadline: Long) {
+        // Check a freshly launched seek promptly, then return to the steady polling interval.
+        var intervalMs = 25L
         while (session.process === process && process.isAlive && !Files.exists(file) && System.nanoTime() < deadline) {
             recordInitReady(session)
-            delay(100)
+            delay(intervalMs)
+            intervalMs = minOf(100L, intervalMs * 2)
         }
         recordInitReady(session)
     }
@@ -734,6 +742,7 @@ class RemuxService(
         session.requestedSubtitles.add(index)
         val file = session.subtitleFile(index)
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SUBTITLE_WAIT_MS)
+        var intervalMs = 50L
         var previousSize = -1L
         var settledAt = Long.MAX_VALUE
         var previousProcess: Process? = null
@@ -774,7 +783,8 @@ class RemuxService(
             if (System.nanoTime() >= settledAt &&
                 cues.any { it.start >= window.start || it.end >= window.endInclusive }
             ) return cues
-            delay(200)
+            delay(intervalMs)
+            intervalMs = minOf(200L, intervalMs * 2)
         }
     }
 

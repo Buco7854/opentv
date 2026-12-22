@@ -104,6 +104,7 @@ tv.example.com {
 | `OPENTV_VIDEO_ENCODER`     | `libx264`  | Encoder for non-H.264 video (HEVC and friends). Set `copy` to turn transcoding off, or a hardware encoder like `h264_qsv` / `h264_nvenc` with a GPU |
 | `OPENTV_X264_PRESET`       | `veryfast` | Software encode speed vs size (`ultrafast` to `slow`); only used by the default `libx264` encoder                                    |
 | `OPENTV_PROVIDER_CONNECTIONS` | `1`     | How many concurrent provider reads to allow when a panel does not report its own `max_connections`. Playback and downloads share this budget |
+| `OPENTV_PROVIDER_HOST_GROUPS` | unset | Optional groups of provider hosts that share a connection budget. See [Provider traffic and limits](#provider-traffic-and-limits). |
 | `OPENTV_TRUSTED_PROXIES`   | (unset)    | Comma-separated proxy IPs and CIDRs (e.g. `127.0.0.1,10.0.0.0/8`). When a request comes from one of these, the real viewer IP is read from `X-Forwarded-For` for the [Now watching](/guide/webclient-now-watching) page |
 | `OPENTV_PUBLIC_URL`        | derived per request | External browser address, including a non-default port. Device-link URLs, WebAuthn, the OIDC callback, HSTS, and the OIDC transaction cookie derive from it when set and otherwise follow each request. Set it behind a reverse proxy, and for OIDC (the callback must be registered at the provider) |
 | `OPENTV_ALLOW_INSECURE_HTTP` | `false` | Development-only escape hatch for non-loopback HTTP. It does not make bearer tokens or credentials safe on an untrusted network. |
@@ -121,6 +122,42 @@ provider.
 Mutable settings are stored atomically in `/data/server-settings.json`. On the
 first start after upgrading, the previous `settings.properties` is imported and
 kept as `settings.properties.bak`; the stream-token key is preserved.
+
+## Provider traffic and limits
+
+The server counts playback and download slots by host and non-default port.
+Playback has priority over background downloads. A shared room read uses one
+slot. Independent servers, standalone Android playlists and other apps keep
+their own counts.
+
+If your provider uses several addresses for one connection limit, group them
+explicitly and restart the server. For example, this defines two groups.
+
+```sh
+OPENTV_PROVIDER_HOST_GROUPS='panel.example,cdn.example;tv.example:8080,media.example:8080'
+```
+
+Use at least two distinct hosts per group, omit default ports, and list each
+host in only one group. The server accepts up to 256 hosts. It never guesses
+aliases from DNS or credentials. Grouping shares the count only. A request
+uses the panel limit for an exact Xtream subscription match and falls back to
+`OPENTV_PROVIDER_CONNECTIONS` when no limit is available. Keep that fallback
+within your plan, including for media hosts without a matching subscription.
+
+Open **Administration → Provider traffic** to see a snapshot. Choose **Refresh**
+again to see average rates between samples. Viewing the dashboard calls only
+your server. Counters reset on restart and store no provider URLs.
+
+- **Reserved right now** shows logical slots. One slot can involve several
+  HTTP requests or sockets, for example during a seek.
+- **Server requests** counts calls made through the server's provider HTTP
+  client and response body bytes received, including partial transfers. This
+  includes playlist and guide updates, Xtream calls, proxied streams, shared
+  HLS and downloads. It excludes headers, separate redirect hops, posters,
+  third-party metadata and traffic inside FFmpeg or ffprobe.
+- **Media processes** shows remote movie, episode and catch-up remux launches,
+  how many were restarts, and shared live relay reconnect attempts. FFmpeg
+  can make multiple requests or retry internally during a single run.
 
 ## HTTP 419 behind an SSO proxy
 

@@ -111,7 +111,7 @@ object ServerBootstrap {
         val account = AccountRepository(xtreamApi, coreLog)
         val playlists = PlaylistRepository(storage, xtreamApi, http.conditionalFetcher, coreLog, account)
         val epg = EpgRepository(storage, http.conditionalFetcher)
-        val connections = ProviderConnections()
+        val connections = ProviderConnections(hostGroups = config.providerHostGroups)
         val processRunner = JvmMediaProcessRunner
         val connectionLimits = ProviderConnectionLimits(
             storage, account, config.fallbackProviderConnections,
@@ -179,7 +179,8 @@ object ServerBootstrap {
                 mediaGrants,
                 xtream,
                 downloads,
-                cleanup,
+                trafficSnapshot = { http.traffic.snapshot(connections) },
+                cleanup = cleanup,
             ),
         )
         val mediaApi = MediaRouteDependencies(

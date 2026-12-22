@@ -19,15 +19,12 @@ import com.buco7854.opentv.core.xtream.XtreamApi
 import com.buco7854.opentv.core.xtream.XtreamApiException
 import com.buco7854.opentv.core.xtream.XtreamAuthException
 import com.buco7854.opentv.core.xtream.XtreamCredentials
+import com.buco7854.opentv.core.xtream.credentials
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** The panel API is reachable but unusable (bad address / filtered agent). */
 class XtreamUnreachableException(message: String) : Exception(message)
-
-internal fun Playlist.credentials(): XtreamCredentials? {
-    return XtreamCredentials(xtreamBase ?: return null, xtreamUser ?: return null, xtreamPass ?: return null)
-}
 
 class PlaylistRepository(
     private val storage: Storage,

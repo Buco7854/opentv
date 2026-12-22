@@ -131,10 +131,9 @@ proxy IPs/CIDRs (e.g. `127.0.0.1,10.0.0.0/8`) so the real client IP is read from
 
 ## Why OpenTV
 
-Most M3U players either hammer your provider until you get blacklisted, guess
-content types badly, or bury features behind a clumsy UI. OpenTV is built around
-three ideas: be gentle on the provider, classify content intelligently, and look
-genuinely good while doing it.
+OpenTV keeps a local catalog so you can browse and search without reloading
+your playlist. It organizes live channels, movies and series and lets you
+choose when to check your provider for updates.
 
 ## Features
 
@@ -153,8 +152,7 @@ genuinely good while doing it.
   Picture-in-Picture (including auto-PiP), continuous resume, EPG now/next with a
   full guide, and catch-up/timeshift replay.
 - **Downloads**: offline movies and episodes with pause and resume, progress
-  notifications and a manager; connection-aware so they never trip your
-  provider's limit.
+  notifications and connection limits that give playback priority.
 - **Account and ops**: a connection and expiry monitor, an in-app error log with
   credentials redacted, and full Android TV support (leanback, D-pad focus).
 
@@ -162,12 +160,21 @@ Full walkthroughs are on the **[docs site](https://buco7854.github.io/opentv/)**
 
 ## Gentle on your provider
 
-Getting blacklisted is the number one IPTV annoyance, so OpenTV minimizes
-requests by design: conditional GETs (a 304 for an unchanged playlist or EPG),
-refresh throttling (playlist at least 6h, EPG at least 12h) with single-flight
-collapsing, on-demand-only deep guide fetches, one pooled HTTP client with a
-32 MB disk cache, and streaming M3U/XMLTV parsers batched into Room. A full
-Xtream refresh is six requests.
+Opening Browse never triggers a refresh. Catalog and guide updates each
+default to twice a day. You can change either schedule or switch it off.
+Conditional requests can skip unchanged M3U and XMLTV files when the
+provider supports them. An Xtream catalog refresh normally makes six panel
+requests. Account checks, guide data, artwork and playback are separate.
+
+OpenTV combines simultaneous requests for the same Xtream movie details
+or channel guide. On the server, playback and downloads share a connection
+budget. The web player also combines rapid jumps during solo playback of
+server-remuxed movies and episodes.
+
+Providers set their own limits. HLS segments, seeking and retries can still
+generate multiple requests, and independent devices or servers cannot see
+each other's usage. See [provider traffic and limits](https://buco7854.github.io/opentv/guide/webclient-hosting#provider-traffic-and-limits)
+to check what your server measures and group equivalent hosts.
 
 ## Tech
 

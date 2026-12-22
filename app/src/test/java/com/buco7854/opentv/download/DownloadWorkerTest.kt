@@ -11,6 +11,7 @@ import com.buco7854.opentv.core.model.DownloadStatus
 import com.buco7854.opentv.core.model.Playlist
 import com.buco7854.opentv.core.storage.DownloadStore
 import com.buco7854.opentv.core.storage.PlaylistStore
+import com.buco7854.opentv.core.xtream.AccountInfo
 import com.buco7854.opentv.data.prefs.PlayerSettings
 import com.buco7854.opentv.hub.HubException
 import com.buco7854.opentv.hub.HubGoneException
@@ -131,6 +132,52 @@ class DownloadWorkerTest {
         assertEquals(DownloadStatus.DONE, store.get(id)?.status)
         assertEquals("provider-file", path.readText())
         assertTrue(hubAccess.refreshes.isEmpty())
+    }
+
+    @Test
+    fun `auto provider gate uses only the exact Xtream subscription allowance`() = runBlocking {
+        val base = server.url("/").toString().trimEnd('/')
+        val otherOrigin = "http://other.example:${server.port}"
+        val owner = Playlist(id = 3, name = "Owner", url = null, xtreamBase = base, xtreamUser = "ann", xtreamPass = "pw")
+        val candidates = listOf(
+            // Same host, different account; same login on another host; a path-prefix lookalike.
+            owner.copy(id = 1, name = "Other account", xtreamUser = "joann"),
+            owner.copy(id = 2, name = "Same login elsewhere", xtreamBase = otherOrigin),
+            owner.copy(id = 4, name = "Stale password", xtreamPass = "old"),
+            owner,
+        )
+        val allowances = mapOf(1L to 9, 2L to 8, 4L to 7, 3L to 3)
+        suspend fun acquiredLimitFor(url: String, playlists: List<Playlist>): Pair<Int?, List<Long>> {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("movie"))
+            val path = File(context.cacheDir, "auto-gate-${System.nanoTime()}.mp4")
+            val id = store.insert(Download(title = "Movie", url = url, filePath = path.absolutePath))
+            val asked = mutableListOf<Long>()
+            var acquired: Int? = null
+            val dependencies = DownloadWorkerDependencies(
+                downloads = store,
+                playlists = FixedPlaylistStore(playlists),
+                settings = flowOf(PlayerSettings(downloadLimit = PlayerSettings.DOWNLOADS_AUTO)),
+                accountInfo = { playlist ->
+                    asked += playlist.id
+                    AccountInfo(0, allowances.getValue(playlist.id), "Active", null)
+                },
+                httpClient = OkHttpClient(),
+                userAgent = { "OpenTV-Test" },
+                activePlaybackHost = MutableStateFlow(null),
+                hubDownloads = hubAccess,
+                withDownloadSlot = { limit, block ->
+                    acquired = limit
+                    block()
+                },
+            )
+            assertSuccess(worker(id, dependencies).doWork())
+            return acquired to asked
+        }
+
+        // max_connections 3 reserves one seat for playback.
+        assertEquals(2 to listOf(3L), acquiredLimitFor("$base/movie/ann/pw/7.mp4", candidates))
+        // No exact owner: the conservative single slot, without asking any lookalike account.
+        assertEquals(1 to emptyList<Long>(), acquiredLimitFor("$base/movie/ann/pw/7.mp4", candidates - owner))
     }
 
     @Test
@@ -888,6 +935,16 @@ private class WorkerDownloadStore : DownloadStore {
     override suspend fun delete(id: Long) {
         state.value = state.value.filterNot { it.id == id }
     }
+}
+
+private class FixedPlaylistStore(private val playlists: List<Playlist>) : PlaylistStore {
+    override fun observeAll(): Flow<List<Playlist>> = flowOf(playlists)
+    override suspend fun getAll(): List<Playlist> = playlists
+    override suspend fun get(id: Long): Playlist? = playlists.firstOrNull { it.id == id }
+    override fun observe(id: Long): Flow<Playlist?> = flowOf(playlists.firstOrNull { it.id == id })
+    override suspend fun insert(playlist: Playlist): Long = error("not used")
+    override suspend fun update(playlist: Playlist) = error("not used")
+    override suspend fun delete(id: Long) = error("not used")
 }
 
 private object ThrowingPlaylistStore : PlaylistStore {

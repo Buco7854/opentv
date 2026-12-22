@@ -1,9 +1,9 @@
 package com.buco7854.opentv.server
 
-import com.buco7854.opentv.core.net.Urls
 import com.buco7854.opentv.core.repo.AccountInfoResult
 import com.buco7854.opentv.core.repo.AccountRepository
 import com.buco7854.opentv.core.storage.Storage
+import com.buco7854.opentv.core.xtream.ownsXtreamStream
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
@@ -36,13 +36,8 @@ internal class ProviderConnectionLimits(
 
     suspend fun forUrl(url: String): Int {
         if (!isProviderUrl(url)) return Int.MAX_VALUE
-        val playlist = storage.playlists.getAll().firstOrNull { candidate ->
-            val base = candidate.xtreamBase
-            val user = candidate.xtreamUser
-            val pass = candidate.xtreamPass
-            base != null && user != null && pass != null &&
-                isXtreamStreamFor(url, base, user, pass)
-        } ?: return fallback
+        val playlist = storage.playlists.getAll().firstOrNull { it.ownsXtreamStream(url) }
+            ?: return fallback
         val now = clock.nowMs()
         val previous = known[playlist.id]
         previous?.takeIf { now - it.atMs < LIMIT_TTL_MS }?.let { return it.limit }
@@ -84,26 +79,6 @@ internal class ProviderConnectionLimits(
                 log.debug("connection limit for playlist {}: falling back to {}", playlist.id, lastKnown)
                 lastKnown
             }
-        }
-    }
-
-    /**
-     * Match both credentials as the exact path segments emitted by Xtream, on the exact provider
-     * origin. A substring match makes `ann` claim `/live/joann/...`; ignoring the password makes
-     * a stale login claim a replacement account. Both apply the wrong connection allowance.
-     */
-    private fun isXtreamStreamFor(url: String, base: String, user: String, pass: String): Boolean {
-        val stream = Urls.parse(url) ?: return false
-        val provider = Urls.parse(base) ?: return false
-        if (stream.scheme != provider.scheme ||
-            !stream.host.equals(provider.host, ignoreCase = true) ||
-            stream.port != provider.port
-        ) return false
-        val basePath = provider.path.trimEnd('/')
-        val encodedUser = Urls.encodePathSegment(user)
-        val encodedPass = Urls.encodePathSegment(pass)
-        return listOf("live", "movie", "series", "timeshift").any { kind ->
-            stream.path.startsWith("$basePath/$kind/$encodedUser/$encodedPass/")
         }
     }
 

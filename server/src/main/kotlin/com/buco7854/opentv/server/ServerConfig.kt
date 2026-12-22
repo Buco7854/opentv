@@ -14,6 +14,7 @@ data class ServerConfig(
     val x264Preset: String,
     val trustedProxies: String?,
     val auth: AuthConfig,
+    val providerHostGroups: ProviderHostGroups = ProviderHostGroups.NONE,
 ) {
     companion object {
         fun fromEnv(env: Map<String, String> = System.getenv()): ServerConfig {
@@ -31,6 +32,7 @@ data class ServerConfig(
                 x264Preset = env["OPENTV_X264_PRESET"]?.trim()?.takeIf { it.isNotEmpty() } ?: "veryfast",
                 trustedProxies = env["OPENTV_TRUSTED_PROXIES"]?.trim()?.takeIf { it.isNotEmpty() },
                 auth = AuthConfig.fromEnv(env),
+                providerHostGroups = ProviderHostGroups.parse(env[ProviderHostGroups.ENV]),
             )
         }
 

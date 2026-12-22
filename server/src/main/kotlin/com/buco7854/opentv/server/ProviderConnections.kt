@@ -16,6 +16,46 @@ fun providerKeyOf(url: String): String {
 }
 
 /**
+ * Provider authorities an administrator has declared to be one panel, so they draw on one
+ * connection budget. Equivalence is never inferred - not from DNS, and not from matching
+ * credentials, which unrelated panels can share. A host outside every group keeps its own key.
+ *
+ * `OPENTV_PROVIDER_HOST_GROUPS` lists groups separated by `;`, members by `,`. A member is a host
+ * or `host:port` exactly as [providerKeyOf] spells it: case-insensitive, default ports omitted.
+ * Example: `panel.example,cdn.panel.example;tv.example:8080,10.0.0.5:8080`.
+ */
+class ProviderHostGroups private constructor(private val canonical: Map<String, String>) {
+    /** The budget key for a [providerKeyOf] result. */
+    fun keyOf(providerKey: String): String = canonical[providerKey] ?: providerKey
+
+    companion object {
+        val NONE = ProviderHostGroups(emptyMap())
+        const val ENV = "OPENTV_PROVIDER_HOST_GROUPS"
+        private const val MAX_MEMBERS = 256
+
+        fun parse(spec: String?): ProviderHostGroups {
+            val groups = spec.orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }
+                .map { group -> group.split(',').map { authority(it.trim()) }.distinct() }
+            val members = groups.flatten()
+            require(members.size <= MAX_MEMBERS) { "$ENV accepts at most $MAX_MEMBERS hosts" }
+            require(members.size == members.distinct().size) { "$ENV lists a host in more than one group" }
+            groups.forEach { require(it.size >= 2) { "$ENV groups need at least two distinct hosts" } }
+            return ProviderHostGroups(groups.flatMap { group -> group.map { it to group.min() } }.toMap())
+        }
+
+        private fun authority(member: String): String {
+            val uri = runCatching { java.net.URI("http://$member") }.getOrNull()
+            require(
+                uri != null && uri.host != null && uri.rawUserInfo == null && uri.rawPath.isEmpty() &&
+                    uri.rawQuery == null && uri.rawFragment == null && !member.endsWith(':') &&
+                    (uri.port == -1 || uri.port in 1..65535) && uri.port != 80 && uri.port != 443
+            ) { "$ENV members must be host or host:port with default ports omitted" }
+            return providerKeyOf("http://$member")
+        }
+    }
+}
+
+/**
  * One shared budget of concurrent connections to a provider. Live playback, VOD remuxing and
  * downloads all draw on it, because an Xtream panel counts them together against its
  * max_connections - the panel can't tell a live stream from a movie, so neither do we.
@@ -30,6 +70,7 @@ fun providerKeyOf(url: String): String {
  */
 class ProviderConnections(
     private val clock: ServerClock = ServerClock.SYSTEM,
+    private val hostGroups: ProviderHostGroups = ProviderHostGroups.NONE,
 ) {
 
     enum class Kind { STREAM, DOWNLOAD }
@@ -47,6 +88,13 @@ class ProviderConnections(
     private val lock = Any()
     private val onFreed = CopyOnWriteArrayList<() -> Unit>()
 
+    /** Count shared reads once, independently of the number of viewers. */
+    internal fun reservedSlots(): Pair<Int, Int> = synchronized(lock) {
+        val slots = holders.values.filter { it.key != "local" }.distinctBy { it.key to it.shareKey }
+        val streams = slots.count { it.kind == Kind.STREAM }
+        streams to slots.size - streams
+    }
+
     /** Register work to retry when a slot frees (a download waiting for room). */
     fun onSlotFreed(listener: () -> Unit) { onFreed.add(listener) }
 
@@ -56,11 +104,13 @@ class ProviderConnections(
         distinctStreams(key, setOfNotNull(exceptShareKey))
 
     /** Count distinct streams except the reads a room transition is about to replace or retain. */
-    fun distinctStreams(key: String, exceptShareKeys: Set<String>): Int =
-        holders.values.filter {
-            it.key == key && it.kind == Kind.STREAM && it.shareKey !in exceptShareKeys
+    fun distinctStreams(key: String, exceptShareKeys: Set<String>): Int {
+        val budget = hostGroups.keyOf(key)
+        return holders.values.filter {
+            it.key == budget && it.kind == Kind.STREAM && it.shareKey !in exceptShareKeys
         }
             .map { it.shareKey }.distinct().size
+    }
 
     /** Evict least-recently-used downloads (under the lock) until content [shareKey] fits under
      *  [cap] distinct connections on [key], then register [holder]. Returns the evicted holders. */
@@ -79,7 +129,8 @@ class ProviderConnections(
 
     /** Reserve a stream slot, but refuse (false) when the provider's distinct streams already
      *  fill [limit] and this content isn't one of them - so a live stream can't cut a viewer. */
-    fun tryOpenStream(id: String, key: String, shareKey: String, limit: Int, evict: () -> Unit): Boolean {
+    fun tryOpenStream(id: String, providerKey: String, shareKey: String, limit: Int, evict: () -> Unit): Boolean {
+        val key = hostGroups.keyOf(providerKey)
         val victims = synchronized(lock) {
             val cap = limit.coerceAtLeast(1)
             val streamKeys = holders.values.filter { it.key == key && it.kind == Kind.STREAM && it.id != id }
@@ -94,8 +145,9 @@ class ProviderConnections(
     }
 
     /** Reserve a slot for a background download only if the provider has room; never evicts. */
-    fun tryOpenDownload(id: String, key: String, shareKey: String, limit: Int, evict: () -> Unit): Boolean =
+    fun tryOpenDownload(id: String, providerKey: String, shareKey: String, limit: Int, evict: () -> Unit): Boolean =
         synchronized(lock) {
+            val key = hostGroups.keyOf(providerKey)
             val distinct = holders.values.filter { it.key == key }.map { it.shareKey }.distinct()
             if (shareKey in distinct || distinct.size < limit.coerceAtLeast(1)) {
                 holders[id] = Holder(id, key, shareKey, Kind.DOWNLOAD, clock.nowMs(), evict)
@@ -105,7 +157,8 @@ class ProviderConnections(
 
     /** Whether a fresh download could start on [key] right now (its distinct connections are below
      *  [limit]) - a peek for telling the user their download will wait, without reserving. */
-    fun downloadFits(key: String, limit: Int): Boolean = synchronized(lock) {
+    fun downloadFits(providerKey: String, limit: Int): Boolean = synchronized(lock) {
+        val key = hostGroups.keyOf(providerKey)
         holders.values.filter { it.key == key }.map { it.shareKey }.distinct().size < limit.coerceAtLeast(1)
     }
 

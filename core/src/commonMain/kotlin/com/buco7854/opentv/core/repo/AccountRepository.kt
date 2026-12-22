@@ -6,6 +6,7 @@ import com.buco7854.opentv.core.model.Playlist
 import com.buco7854.opentv.core.util.nowMs
 import com.buco7854.opentv.core.xtream.AccountInfo
 import com.buco7854.opentv.core.xtream.XtreamApi
+import com.buco7854.opentv.core.xtream.credentials
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 

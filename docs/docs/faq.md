@@ -45,6 +45,8 @@ before installing.
 
 It is distributed as an APK you install yourself. This keeps it free and open without store policies, and lets you choose between the release and dev channels.
 
-## How does OpenTV avoid getting me blacklisted?
+## Can I limit requests to my provider?
 
-It is built to be gentle on your provider. It uses conditional requests so unchanged playlists and guides cost almost nothing, throttles refreshes, collapses duplicate requests, caches account status, and fetches deep guide data only when you open it.
+Yes. You can reduce or disable automatic catalog and guide updates in playlist management. Browsing uses the saved catalog. OpenTV caches account status and combines simultaneous requests for the same Xtream movie details or channel guide.
+
+Your provider decides how to count connections and requests. Seeking, retries and HLS segments can each generate more requests. Allow for other devices using your subscription too. Server administrators can [check provider traffic and configure limits](/guide/webclient-hosting#provider-traffic-and-limits).

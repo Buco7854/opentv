@@ -50,6 +50,7 @@ class SessionApplicationService(
     private val mediaGrants: PlaybackMediaGrants,
     private val xtream: XtreamRepository,
     private val downloads: DownloadManager,
+    private val trafficSnapshot: () -> ProviderTrafficDto,
     private val cleanup: UserStateCleanupCoordinator = NoopUserStateCleanupCoordinator,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -157,6 +158,11 @@ class SessionApplicationService(
     suspend fun refreshMediaGrant(actor: Actor, id: String): MediaGrantDto {
         validateLeaseActor(actor, id)
         return mediaGrants.issue(actor, id).let { MediaGrantDto(it.token, it.expiresAtMs) }
+    }
+
+    fun providerTraffic(actor: Actor): ProviderTrafficDto {
+        requireAdmin(actor)
+        return trafficSnapshot()
     }
 
     suspend fun active(actor: Actor): List<SessionDto> {

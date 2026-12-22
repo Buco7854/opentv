@@ -3,6 +3,7 @@ package com.buco7854.opentv.core.xtream
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -16,6 +17,22 @@ class XtreamTest {
         assertEquals("https://host.example:443", Xtream.normalizeServer("https://host.example"))
         assertNull(Xtream.normalizeServer(""))
         assertNull(Xtream.normalizeServer("ht tp://bad"))
+    }
+
+    @Test
+    fun owns_stream_requires_the_exact_subscription_origin_and_credentials() {
+        val owned = XtreamCredentials("http://Panel.example:8080/base", "ann", "p/w")
+        assertTrue(Xtream.ownsStream(owned, "http://panel.example:8080/base/movie/ann/p%2Fw/7.mkv"))
+        assertTrue(Xtream.ownsStream(owned, "http://PANEL.example:8080/base/live/ann/p%2Fw/1.ts"))
+        listOf(
+            "https://panel.example:8080/base/movie/ann/p%2Fw/7.mkv", // another scheme
+            "http://panel.example/base/movie/ann/p%2Fw/7.mkv", // another port
+            "http://mirror.example:8080/base/movie/ann/p%2Fw/7.mkv", // same login, another host
+            "http://panel.example:8080/movie/ann/p%2Fw/7.mkv", // outside the base path
+            "http://panel.example:8080/base/movie/joann/p%2Fw/7.mkv", // a longer username
+            "http://panel.example:8080/base/movie/ann/old/7.mkv", // a replaced password
+            "http://panel.example:8080/base/get.php?username=ann&password=p%2Fw",
+        ).forEach { assertFalse(Xtream.ownsStream(owned, it), it) }
     }
 
     @Test

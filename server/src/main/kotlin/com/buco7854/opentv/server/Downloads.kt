@@ -453,7 +453,7 @@ class DownloadManager(
             .apply { if (from > 0) header("Range", "bytes=$from-") }
             .build()
         val response = runInterruptible {
-            http.client.send(request, HttpResponse.BodyHandlers.ofInputStream())
+            http.client.send(request, http.traffic.observe(HttpResponse.BodyHandlers.ofInputStream()))
         }
         if (response.statusCode() !in 200..299) {
             val recordedTotal = db.downloads().blob(id)?.totalBytes ?: 0

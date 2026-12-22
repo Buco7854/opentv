@@ -2,6 +2,7 @@ package com.buco7854.opentv.server
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -38,6 +39,56 @@ class ProviderConnectionsTest {
         assertEquals(key, providerKeyOf("HTTPS://PANEL.example/live/a"))
         assertEquals("panel.example:8080", providerKeyOf("http://Panel.example:8080/movie"))
         assertEquals("local", providerKeyOf("/media/movie.mp4"))
+    }
+
+    @Test
+    fun declaredHostGroupsShareOneBudgetWithoutMergingUndeclaredAddresses() {
+        val groups = ProviderHostGroups.parse(" Panel.example , cdn.panel.example:8080 ; tv.example,[::1]:9000 ")
+        val connections = ProviderConnections(hostGroups = groups)
+        val panel = providerKeyOf("https://panel.example/live/alice/secret/1.ts")
+        val cdn = providerKeyOf("http://CDN.panel.example:8080/movie/alice/secret/2.mkv")
+
+        assertTrue(connections.tryOpenStream("viewer", panel, "viewer", 1) {})
+        assertEquals(1, connections.distinctStreams(cdn, null))
+        assertFalse(connections.downloadFits(cdn, 1))
+        assertFalse(connections.tryOpenStream("second", cdn, "second", 1) {})
+        assertFalse(connections.tryOpenDownload("download", cdn, "movie", 1) {})
+
+        // Same host on an undeclared port, another declared group, and a same-login lookalike
+        // host all keep their own budgets.
+        for (url in listOf(
+            "http://cdn.panel.example/movie/alice/secret/2.mkv",
+            "http://tv.example/live/alice/secret/1.ts",
+            "http://mirror.example/live/alice/secret/1.ts",
+        )) {
+            assertTrue(connections.tryOpenStream(url, providerKeyOf(url), url, 1) {}, url)
+        }
+        assertEquals(1, connections.distinctStreams(providerKeyOf("http://[::1]:9000/live"), null))
+
+        connections.close("viewer")
+        assertTrue(connections.tryOpenStream("second", cdn, "second", 1) {})
+    }
+
+    @Test
+    fun hostGroupsAreExplicitAuthoritiesOnly() {
+        assertEquals("panel.example", ProviderHostGroups.parse(null).keyOf("panel.example"))
+        assertEquals("panel.example", ProviderHostGroups.parse("  ").keyOf("panel.example"))
+        listOf(
+            "panel.example", // a group of one
+            "panel.example,PANEL.example", // one host twice
+            "a.example,b.example;b.example,c.example", // overlapping groups
+            "a.example,*.example", // wildcards are not hosts
+            "a.example,http://b.example", // URLs, not authorities
+            "a.example,user@b.example",
+            "a.example,b.example/path",
+            "a.example,b.example:443", // default ports are omitted
+            "a.example,b.example:80",
+            "a.example,b.example:",
+            "a.example,b.example:65536",
+            "a.example,,b.example",
+        ).forEach { spec ->
+            assertFailsWith<IllegalArgumentException>(spec) { ProviderHostGroups.parse(spec) }
+        }
     }
 
     @Test

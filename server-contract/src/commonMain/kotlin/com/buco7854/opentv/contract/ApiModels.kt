@@ -363,3 +363,17 @@ data class UserFavoritesResolvedDto(
 @Serializable data class SettingsDto(val userAgent: String = "", val downloadLimit: Int = 1, val pageSize: Int = 50)
 @Serializable data class EnqueueDownloadRequest(val contentId: String)
 @Serializable data class FavoriteRequest(val contentId: String)
+
+/** Server-wide counters since startup. External media tools own their own HTTP clients. */
+@Serializable
+data class ProviderTrafficDto(
+    val sinceMs: Long,
+    val sampledAtMs: Long,
+    val activeStreams: Int,
+    val activeDownloads: Int,
+    val httpRequests: Long,
+    val httpBytes: Long,
+    val remuxStarts: Long,
+    val remuxRestarts: Long,
+    val relayReconnects: Long,
+)

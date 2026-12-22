@@ -29,6 +29,23 @@ class ServerConfigTest {
     }
 
     @Test
+    fun providerHostGroupsComeOnlyFromTheExplicitVariable() {
+        val key = "OPENTV_AUTH_ENCRYPTION_KEY" to "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        val unset = ServerConfig.fromEnv(mapOf(key))
+        assertEquals("cdn.example", unset.providerHostGroups.keyOf("cdn.example"))
+
+        val grouped = ServerConfig.fromEnv(
+            mapOf(key, "OPENTV_PROVIDER_HOST_GROUPS" to "panel.example,cdn.example"),
+        ).providerHostGroups
+        assertEquals(grouped.keyOf("panel.example"), grouped.keyOf("cdn.example"))
+        assertEquals("other.example", grouped.keyOf("other.example"))
+
+        assertFailsWith<IllegalArgumentException> {
+            ServerConfig.fromEnv(mapOf(key, "OPENTV_PROVIDER_HOST_GROUPS" to "panel.example"))
+        }
+    }
+
+    @Test
     fun legacyConnectionVariableHasActionableFailure() {
         val error = assertFailsWith<IllegalArgumentException> {
             ServerConfig.fromEnv(mapOf("OPENTV_REMUX_CONNECTIONS" to "2"))

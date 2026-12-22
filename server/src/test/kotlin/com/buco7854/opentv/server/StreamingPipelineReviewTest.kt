@@ -377,7 +377,27 @@ class StreamingPipelineReviewTest {
     }
 
     @Test
+    fun `shorter read ahead on rapid restarts respects ffmpeg support and normal startup`() {
+        fun support(version: String) = FfmpegSupport(MediaProcessRunner {
+            MemoryProcess("ffmpeg version $version\n".toByteArray())
+        })
+        val builder = RemuxCommandBuilder({ "OpenTV" }, "libx264", "veryfast", support("n8.1.4"))
+        fun burst(rapid: Boolean, duration: Double = 5.0): String {
+            val session = remuxSession(java.nio.file.Path.of("."), duration)
+            val command = builder.build(session, 1, rapidRestart = rapid)
+            return command[command.indexOf("-readrate_initial_burst") + 1]
+        }
+        assertEquals("30", burst(false))
+        assertEquals("10", burst(true))
+        assertEquals("18", burst(true, duration = 19.5))
+        assertEquals("30", burst(true, duration = 62.5))
+        assertEquals(listOf("-readrate", "1.5"), support("5.1").readrateArgs(10))
+        assertTrue(support("4.4").readrateArgs(10).isEmpty())
+    }
+
+    @Test
     fun `a stale fragment request cannot stop the replacement process after seeking`() = testApplication {
+        val http = ServerHttp()
         val connections = ProviderConnections()
         val processes = CopyOnWriteArrayList<LatchingProcess>()
         val runner = MediaProcessRunner { request ->
@@ -397,7 +417,7 @@ class StreamingPipelineReviewTest {
                 }
             }
         }
-        val remux = RemuxService(ServerHttp(), connections, processRunner = runner)
+        val remux = RemuxService(http, connections, processRunner = runner)
         try {
             val result = remux.start(
                 "https://provider.example/movie.mkv", 0, MediaCapabilities.BROWSER, false, 1, "viewer", emptySet(),
@@ -416,6 +436,9 @@ class StreamingPipelineReviewTest {
                 }
                 previous.await()
                 assertEquals(jumps.size + 1, processes.size)
+                val sample = http.traffic.snapshot(connections)
+                assertEquals(processes.size.toLong(), sample.remuxStarts)
+                assertEquals(jumps.size.toLong(), sample.remuxRestarts)
                 assertTrue(processes.dropLast(1).all { it.destroyed })
                 assertTrue(processes.last().isAlive)
             }
@@ -1346,7 +1369,7 @@ class StreamingPipelineReviewTest {
             }
         }
 
-    private fun remuxSession(root: java.nio.file.Path) = RemuxSession(
+    private fun remuxSession(root: java.nio.file.Path, duration: Double = 5.0) = RemuxSession(
         id = "id",
         dir = root,
         url = "file:///movie.mkv",
@@ -1354,7 +1377,7 @@ class StreamingPipelineReviewTest {
         shareKey = "viewer",
         connectionLimit = 1,
         audioIndex = 0,
-        durationSec = 5.0,
+        durationSec = duration,
         segLenSec = 2.5,
         starts = listOf(0.0, 2.5),
         timeshift = false,

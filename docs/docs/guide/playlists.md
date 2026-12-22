@@ -14,7 +14,9 @@ Fill in:
 - **Server**: the host and port, for example `http://example.com:8080`.
 - **Username** and **Password**: your account credentials. These fields support your password manager.
 
-A full refresh of an Xtream account costs only a handful of requests, so it stays gentle on your provider.
+An Xtream catalog refresh normally makes six panel requests for the categories and listings of Live, Movies and Series. Guide updates, account checks and details such as episodes are separate requests.
+
+Opening Browse uses the saved catalog. In playlist management, schedule the catalog and guide independently every 6, 12, 24 or 48 hours, or switch either off. Both default to 04:00 and 16:00 on the server clock for hosted playlists or the device clock for local Android playlists. Background jobs may run later, for example during playback.
 
 :::tip
 If login fails with an HTTP 404, double check the server address and port. Some panels also reject unknown apps. You can change the request User-Agent under [Settings](/guide/settings#network).

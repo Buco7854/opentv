@@ -482,6 +482,15 @@ absent from the initial bundle.
   in the media services.
 - Live playback, remuxing, and downloads share one provider-connection budget.
   Interactive streams may evict downloads, never another viewer.
+  `OPENTV_PROVIDER_HOST_GROUPS` groups usage only. Both clients use
+  `Playlist.ownsXtreamStream` for the exact subscription match before applying
+  a panel limit. Never infer provider aliases from credentials.
+- `ProviderTraffic` observes response buffers in the server HTTP client. Keep
+  FFmpeg and ffprobe traffic outside those totals. The admin snapshot counts
+  remote remux launches, restarts and relay reconnect attempts separately.
+- Solo web remux seeks combine rapid jumps in `seekBurst.ts`. Preserve the
+  pending target for relative jumps and cancel it when the source changes.
+  Room playback and sequential catch-up keep their own seek semantics.
 - Android workers receive dependencies through `DownloadWorkerFactory`.
 - Android repositories use `DownloadScheduler`, not WorkManager statics.
 - `HubDownloadCoordinator` lives with the Android download application layer because it

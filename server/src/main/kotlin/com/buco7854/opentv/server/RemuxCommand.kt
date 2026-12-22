@@ -15,7 +15,7 @@ internal class RemuxCommandBuilder(
     private val x264Preset: String,
     private val ffmpeg: FfmpegSupport,
 ) {
-    fun build(session: RemuxSession, startNumber: Int): List<String> = buildList {
+    fun build(session: RemuxSession, startNumber: Int, rapidRestart: Boolean = false): List<String> = buildList {
         addAll(listOf("ffmpeg", "-nostdin", "-y", "-loglevel", "error"))
         if (session.url.startsWith("http")) {
             addAll(
@@ -25,9 +25,21 @@ internal class RemuxCommandBuilder(
                 )
             )
         }
-        // Read a little ahead of playback (input side) to bound disk and not hold the provider
-        // connection far past what's watched; the initial burst fills hls.js's buffer at startup.
-        if (!session.timeshift) addAll(ffmpeg.readrateArgs)
+        // Keep the full startup cushion on ordinary playback. While skipping around,
+        // allow several fragments at full speed before pacing the input again.
+        if (!session.timeshift) {
+            val burst = when {
+                !rapidRestart -> 30
+                session.transcodeVideo -> 9
+                else -> {
+                    // Copying can only cut at the next keyframe. Leave enough
+                    // headroom to close the first fragment even on long GOPs.
+                    val window = session.segmentWindow(startNumber)
+                    ceil(window.endInclusive - window.start + 1).toInt().coerceIn(10, 30)
+                }
+            }
+            addAll(ffmpeg.readrateArgs(burst))
+        }
         addAll(seekArgs(session, startNumber))
         if (!session.transcodeVideo) addAll(listOf("-fflags", "+genpts"))
         addAll(listOf("-i", session.url, "-map", "0:v:0", "-map", "0:${session.audio.index}"))

@@ -1,7 +1,7 @@
 import {
   ErrorOverrides, GENERIC, errorMessage as sharedErrorMessage, reportError as sharedReportError,
 } from '../errors';
-import { AdminPlaylist, AdminUser } from './api';
+import { AdminPlaylist, AdminUser, ProviderTraffic } from './api';
 import { adminLocale, adminText as c } from './copy';
 import type { AdminTextKey } from './copy';
 
@@ -46,6 +46,32 @@ export const bytes = (value: number) => {
     : Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
   return `${(value / 1024 ** unit).toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 };
+
+export const count = (value: number) =>
+  new Intl.NumberFormat(adminLocale(), { maximumFractionDigits: value < 10 ? 1 : 0 }).format(value);
+
+/** Whole seconds under two minutes, whole minutes beyond. */
+export const duration = (ms: number) => {
+  const minutes = ms >= 120_000;
+  return new Intl.NumberFormat(adminLocale(), {
+    style: 'unit', unit: minutes ? 'minute' : 'second', unitDisplay: 'long',
+  }).format(Math.max(1, Math.round(ms / (minutes ? 60_000 : 1_000))));
+};
+
+export interface TrafficRates { elapsedMs: number; requestsPerMinute: number; bytesPerSecond: number }
+
+/**
+ * Averages between two samples of the same counter epoch. A server restart (new
+ * `sinceMs`), an out-of-order sample or a decreasing counter yields no rate.
+ */
+export function trafficRates(previous: ProviderTraffic | null, current: ProviderTraffic): TrafficRates | null {
+  if (!previous || previous.sinceMs !== current.sinceMs) return null;
+  const elapsedMs = current.sampledAtMs - previous.sampledAtMs;
+  const requests = current.httpRequests - previous.httpRequests;
+  const received = current.httpBytes - previous.httpBytes;
+  if (elapsedMs <= 0 || requests < 0 || received < 0) return null;
+  return { elapsedMs, requestsPerMinute: requests * 60_000 / elapsedMs, bytesPerSecond: received * 1_000 / elapsedMs };
+}
 
 /**
  * Administration says it in its own words: these codes all arrive while managing someone

@@ -16,6 +16,7 @@ import { browserApiHttp } from '../api/http';
 import { GuideSheet } from '../components/GuideSheet';
 import { IconBtn, toast } from '../components/Primitives';
 import { errorMessage } from '../errors';
+import { createSeekBurst } from './seekBurst';
 import { useSessionReporter } from './useSessionReporter';
 import { useWatchTogether, WatchTogetherSheet } from './WatchTogether';
 import { t } from '../i18n';
@@ -535,7 +536,7 @@ function LeasedPlayerSurface({
     if (remux.ref.current) {
       // Switching audio re-requests the playlist muxed with that track, reopened at
       // the current position.
-      remux.start(index, videoRef.current!.currentTime);
+      remux.start(index, pendingSeekRef.current ?? videoRef.current!.currentTime);
       return;
     }
     if (hlsRef.current) { hlsRef.current.audioTrack = index; return; }
@@ -571,6 +572,8 @@ function LeasedPlayerSurface({
 
   // hls.js (remux) and native players both seek in place; the whole file is addressable.
   const fullDuration = remux.session?.duration ?? status.time.duration;
+  const [seekBurst] = useState(createSeekBurst);
+  const batchSeeks = providerBacked && !!remux.session && !catchup && !wt.inRoom;
   const seekTo = useCallback((target: number) => {
     const video = videoRef.current;
     if (!video || !Number.isFinite(target)) return;
@@ -580,8 +583,10 @@ function LeasedPlayerSurface({
     const clamped = Math.max(0, duration > 0 ? Math.min(duration, target) : target);
     if (pendingSeekRef.current === clamped) return;
     holdSeek(clamped);
-    video.currentTime = clamped;
-  }, [fullDuration, holdSeek]);
+    const apply = () => { video.currentTime = clamped; };
+    if (batchSeeks) seekBurst.request(apply);
+    else apply();
+  }, [batchSeeks, fullDuration, holdSeek, seekBurst]);
 
   const seekBy = useCallback((delta: number) => {
     // Start from the held target if any, else media time: a seek still buffering
@@ -636,15 +641,18 @@ function LeasedPlayerSurface({
 
   // ---- derived playback view ----
 
-  useEffect(() => { holdSeek(null); }, [sourceKey, activeSourceKey, status.error, holdSeek]);
+  useEffect(() => {
+    holdSeek(null);
+    return seekBurst.cancel;
+  }, [sourceKey, activeSourceKey, status.error, holdSeek, batchSeeks, seekBurst]);
   // Release the held seek target once media reaches it (within ~1.5s).
   useEffect(() => {
-    if (pendingSeek == null) return;
+    if (pendingSeek == null || seekBurst.pending) return;
     const position = status.time.position;
     if (isFinite(position) && Math.abs(position - pendingSeek) < 1.5) {
       holdSeek(null);
     }
-  }, [status.time.position, pendingSeek, holdSeek]);
+  }, [status.time.position, pendingSeek, holdSeek, seekBurst]);
   // Time updates can continue indefinitely after a browser snaps to a nearby
   // keyframe. Only another seek should extend the deadline.
   useEffect(() => {

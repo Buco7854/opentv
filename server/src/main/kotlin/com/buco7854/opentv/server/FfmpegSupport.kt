@@ -20,16 +20,15 @@ internal class FfmpegSupport(
 
     /** `-readrate` (ffmpeg 5.0) and its initial burst (6.1) throttle the read; on older
      *  ffmpeg they're an unknown-option error, so gate them by version. */
-    val readrateArgs: List<String>
-        get() {
-            val (major, minor) = detect().version
-            return when {
-                major > 6 || (major == 6 && minor >= 1) ->
-                    listOf("-readrate", "1.5", "-readrate_initial_burst", "30")
-                major >= 5 -> listOf("-readrate", "1.5")
-                else -> emptyList()
-            }
+    fun readrateArgs(burstSeconds: Int): List<String> {
+        val (major, minor) = detect().version
+        return when {
+            major > 6 || (major == 6 && minor >= 1) ->
+                listOf("-readrate", "1.5", "-readrate_initial_burst", burstSeconds.toString())
+            major >= 5 -> listOf("-readrate", "1.5")
+            else -> emptyList()
         }
+    }
 
     private fun detect(): Detection {
         detection?.let { if (it.available || clock.nowMs() - it.atMs < RECHECK_MS) return it }

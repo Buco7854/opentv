@@ -43,6 +43,7 @@ import java.util.zip.GZIPInputStream
  * User-Agent is tunable because many IPTV panels reject unknown agents.
  */
 class ServerHttp {
+    internal val traffic = ProviderTraffic()
 
     companion object {
         const val DEFAULT_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
@@ -77,7 +78,7 @@ class ServerHttp {
     /** :core's plain-GET port (Xtream API, metadata lookups). */
     val fetcher: HttpFetcher = HttpFetcher { url ->
         withContext(Dispatchers.IO) {
-            val response = client.send(request(url).build(), HttpResponse.BodyHandlers.ofString())
+            val response = client.send(request(url).build(), traffic.observe(HttpResponse.BodyHandlers.ofString()))
             if (response.statusCode() !in 200..299) throw IOException("HTTP ${response.statusCode()}")
             response.body()
         }
@@ -123,7 +124,7 @@ class ServerHttp {
 
     internal suspend fun sendStreaming(request: HttpRequest): HttpResponse<InputStream> =
         suspendCancellableCoroutine { continuation ->
-            val future = client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
+            val future = client.sendAsync(request, traffic.observe(HttpResponse.BodyHandlers.ofInputStream()))
             continuation.invokeOnCancellation {
                 future.cancel(true)
                 if (future.isDone && !future.isCancelled && !future.isCompletedExceptionally) {

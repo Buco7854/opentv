@@ -8,18 +8,19 @@ import { AdminUser, adminApi } from './api';
 import type { AdminTextKey } from './copy';
 import { adminText as c } from './copy';
 import { useAdminSection } from './AdminShared';
-import { DownloadsPanel, OidcPanel, TemplatePanel } from './AdminPanels';
+import { DownloadsPanel, OidcPanel, TemplatePanel, TrafficPanel } from './AdminPanels';
 import { canProvisionLocalAccounts } from './localAccounts';
 import { CreateUserDialog, UserDetail, UsersPanel } from './UserManagement';
 import './admin.css';
 
-type Section = 'users' | 'template' | 'oidc' | 'downloads';
+type Section = 'users' | 'template' | 'oidc' | 'downloads' | 'traffic';
 
 const SECTIONS: { id: Section; label: AdminTextKey }[] = [
   { id: 'users', label: 'users' },
   { id: 'template', label: 'defaultPlaylists' },
   { id: 'oidc', label: 'pendingSso' },
   { id: 'downloads', label: 'sharedDownloads' },
+  { id: 'traffic', label: 'providerTraffic' },
 ];
 
 export function AdminScreen() {
@@ -35,6 +36,7 @@ export function AdminScreen() {
   const template = useAdminSection(adminApi.playlistTemplate, section === 'template');
   const pending = useAdminSection(adminApi.pendingOidc, section === 'oidc');
   const downloads = useAdminSection(adminApi.downloads, section === 'downloads');
+  const traffic = useAdminSection(adminApi.providerTraffic, section === 'traffic');
   const [createOpen, setCreateOpen] = useState(false);
   const openUserId = section === 'users' ? search.get('user') : null;
   const setOpenUserId = (id: string | null, replace = false) => {
@@ -66,6 +68,7 @@ export function AdminScreen() {
     template: { title: c('defaultPlaylists'), help: c('templateSummary'), reload: template.reload },
     oidc: { title: c('pendingSso'), help: c('oidcHelp'), reload: pending.reload },
     downloads: { title: c('sharedDownloads'), help: c('downloadsHelp'), reload: downloads.reload },
+    traffic: { title: c('providerTraffic'), help: c('trafficHelp'), reload: traffic.reload },
   }[section];
 
   return (
@@ -136,6 +139,7 @@ export function AdminScreen() {
             {section === 'downloads' && (
               <DownloadsPanel downloads={downloads} users={users.data ?? []} />
             )}
+            {section === 'traffic' && <TrafficPanel traffic={traffic} />}
           </div>
         </div>
       </div>

@@ -11,6 +11,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.buco7854.opentv.core.model.DownloadStatus
+import com.buco7854.opentv.core.xtream.ownsXtreamStream
 import com.buco7854.opentv.data.net.executeCancellable
 import com.buco7854.opentv.diag.ErrorLog
 import com.buco7854.opentv.hub.HubCapacityException
@@ -71,25 +72,24 @@ class DownloadWorker(
     /** Transfer slots this download may share, and whether it must yield to playback (no slot reserved). */
     private class GateConfig(val limit: Int, val yieldToPlayback: Boolean)
 
-    /** Connection budget: auto mode reads the provider's max_connections and reserves one slot for playback. */
-    private suspend fun resolveGate(host: String?): GateConfig {
+    /**
+     * Connection budget: auto mode reads the provider's max_connections and reserves one slot for
+     * playback. The allowance comes only from the playlist whose exact Xtream subscription
+     * (origin, base path and credentials) issued [url]; another account on the same host, or the
+     * same login on another host, is a different allowance and falls back to the conservative gate.
+     */
+    private suspend fun resolveGate(url: String): GateConfig {
         val preference = dependencies.settings.first().downloadLimit
         if (preference > 0) return GateConfig(limit = preference, yieldToPlayback = true)
-        if (host != null) {
-            val playlist = dependencies.playlists.getAll().firstOrNull {
-                it.xtreamBase?.toHttpUrlOrNull()?.host == host
-            }
-            if (playlist != null) {
-                // Served from the 60s cache when fresh.
-                val info = dependencies.accountInfo(playlist)
-                if (info != null && info.maxConnections > 0) {
-                    // Single-connection account: yield to playback, else the panel kills one stream.
-                    return GateConfig(
-                        limit = maxOf(1, info.maxConnections - 1),
-                        yieldToPlayback = info.maxConnections <= 1,
-                    )
-                }
-            }
+        val playlist = dependencies.playlists.getAll().firstOrNull { it.ownsXtreamStream(url) }
+        // Served from the 60s cache when fresh.
+        val info = playlist?.let { dependencies.accountInfo(it) }
+        if (info != null && info.maxConnections > 0) {
+            // Single-connection account: yield to playback, else the panel kills one stream.
+            return GateConfig(
+                limit = maxOf(1, info.maxConnections - 1),
+                yieldToPlayback = info.maxConnections <= 1,
+            )
         }
         // Unknown provider: be conservative.
         return GateConfig(limit = 1, yieldToPlayback = true)
@@ -142,7 +142,7 @@ class DownloadWorker(
             )
         }
 
-        val gate = if (isHubPull) null else resolveGate(host)
+        val gate = if (isHubPull) null else resolveGate(item.url)
 
         // Without a reserved slot, don't download from a provider the player is streaming from.
         if (gate?.yieldToPlayback == true && host != null && dependencies.activePlaybackHost.value == host) {

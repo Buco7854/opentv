@@ -66,6 +66,25 @@ export interface AdminDownload {
   downloadedBytes: number;
 }
 
+/**
+ * Server-wide provider traffic. The two `active*` values are reserved provider slots right
+ * now; every other count is cumulative since `sinceMs` and restarts with the server.
+ */
+export interface ProviderTraffic {
+  sinceMs: number;
+  sampledAtMs: number;
+  activeStreams: number;
+  activeDownloads: number;
+  /** Provider HTTP made by the server itself; FFmpeg/ffprobe, metadata and posters excluded. */
+  httpRequests: number;
+  httpBytes: number;
+  /** Remote FFmpeg launches for VOD and catch-up, restarts included. */
+  remuxStarts: number;
+  /** The subset of `remuxStarts` caused by a seek or a retry. */
+  remuxRestarts: number;
+  relayReconnects: number;
+}
+
 export interface AdminPlaylist {
   id: number;
   name: string;
@@ -134,4 +153,6 @@ export const adminApi = {
       `/admin/downloads/blobs/${encodeURIComponent(blobId)}`,
       { method: 'DELETE' },
     ),
+
+  providerTraffic: () => j<ProviderTraffic>('/admin/provider-traffic'),
 };

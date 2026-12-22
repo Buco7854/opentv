@@ -56,6 +56,8 @@ internal class RemuxSession(
     // Keep progress scans and pruning consistent with the currently installed run.
     val fragmentLock = Any()
     val firstFragmentRequestNs = AtomicLong()
+    // Accessed only under the remux launch lock.
+    var lastLaunchNs: Long? = null
     val firstLaunchStartedNs = AtomicLong()
     val firstLaunchFinishedNs = AtomicLong()
     val firstInitReadyNs = AtomicLong()

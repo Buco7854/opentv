@@ -72,6 +72,7 @@ const MIRRORS: ReadonlyArray<readonly [string, string]> = [
   ['DownloadDto', 'Download'],
   ['AdminDownloadDto', 'AdminDownload'],
   ['AdminBlobCancellationDto', 'AdminBlobCancellation'],
+  ['ProviderTrafficDto', 'ProviderTraffic'],
   ['GroupCountDto', 'GroupCount'],
   ['SeriesGroupDto', 'SeriesGroup'],
   ['XtreamSeriesDto', 'XtreamSeries'],

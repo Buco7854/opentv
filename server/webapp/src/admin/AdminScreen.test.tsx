@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/http';
-import { AdminUser, adminApi } from './api';
+import { AdminUser, adminApi, ProviderTraffic } from './api';
 import { AdminScreen } from './AdminScreen';
-import { errorMessage as adminErrorMessage } from './format';
+import { errorMessage as adminErrorMessage, trafficRates } from './format';
 
 const capabilities = vi.fn();
 vi.mock('../auth/AuthProvider', () => ({
@@ -37,6 +37,7 @@ vi.mock('./api', () => ({
     revokeSession: vi.fn(),
     deleteProgress: vi.fn(),
     cancelDownloadBlob: vi.fn(),
+    providerTraffic: vi.fn(),
   },
 }));
 
@@ -54,6 +55,18 @@ const signedInAccount: AdminUser = {
   lastLoginAtMs: 2,
 };
 
+const trafficSample: ProviderTraffic = {
+  sinceMs: Date.UTC(2026, 11, 20, 8),
+  sampledAtMs: Date.UTC(2026, 11, 22, 8),
+  activeStreams: 3,
+  activeDownloads: 1,
+  httpRequests: 1_200,
+  httpBytes: 5 * 1024 ** 3,
+  remuxStarts: 14,
+  remuxRestarts: 2,
+  relayReconnects: 5,
+};
+
 const settled = async () => { await act(async () => {}); };
 function RouteMarker() {
   const { pathname, search } = useLocation();
@@ -69,6 +82,7 @@ describe('AdminScreen', () => {
     vi.mocked(adminApi.playlistTemplate).mockReset().mockResolvedValue({ playlistIds: [] });
     vi.mocked(adminApi.pendingOidc).mockReset().mockResolvedValue([]);
     vi.mocked(adminApi.downloads).mockReset().mockResolvedValue([]);
+    vi.mocked(adminApi.providerTraffic).mockReset().mockResolvedValue(trafficSample);
     vi.mocked(adminApi.updateUser).mockReset().mockResolvedValue(signedInAccount);
     vi.mocked(adminApi.sessions).mockReset().mockResolvedValue([]);
     vi.mocked(adminApi.progress).mockReset().mockResolvedValue([]);
@@ -323,6 +337,7 @@ describe('AdminScreen', () => {
     expect(adminApi.playlistTemplate).not.toHaveBeenCalled();
     expect(adminApi.pendingOidc).not.toHaveBeenCalled();
     expect(adminApi.downloads).not.toHaveBeenCalled();
+    expect(adminApi.providerTraffic).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('link', { name: 'Shared downloads' }));
     await settled();
@@ -428,5 +443,57 @@ describe('AdminScreen', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Users' }));
     await settled();
     expect((screen.getByPlaceholderText('Search users') as HTMLInputElement).value).toBe('root');
+  });
+
+  it('shows provider traffic by scope and derives rates only from refreshes the administrator asks for', async () => {
+    renderAdmin('/admin?section=traffic');
+    await settled();
+    expect(screen.getByRole('link', { name: 'Provider traffic' }).getAttribute('aria-current')).toBe('page');
+    expect(adminApi.providerTraffic).toHaveBeenCalledTimes(1);
+    const stat = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!.textContent;
+    expect(stat('Streams')).toContain('3');
+    expect(stat('Downloads')).toContain('1');
+    expect(stat('Requests')).toContain('1,200');
+    expect(stat('Received')).toContain('5.0 GB');
+    expect(stat('FFmpeg launches')).toContain('2 after a seek or retry');
+    expect(stat('Live relay reconnects')).toContain('5');
+    expect(screen.getByText(/excludes FFmpeg and ffprobe reads, third-party metadata and posters/)).toBeTruthy();
+    expect(screen.getByText('Refresh again to see rates.')).toBeTruthy();
+
+    vi.mocked(adminApi.providerTraffic).mockResolvedValueOnce({
+      ...trafficSample,
+      sampledAtMs: trafficSample.sampledAtMs + 60_000,
+      httpRequests: trafficSample.httpRequests + 30,
+      httpBytes: trafficSample.httpBytes + 6_144_000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await settled();
+    expect(adminApi.providerTraffic).toHaveBeenCalledTimes(2);
+    expect(stat('Requests')).toContain('30 per minute');
+    expect(stat('Received')).toContain('100.0 KB/s');
+    expect(screen.getByText('Average rates over 60 seconds, between your last two samples.')).toBeTruthy();
+  });
+
+  it('keeps the last traffic sample when a refresh fails and retries in place', async () => {
+    renderAdmin('/admin?section=traffic');
+    await settled();
+    vi.mocked(adminApi.providerTraffic).mockRejectedValueOnce(new ApiError('offline', 500, 'internal_error'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await settled();
+    expect(screen.getByText('Streams')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settled();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(adminApi.providerTraffic).toHaveBeenCalledTimes(3);
+  });
+
+  it('computes no traffic rate across a server restart or a counter that went backwards', () => {
+    const later = { ...trafficSample, sampledAtMs: trafficSample.sampledAtMs + 1_000 };
+    expect(trafficRates(null, later)).toBeNull();
+    expect(trafficRates(trafficSample, { ...later, sinceMs: later.sinceMs + 1 })).toBeNull();
+    expect(trafficRates(trafficSample, { ...later, httpBytes: 0 })).toBeNull();
+    expect(trafficRates(later, trafficSample)).toBeNull();
+    expect(trafficRates(trafficSample, { ...later, httpRequests: later.httpRequests + 2 }))
+      .toEqual({ elapsedMs: 1_000, requestsPerMinute: 120, bytesPerSecond: 0 });
   });
 });

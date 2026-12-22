@@ -50,7 +50,7 @@ const engineUrl = (url: string, hlsVariant: boolean) => (hlsVariant ? hlsVariant
 // hls.js cancels a download on a forward jump but can leave a rewind waiting
 // on a distant fragment. Video can already be playing from its buffer while
 // the single subtitle loader is still waiting for the old position.
-function followHlsSeeks(video: HTMLVideoElement, hls: Hls) {
+function followHlsSeeks(video: HTMLVideoElement, hls: Hls, remux: boolean) {
   let timer: ReturnType<typeof setTimeout>;
   let settled = false;
   const seek = () => {
@@ -73,7 +73,7 @@ function followHlsSeeks(video: HTMLVideoElement, hls: Hls) {
         }
       }
       hls.startLoad(target, true);
-    }, 150);
+    }, remux ? 85 : 150);
   };
   const finish = () => { settled = true; };
   video.addEventListener('seeking', seek);
@@ -388,11 +388,14 @@ export function usePlaybackEngine(opts: {
         lowLatencyMode: false,
         maxBufferLength: 30,
         maxMaxBufferLength: 30,
+        // Our remux playlists carry precise segment boundaries. Near the end
+        // of a fragment, avoid skipping ahead and waiting for gap recovery.
+        ...(session && { maxFragLookUpTolerance: 0.1 }),
         backBufferLength: session ? 120 : 90,
         manifestLoadingTimeOut: 20_000,
       });
       hlsRef.current = hls;
-      if (!live) cancelSeekCheck = followHlsSeeks(video, hls);
+      if (!live) cancelSeekCheck = followHlsSeeks(video, hls, !!session);
       // Keep the track 'hidden' (cues fire, browser draws nothing) so our overlay renders them.
       hls.subtitleDisplay = false;
       let mediaRecoveries = 0;

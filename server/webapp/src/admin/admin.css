@@ -119,6 +119,13 @@
   .admin-picks { @apply -mx-2 flex flex-col; }
   .admin-picks .panel-row .sub { @apply whitespace-normal; }
 
+  .admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .admin-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 16px; border-radius: 14px; background: var(--c-panel-hi); }
+  .admin-stat dt { color: var(--c-fg2); font: var(--type-label-medium); }
+  .admin-stat dd { font: var(--type-headline-medium); letter-spacing: -0.4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .admin-stat .admin-stat-detail { color: var(--c-fg2); font: var(--type-body-small); letter-spacing: 0; }
+  .admin-traffic-epoch { margin: 4px 4px -4px; }
+
   .admin-progress { @apply mt-3; }
   .admin-progress .times {
     @apply mt-1 flex justify-between tabular-nums text-on-surface-variant;
@@ -169,6 +176,9 @@
     .admin-danger-zone { padding: 20px 0; }
     .admin-row { flex-wrap: wrap; }
     .admin-row-action { margin-left: auto; }
+    .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .admin-stat { padding: 12px; }
+    .admin-stat dd { font: var(--type-headline-small); }
   }
   @container (max-width: 430px) {
     .admin-toolbar:lang(fr) { flex-wrap: wrap; }
@@ -179,5 +189,6 @@
     .admin-row-chevron { display: none; }
     .admin-toolbar { flex-wrap: wrap; }
     .admin-toolbar .search-wrap { flex-basis: 100%; }
+    .admin-stats { grid-template-columns: minmax(0, 1fr); }
   }
 }

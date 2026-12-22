@@ -1,6 +1,7 @@
 package com.buco7854.opentv.core.xtream
 
 import com.buco7854.opentv.core.catchup.Catchup
+import com.buco7854.opentv.core.model.Playlist
 import com.buco7854.opentv.core.net.HttpFetcher
 import com.buco7854.opentv.core.net.Urls
 import kotlinx.datetime.TimeZone
@@ -12,7 +13,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-class XtreamCredentials(val base: String, val user: String, val pass: String)
+data class XtreamCredentials(val base: String, val user: String, val pass: String) {
+    override fun toString() = "XtreamCredentials(redacted)"
+}
+
+internal fun Playlist.credentials(): XtreamCredentials? =
+    XtreamCredentials(xtreamBase ?: return null, xtreamUser ?: return null, xtreamPass ?: return null)
+
+/** Whether [url] belongs to this playlist's exact Xtream subscription ([Xtream.ownsStream]). */
+fun Playlist.ownsXtreamStream(url: String): Boolean =
+    credentials()?.let { Xtream.ownsStream(it, url) } ?: false
 
 /** Panel rejected the credentials (auth=0), distinct from a transport error so callers don't fall back to M3U. */
 class XtreamAuthException(message: String) : Exception(message)
@@ -128,6 +138,25 @@ object Xtream {
         }
         val url = Urls.parse(server) ?: return null
         return "${url.scheme}://${url.host}:${url.port}"
+    }
+
+    /**
+     * Whether [url] is one of [c]'s stream URLs: same scheme, host, port and base path, followed
+     * by this subscription's exact path credentials. Matching credentials on another address is
+     * never enough - an unrelated panel may issue the same login - and no name is resolved.
+     */
+    fun ownsStream(c: XtreamCredentials, url: String): Boolean {
+        val stream = Urls.parse(url) ?: return false
+        val panel = Urls.parse(c.base) ?: return false
+        if (stream.scheme != panel.scheme ||
+            !stream.host.equals(panel.host, ignoreCase = true) ||
+            stream.port != panel.port
+        ) return false
+        val prefix = panel.path.trimEnd('/')
+        val login = c.pathCredentials()
+        return listOf("live", "movie", "series", "timeshift").any { kind ->
+            stream.path.startsWith("$prefix/$kind/$login/")
+        }
     }
 
     fun detect(playlistUrl: String): XtreamCredentials? {
