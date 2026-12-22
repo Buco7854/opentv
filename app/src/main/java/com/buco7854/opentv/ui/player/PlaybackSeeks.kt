@@ -1,12 +1,13 @@
 package com.buco7854.opentv.ui.player
 
+import com.buco7854.opentv.core.repo.ResumeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Main-thread seek state for one player. The first jump starts immediately. While the
+ * Main-thread seek state for one player. Ordinary first jumps start immediately. While the
  * viewer is repeating a key or tapping the timeline, keep only the latest destination
  * so intermediate positions don't each tear down an in-flight segment and its cues.
  */
@@ -29,9 +30,11 @@ internal class PlaybackSeeks(
     fun request(positionMs: Long, durationMs: Long) {
         resumeMs = 0
         val target = positionMs.coerceIn(0, durationMs)
-        val first = trailing == null
+        // A transient jump into the credits can permanently mark the title watched
+        // on a progress tick, or pause ExoPlayer at EOF before a rewind arrives.
+        val immediate = trailing == null && ResumeRepository.progress(target, durationMs) != 1f
         trailing?.cancel()
-        pendingMs = if (first) null else target
+        pendingMs = if (immediate) null else target
         trailing = scope.launch {
             delay(150)
             trailing = null
@@ -39,7 +42,7 @@ internal class PlaybackSeeks(
             pendingMs = null
             seek(latest)
         }
-        if (first) seek(target)
+        if (immediate) seek(target)
     }
 
     /** A room sync, media replacement or replay owns the new timeline immediately. */

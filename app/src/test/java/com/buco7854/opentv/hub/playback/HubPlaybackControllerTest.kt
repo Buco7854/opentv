@@ -549,6 +549,60 @@ class HubPlaybackControllerTest {
     }
 
     @Test
+    fun cancelledStartStillEndsTheLeaseTheServerAdmitted() = runTest {
+        val createMayFinish = CompletableDeferred<Unit>()
+        val api = FakePlaybackApi().apply {
+            createGate = createMayFinish
+            endSuspendsBeforeRequest = true
+        }
+        val controller = controller(api)
+        val start = launch { controller.start("content-1", CAPABILITIES) }
+        runCurrent()
+
+        // Player exit or an episode switch cancels the owner while the request is in flight.
+        start.cancel()
+        createMayFinish.complete(Unit)
+        start.join()
+        runCurrent()
+
+        assertEquals(listOf("lease-1"), api.endedLeaseIds)
+        assertSame(HubPlaybackState.Preparing, controller.state.value)
+        advanceTimeBy(600_000)
+        runCurrent()
+        assertTrue(api.heartbeats.isEmpty())
+        assertEquals(0, api.refreshCalls)
+    }
+
+    @Test
+    fun cancellingARetryDuringStopStillReleasesTheDetachedLease() = runTest {
+        val api = FakePlaybackApi().apply { endSuspendsBeforeRequest = true }
+        val controller = controller(api)
+        controller.start("content-1", CAPABILITIES)
+        val stop = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { controller.stop() }
+        stop.cancel()
+        stop.join()
+        assertEquals(listOf("lease-1"), api.endedLeaseIds)
+    }
+
+    @Test
+    fun lateMediaFailuresAfterStopDoNotPublishTerminalState() = runTest {
+        val api = FakePlaybackApi()
+        val controller = controller(api)
+        controller.start("content-1", CAPABILITIES)
+        controller.startMedia()
+        val playing = controller.state.value
+        assertTrue(playing is HubPlaybackState.Playing)
+
+        controller.stop()
+        // The ended lease's media now answers 410/429; those stale results belong to no owner.
+        controller.onMediaRequestFailed(410)
+        controller.onMediaRequestFailed(429)
+
+        assertSame(playing, controller.state.value)
+        assertEquals(listOf("lease-1"), api.endedLeaseIds)
+    }
+
+    @Test
     fun stopIsSafeWhenServerAlreadyRemovedTheLease() = runTest {
         val api = FakePlaybackApi().apply {
             endFailure = HubGoneException("playback_revoked", "already gone")

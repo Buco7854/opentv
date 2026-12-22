@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 sealed interface HubPlaybackState {
@@ -321,9 +323,13 @@ class HubPlaybackController(
     }
 
     suspend fun stop() {
-        if (!stopped.compareAndSet(false, true)) return
+        // Under leaseLock, a concurrent start either sees the stop and ends its late lease, or has
+        // fully adopted it and started its runtime before that runtime is cancelled here.
+        if (!synchronized(leaseLock) { stopped.compareAndSet(false, true) }) return
         cancelRuntime()
-        releaseLease()
+        // Once detached, no later stop owns this cleanup. The API bounds the
+        // request even if navigation cancels a retry that initiated the stop.
+        withContext(NonCancellable) { releaseLease() }
     }
 
     suspend fun providerAtCapacity() {
@@ -331,13 +337,17 @@ class HubPlaybackController(
     }
 
     private suspend fun startLease(request: PlaybackCreateRequest): Boolean {
+        if (stopped.get() || !currentCoroutineContext().isActive) return false
         check(started.compareAndSet(false, true)) { "HubPlaybackController owns only one lease" }
         stateMutable.value = HubPlaybackState.Preparing
         catchup = request.mode == "catchup"
         try {
-            val created = api.createLease(request)
+            // The server can admit a lease after its owner was cancelled (player exit, episode
+            // switch). Learn its id regardless so it is ended now rather than reaped later.
+            val created = withContext(NonCancellable) { api.createLease(request) }
+            val ownerActive = currentCoroutineContext().isActive
             val endImmediately = synchronized(leaseLock) {
-                if (stopped.get()) {
+                if (stopped.get() || !ownerActive) {
                     true
                 } else {
                     lease = created
@@ -349,7 +359,7 @@ class HubPlaybackController(
                 }
             }
             if (endImmediately) {
-                ignoreCleanupFailure { api.endLease(created.id) }
+                withContext(NonCancellable) { ignoreCleanupFailure { api.endLease(created.id) } }
                 return false
             }
             return true
@@ -516,8 +526,11 @@ class HubPlaybackController(
     }
 
     private suspend fun becomeTerminal(terminal: HubPlaybackState) {
-        if (stateMutable.value.isTerminal()) return
-        stateMutable.value = terminal
+        // A late media or control failure cannot replace a stopped or terminal session.
+        synchronized(leaseLock) {
+            if (isTerminalOrStopped()) return
+            stateMutable.value = terminal
+        }
         cancelRuntime()
         releaseLease()
     }
@@ -531,17 +544,10 @@ class HubPlaybackController(
         socket?.stop()
     }
 
-    private suspend fun fail(error: Throwable) {
-        stateMutable.value = HubPlaybackState.Failed(error)
-        cancelRuntime()
-        releaseLease()
-    }
+    private suspend fun fail(error: Throwable) = becomeTerminal(HubPlaybackState.Failed(error))
 
-    private suspend fun atCapacity(retryAfterMs: Long?) {
-        stateMutable.value = HubPlaybackState.AtCapacity(retryAfterMs)
-        cancelRuntime()
-        releaseLease()
-    }
+    private suspend fun atCapacity(retryAfterMs: Long?) =
+        becomeTerminal(HubPlaybackState.AtCapacity(retryAfterMs))
 
     private suspend fun releaseLease() {
         val id = synchronized(leaseLock) { lease?.id } ?: return
@@ -558,13 +564,7 @@ class HubPlaybackController(
         }
     }
 
-    private fun isTerminalOrStopped(): Boolean =
-        stopped.get() ||
-            stateMutable.value is HubPlaybackState.Revoked ||
-            stateMutable.value is HubPlaybackState.SignedOut ||
-            stateMutable.value is HubPlaybackState.DuplicatePlayback ||
-            stateMutable.value is HubPlaybackState.AtCapacity ||
-            stateMutable.value is HubPlaybackState.Failed
+    private fun isTerminalOrStopped(): Boolean = stopped.get() || stateMutable.value.isTerminal()
 
     private suspend fun ignoreCleanupFailure(block: suspend () -> Unit) {
         try {
@@ -572,7 +572,7 @@ class HubPlaybackController(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
-            Unit
+            // Best effort for a superseded media read or lease.
         }
     }
 

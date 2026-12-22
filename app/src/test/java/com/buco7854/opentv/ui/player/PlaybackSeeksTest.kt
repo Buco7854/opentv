@@ -44,6 +44,43 @@ class PlaybackSeeksTest {
     }
 
     @Test
+    fun jumpingToTheEndThenRewindingDoesNotFinishPlayback() = runTest {
+        val jumps = mutableListOf<Long>()
+        val seeks = PlaybackSeeks(this, 0, jumps::add)
+        seeks.request(125_000, 120_000)
+        assertEquals(120_000L, seeks.pendingMs)
+        advanceTimeBy(80)
+        seeks.request(requireNotNull(seeks.pendingMs) - 30_000, 120_000)
+        advanceUntilIdle()
+        assertEquals(listOf(90_000L), jumps)
+    }
+
+    @Test
+    fun transientCreditsSeekNeverReachesThePositionSavedByPeriodicProgress() = runTest {
+        val jumps = mutableListOf<Long>()
+        val seeks = PlaybackSeeks(this, 0, jumps::add)
+        seeks.request(580_000, 600_000)
+        advanceTimeBy(80)
+        seeks.request(90_000, 600_000)
+        advanceUntilIdle()
+        assertEquals(listOf(90_000L), jumps)
+    }
+
+    @Test
+    fun intentionalSeekToEndStillCompletesOnce() = runTest {
+        val jumps = mutableListOf<Long>()
+        val seeks = PlaybackSeeks(this, 0, jumps::add)
+        repeat(12) {
+            seeks.request(120_000, 120_000)
+            advanceTimeBy(40)
+        }
+        assertTrue(jumps.isEmpty())
+        advanceUntilIdle()
+        assertEquals(listOf(120_000L), jumps)
+        assertNull(seeks.pendingMs)
+    }
+
+    @Test
     fun explicitJumpAndThenRoomOrMediaReplacementSupersedeOldWork() = runTest {
         val jumps = mutableListOf<Long>()
         val seeks = PlaybackSeeks(this, 73_000, jumps::add)

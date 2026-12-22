@@ -73,6 +73,7 @@ internal enum class PlayerProblem {
 internal data class PlayerMediaSource(
     val url: String,
     val startPositionMs: Long? = null,
+    val leaseId: String? = null,
 )
 
 internal data class HubAudioTracks(
@@ -546,9 +547,11 @@ internal class PlayerViewModel(
                             }
                             _problem.value = null
                             val current = _playbackSource.value
-                            if (current?.url != state.target) {
+                            val leaseId = hubPlayback.selfId
+                            if (current?.url != state.target || current.leaseId != leaseId) {
                                 _playbackSource.value = PlayerMediaSource(
                                     url = state.target,
+                                    leaseId = leaseId,
                                     startPositionMs = if (current == null) {
                                         null
                                     } else if (target.live) {
@@ -669,9 +672,12 @@ internal class PlayerViewModel(
         )
     }
 
-    fun onMediaRequestFailed(statusCode: Int): Boolean {
+    fun onMediaRequestFailed(leaseId: String?, statusCode: Int): Boolean {
         val playback = hubPlayback ?: return false
-        viewModelScope.launch { playback.onMediaRequestFailed(statusCode) }
+        // The retiring ExoPlayer can still report errors after a retry took the slot.
+        viewModelScope.launch {
+            if (leaseId != null && leaseId == playback.selfId) playback.onMediaRequestFailed(statusCode)
+        }
         // Reporting a 404 keeps the lease heartbeat alive, but repeatedly
         // preparing the same missing media item would be an infinite retry loop.
         return false
@@ -698,7 +704,7 @@ internal class PlayerViewModel(
 
     fun retryHubPlayback() {
         val playback = hubPlayback ?: return
-        if (closed.get()) return
+        if (closed.get() || _problem.value == null) return
         _problem.value = null
         _playbackSource.value = null
         viewModelScope.launch {
@@ -790,7 +796,7 @@ internal class PlayerViewModel(
         EpisodeTargets()
     }
 
-    fun currentGrant(): String? = hubPlayback?.currentGrant()
+    fun currentGrant(leaseId: String): String? = hubPlayback?.currentGrant(leaseId)
 
     fun closePlayer() {
         val playback = hubPlayback ?: return

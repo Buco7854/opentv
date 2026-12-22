@@ -268,14 +268,14 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun `failed hub preparation can be retried`() = runTest(dispatcher) {
+    fun `double tap on retry starts just one replacement lease`() = runTest(dispatcher) {
         val playback = FakeHubPlayback()
         val viewModel = hubViewModel(playback)
         advanceUntilIdle()
         playback.mutableState.value = HubPlaybackState.Failed(IllegalStateException("offline"))
         advanceUntilIdle()
 
-        viewModel.retryHubPlayback()
+        repeat(2) { viewModel.retryHubPlayback() }
         advanceUntilIdle()
 
         assertNull(viewModel.problem.value)
@@ -291,11 +291,32 @@ class PlayerViewModelTest {
         val viewModel = hubViewModel(playback)
         advanceUntilIdle()
 
-        assertFalse(viewModel.onMediaRequestFailed(404))
+        assertFalse(viewModel.onMediaRequestFailed(playback.selfId, 404))
         advanceUntilIdle()
 
         assertEquals(listOf(404), playback.mediaFailures)
         assertEquals(0, playback.stopCalls)
+        assertNull(viewModel.problem.value)
+    }
+
+    @Test
+    fun `a late media error cannot revoke a replacement lease`() = runTest(dispatcher) {
+        val playback = FakeHubPlayback()
+        val viewModel = hubViewModel(playback)
+        advanceUntilIdle()
+        playback.mutableState.value = HubPlaybackState.Playing("https://hub.test/stream", true, "grant")
+        advanceUntilIdle()
+        val oldLease = requireNotNull(viewModel.playbackSource.value?.leaseId)
+        playback.mutableState.value = HubPlaybackState.Revoked
+        advanceUntilIdle()
+        viewModel.retryHubPlayback()
+        advanceUntilIdle()
+        playback.mutableState.value = HubPlaybackState.Playing("https://hub.test/stream", true, "next")
+        advanceUntilIdle()
+        assertEquals("replacement", viewModel.playbackSource.value?.leaseId)
+        viewModel.onMediaRequestFailed(oldLease, 410)
+        advanceUntilIdle()
+        assertTrue(playback.mediaFailures.isEmpty())
         assertNull(viewModel.problem.value)
     }
 
@@ -305,7 +326,7 @@ class PlayerViewModelTest {
         val viewModel = hubViewModel(playback)
         advanceUntilIdle()
 
-        assertFalse(viewModel.onMediaRequestFailed(409))
+        assertFalse(viewModel.onMediaRequestFailed(playback.selfId, 409))
         advanceUntilIdle()
 
         assertTrue(viewModel.watchTogetherState.value.duplicateRefused)
@@ -449,7 +470,7 @@ class PlayerViewModelTest {
         advanceUntilIdle()
 
         assertEquals(0, factoryCalls)
-        assertFalse(viewModel.onMediaRequestFailed(404))
+        assertFalse(viewModel.onMediaRequestFailed(null, 404))
         viewModel.closePlayer()
         advanceUntilIdle()
         assertEquals(0, playback.stopCalls)
@@ -523,7 +544,7 @@ class PlayerViewModelTest {
 
             assertEquals(listOf(1), playback.remuxRequests)
             assertEquals(
-                PlayerMediaSource("https://hub.test/remux-1.m3u8", 47_250),
+                PlayerMediaSource("https://hub.test/remux-1.m3u8", 47_250, "self"),
                 viewModel.playbackSource.value,
             )
             assertEquals(
@@ -573,7 +594,7 @@ class PlayerViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PlayerMediaSource("https://hub.test/remux-1.m3u8", 63_000),
+                PlayerMediaSource("https://hub.test/remux-1.m3u8", 63_000, "self"),
                 viewModel.playbackSource.value,
             )
         }
@@ -601,7 +622,7 @@ class PlayerViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PlayerMediaSource("https://hub.test/relay", C.TIME_UNSET),
+                PlayerMediaSource("https://hub.test/relay", C.TIME_UNSET, "self"),
                 viewModel.playbackSource.value,
             )
         }
@@ -695,7 +716,7 @@ class PlayerViewModelTest {
     private class FakeHubPlayback : HubPlayerPlayback {
         val mutableState = MutableStateFlow<HubPlaybackState>(HubPlaybackState.Preparing)
         override val state: StateFlow<HubPlaybackState> = mutableState
-        override val selfId: String = "self"
+        override var selfId: String = "self"
         private val mutableCommands = MutableSharedFlow<SessionCommandDto>(extraBufferCapacity = 8)
         override val commands = mutableCommands
         val mediaFailures = mutableListOf<Int>()
@@ -734,6 +755,7 @@ class PlayerViewModelTest {
         }
 
         override suspend fun retry(): Boolean {
+            selfId = "replacement"
             startupEvents += "lease"
             mutableState.value = HubPlaybackState.LeaseCreated
             return true
@@ -783,7 +805,7 @@ class PlayerViewModelTest {
 
         override fun updateSnapshot(snapshot: HubPlaybackSnapshot) = Unit
 
-        override fun currentGrant(): String? = "grant"
+        override fun currentGrant(leaseId: String): String? = "grant".takeIf { leaseId == selfId }
 
         override fun setLiveRoom(inRoom: Boolean): Boolean {
             liveRoomChanges += inRoom

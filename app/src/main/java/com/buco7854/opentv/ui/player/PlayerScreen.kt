@@ -180,17 +180,13 @@ fun PlayerScreen(
         return
     }
     val settings = settingsState ?: initial.settings
-    val dataSourceFactory = remember(target) {
-        if (target is PlayerTarget.LocalUrl) {
-            null
-        } else {
+    val leaseId = mediaSource.leaseId
+    val session = remember(target, initial, leaseId) {
+        val dataSourceFactory = leaseId?.let { id ->
             HubMediaDataSourceFactory(
                 defaultPlayerDataSourceFactory(context.applicationContext),
-                viewModel::currentGrant,
-            )
+            ) { viewModel.currentGrant(id) }
         }
-    }
-    val session = remember(target, initial) {
         PlayerSession(
             context = context.applicationContext,
             url = mediaSource.url,
@@ -203,7 +199,7 @@ fun PlayerScreen(
             choices = viewModel.playbackChoices,
             saveChoices = viewModel::savePlaybackChoices,
             dataSourceFactory = dataSourceFactory,
-            onMediaRequestFailed = viewModel::onMediaRequestFailed,
+            onMediaRequestFailed = { status -> viewModel.onMediaRequestFailed(leaseId, status) },
         )
     }
     DisposableEffect(session, viewModel) {

@@ -49,7 +49,7 @@ internal interface HubPlayerPlayback : WatchTogetherHub {
     suspend fun retry(): Boolean
     suspend fun onMediaRequestFailed(statusCode: Int)
     fun updateSnapshot(snapshot: HubPlaybackSnapshot)
-    fun currentGrant(): String?
+    fun currentGrant(leaseId: String): String?
     fun setLiveRoom(inRoom: Boolean): Boolean
     fun sharesLiveRoomRead(): Boolean
     fun stop()
@@ -86,7 +86,7 @@ internal class DefaultHubPlayerPlayback(
     private val lifecycle = Mutex()
     private val closed = AtomicBoolean(false)
     private val stopCompleted = CompletableDeferred<Unit>()
-    private var controller: HubPlaybackController? = null
+    @Volatile private var controller: HubPlaybackController? = null
     private var stateJob: Job? = null
     private var commandJob: Job? = null
     private var request: StartRequest? = null
@@ -114,9 +114,7 @@ internal class DefaultHubPlayerPlayback(
         lifecycle.withLock {
             if (closed.get()) return@withLock false
             val retryRequest = request ?: return@withLock false
-            controller?.stop()
-            stateJob?.cancel()
-            commandJob?.cancel()
+            detachLocked()
             startLocked(retryRequest)
         }
 
@@ -134,6 +132,7 @@ internal class DefaultHubPlayerPlayback(
         if (closed.get()) null else controller?.requestRemux(audioTrackIndex)
 
     override suspend fun onMediaRequestFailed(statusCode: Int) {
+        if (closed.get()) return
         controller?.onMediaRequestFailed(statusCode)
     }
 
@@ -141,7 +140,8 @@ internal class DefaultHubPlayerPlayback(
         this.snapshot.set(snapshot)
     }
 
-    override fun currentGrant(): String? = controller?.currentGrant()
+    override fun currentGrant(leaseId: String): String? =
+        controller?.takeIf { it.leaseId() == leaseId }?.currentGrant()
 
     override fun setLiveRoom(inRoom: Boolean): Boolean =
         controller?.setLiveRoom(inRoom) == true
@@ -199,13 +199,10 @@ internal class DefaultHubPlayerPlayback(
         if (!closed.compareAndSet(false, true)) return
         graph.applicationScope.launch {
             try {
-                lifecycle.withLock {
-                    stateJob?.cancel()
-                    stateJob = null
-                    commandJob?.cancel()
-                    commandJob = null
-                    controller?.stop()
-                }
+                // A start holds the lifecycle lock across lease creation. Stopping its controller
+                // first lets that start end the late lease itself instead of starting its runtime.
+                controller?.stop()
+                lifecycle.withLock { detachLocked() }
             } finally {
                 stopCompleted.complete(Unit)
             }
@@ -217,6 +214,17 @@ internal class DefaultHubPlayerPlayback(
         stopCompleted.await()
     }
 
+    /** Stops forwarding first, so nothing the outgoing controller reports reaches the owner. */
+    private suspend fun detachLocked() {
+        stateJob?.cancel()
+        stateJob = null
+        commandJob?.cancel()
+        commandJob = null
+        val previous = controller
+        controller = null
+        previous?.stop()
+    }
+
     private suspend fun startLocked(request: StartRequest): Boolean {
         if (closed.get()) return false
         mutableState.value = HubPlaybackState.Preparing
@@ -225,6 +233,7 @@ internal class DefaultHubPlayerPlayback(
             mutableState.value = HubPlaybackState.SignedOut
             return false
         }
+        if (closed.get()) return false
         val api = HubClientPlaybackApi(client, OkHttpTransport())
         val next = HubPlaybackController(
             api = api,
