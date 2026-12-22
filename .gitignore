@@ -21,6 +21,7 @@ keystore.properties
 
 # Docs site (Docusaurus)
 docs/node_modules/
+docs/vendor/**/node_modules/
 docs/build/
 docs/.docusaurus/
 

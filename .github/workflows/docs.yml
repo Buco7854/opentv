@@ -48,6 +48,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test dependency compatibility
+        run: npm run test:domutils
+
       - name: Build with Docusaurus
         run: npm run docs:build
 
