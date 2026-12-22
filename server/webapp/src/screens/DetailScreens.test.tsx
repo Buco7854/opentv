@@ -69,7 +69,10 @@ describe('episode rows', () => {
       <Routes><Route path="/xseries/:playlistId/:seriesId" element={<XtreamSeriesScreen />} /></Routes>
     </MemoryRouter>);
     expect(await screen.findByText(episode.name)).toBeTruthy();
-    expect(meta).toHaveBeenCalledOnce();
+    // React can paint the episodes before the cast effect starts. Keep its
+    // response pending and wait only for the request to be dispatched.
+    await waitFor(() => expect(meta).toHaveBeenCalledOnce());
+    expect(meta).toHaveBeenCalledWith('series', 'Show', expect.any(AbortSignal));
   });
 
   it('replays a programme by stable content id even if a refresh replaces the channel row', async () => {
