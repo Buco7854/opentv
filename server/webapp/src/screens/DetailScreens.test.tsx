@@ -51,7 +51,7 @@ describe('episode rows', () => {
       </PlayerNavigationProvider>
     </MemoryRouter>);
     expect(await screen.findByRole('button', { name: 'Play' })).toBeTruthy();
-    expect(summary).toHaveBeenCalledWith(1, '66', expect.any(AbortSignal));
+    await waitFor(() => expect(summary).toHaveBeenCalledExactlyOnceWith(1, '66', expect.any(AbortSignal)));
     expect(fullSeries).not.toHaveBeenCalled();
     view.unmount();
     expect(summary.mock.calls[0]![2].aborted).toBe(true);
@@ -71,8 +71,7 @@ describe('episode rows', () => {
     expect(await screen.findByText(episode.name)).toBeTruthy();
     // React can paint the episodes before the cast effect starts. Keep its
     // response pending and wait only for the request to be dispatched.
-    await waitFor(() => expect(meta).toHaveBeenCalledOnce());
-    expect(meta).toHaveBeenCalledWith('series', 'Show', expect.any(AbortSignal));
+    await waitFor(() => expect(meta).toHaveBeenCalledExactlyOnceWith('series', 'Show', expect.any(AbortSignal)));
   });
 
   it('replays a programme by stable content id even if a refresh replaces the channel row', async () => {
