@@ -58,6 +58,12 @@ internal fun Route.playlistRoutes(service: PlaylistApplicationService) = route("
                 ),
             )
         }
+        route("/schedule") {
+            get { call.respond(service.refreshState(call.actor, call.id())) }
+            put {
+                call.respond(service.updateSchedule(call.actor, call.id(), call.receive()))
+            }
+        }
         post("/clear-progress") {
             service.clearProgress(call.actor, call.id())
             call.respond(HttpStatusCode.NoContent)
@@ -130,6 +136,9 @@ internal fun Route.playlistRoutes(service: PlaylistApplicationService) = route("
         }
         get("/xseries/{seriesId}") {
             call.respond(service.xtreamSeriesDetail(call.actor, call.id(), call.providerId("seriesId")))
+        }
+        get("/xseries/{seriesId}/summary") {
+            call.respond(service.xtreamSeriesSummary(call.actor, call.id(), call.providerId("seriesId")))
         }
     }
 }

@@ -7,7 +7,7 @@ import {
 } from '../api';
 import { browserAccessToken } from '../api/http';
 import { BadgeRow, mediaTags } from '../components/Badges';
-import { CastMember, CastRow, castFromNames, decodeCast } from '../components/CastRow';
+import { CastRow, castFromNames, decodeCast } from '../components/CastRow';
 import { asyncFallback, EmptyState, FavoriteIcon, Pill } from '../components/Common';
 import { DownloadStateIcon } from '../components/DownloadStateIcon';
 import { Icon, kindIconName } from '../components/Icons';
@@ -277,7 +277,7 @@ export function SeriesDetailScreen() {
     `${playlistId}:${key}:${season}`,
   );
   const episodePage = episodes.data as EpisodePage | null;
-  const { data: meta } = useAsync(() => api.meta('series', key), [key]);
+  const { data: meta } = useAsync(signal => api.meta('series', key, signal), [key]);
   const { favoriteContentIds, toggleFavorite } = useFavorites(playlistId);
 
   const pending = asyncFallback({
@@ -326,45 +326,37 @@ export function SeriesDetailScreen() {
   );
 }
 
+export function useSeriesCast(title?: string | null, fallback?: string | null) {
+  const { data: metadata } = useAsync(
+    async signal => title ? api.meta('series', title, signal) : null, [title],
+  );
+  const cast = decodeCast(metadata?.castJson ?? null);
+  return cast.length ? cast : castFromNames(fallback ?? null);
+}
+
 export function EpisodeDetailScreen() {
   const channelId = useParams().channelId ?? '';
   const navigate = useNavigate();
   const { playChannel } = usePlayer();
   const progress = useWatchProgress();
 
-  const request = useAsync(async () => {
-    const ep = await api.channel(channelId);
-    // Xtream episodes key by series id; M3U episodes key by series title.
-    let seriesTitle: string | null = null;
-    let seriesCast: CastMember[] = [];
-    if (ep.seriesKey?.startsWith('xs:')) {
-      const detail = await api.xseries(ep.playlistId, ep.seriesKey.slice(3)).catch(() => null);
-      seriesTitle = detail?.series.name ?? null;
-      const seriesMeta = seriesTitle
-        ? await api.meta('series', seriesTitle).catch(() => null)
-        : null;
-      const enriched = decodeCast(seriesMeta?.castJson ?? null);
-      seriesCast = enriched.length > 0
-        ? enriched
-        : castFromNames(detail?.series.castNames ?? null);
-    } else {
-      seriesTitle = ep.seriesKey;
-      if (seriesTitle) {
-        const meta = await api.meta('series', seriesTitle).catch(() => null);
-        seriesCast = decodeCast(meta?.castJson ?? null);
-      }
-    }
-    let info: Metadata | null = null;
-    if (ep.description == null && ep.season != null && ep.episode != null && seriesTitle) {
-      info = await api.metaEpisode(seriesTitle, ep.season, ep.episode).catch(() => null);
-      if (info && !info.title && !info.overview && !info.posterUrl) info = null;
-    }
-    return { ep, seriesTitle, seriesCast, info };
-  }, [channelId]);
+  const request = useAsync(() => api.channel(channelId), [channelId]);
+  const ep = request.data;
+  const key = ep?.seriesKey;
+  const xtream = key?.startsWith('xs:');
+  const { data: series } = useAsync(
+    async signal => ep && xtream ? api.xseriesSummary(ep.playlistId, key!.slice(3), signal) : null,
+    [ep?.playlistId, key],
+  );
+  const seriesTitle = xtream ? series?.name : key;
+  const seriesCast = useSeriesCast(seriesTitle, series?.castNames);
+  const { data: info } = useAsync(async signal => {
+    if (!seriesTitle || ep?.description != null || ep?.season == null || ep.episode == null) return null;
+    const meta = await api.metaEpisode(seriesTitle, ep.season, ep.episode, signal);
+    return meta?.title || meta?.overview || meta?.posterUrl ? meta : null;
+  }, [seriesTitle, ep]);
 
-  const pending = asyncFallback(request);
-  if (pending) return <DetailShell onBack={() => navigate(-1)}>{pending}</DetailShell>;
-  const { ep, seriesTitle, seriesCast, info } = request.data!;
+  if (!ep) return <DetailShell onBack={() => navigate(-1)}>{asyncFallback(request)}</DetailShell>;
 
   const chips = [...new Set([
     episodeTag(ep),

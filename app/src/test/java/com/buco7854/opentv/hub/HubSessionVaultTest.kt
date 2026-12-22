@@ -158,6 +158,100 @@ class HubSessionVaultTest {
     }
 
     @Test
+    fun repeatedReadsDecryptAStoredSessionOnce() {
+        val prefs = FakePrefs()
+        val counting = CountingCipher()
+        // A fresh vault over persisted prefs is the cold-process case: nothing cached yet.
+        HubSessionVault(prefs, counting).store(1, "token-one")
+        val vault = HubSessionVault(prefs, counting)
+        vault.setForeground(true)
+
+        repeat(5) { assertEquals("token-one", vault.token(1)) }
+
+        assertEquals(1, counting.decrypts)
+        vault.setForeground(false)
+        assertEquals("token-one", vault.token(1))
+        vault.setForeground(true)
+        assertEquals("token-one", vault.token(1))
+        assertEquals(3, counting.decrypts)
+    }
+
+    @Test
+    fun aStoredTokenNeedsNoDecryptAndAReplacementIsReadBack() {
+        val counting = CountingCipher()
+        val vault = HubSessionVault(FakePrefs(), counting)
+        vault.setForeground(true)
+
+        vault.store(1, "old-session")
+        assertEquals("old-session", vault.token(1))
+        vault.store(1, "new-session")
+        assertEquals("new-session", vault.token(1))
+
+        assertEquals(0, counting.decrypts)
+    }
+
+    @Test
+    fun cachedPlaintextFollowsTheStoredBlob() {
+        val prefs = FakePrefs()
+        val counting = CountingCipher()
+        val vault = HubSessionVault(prefs, counting)
+        vault.setForeground(true)
+        vault.store(1, "first")
+        assertEquals("first", vault.token(1))
+
+        // Another writer of the same prefs (e.g. a second vault instance) replaced the blob.
+        HubSessionVault(prefs, counting).store(1, "second")
+        assertEquals("second", vault.token(1))
+
+        prefs.edit().remove("hub-token-1").apply()
+        assertNull(vault.token(1))
+    }
+
+    @Test
+    fun aDecryptFailureIsNotCachedAsSignedOut() {
+        val prefs = FakePrefs()
+        HubSessionVault(prefs, CountingCipher()).store(1, "session")
+        val flaky = CountingCipher(failuresBeforeSuccess = 1)
+        val vault = HubSessionVault(prefs, flaky)
+        vault.setForeground(true)
+
+        assertNull(vault.token(1))
+        assertEquals("session", vault.token(1))
+        assertEquals("session", vault.token(1))
+        assertEquals(2, flaky.decrypts)
+    }
+
+    @Test
+    fun clearAndPruneDropCachedPlaintext() {
+        val vault = HubSessionVault(FakePrefs(), CountingCipher())
+        vault.setForeground(true)
+        vault.store(1, "token-one")
+        vault.store(2, "token-two")
+
+        vault.clear(1)
+        vault.pruneMissingHubs(emptySet())
+
+        assertNull(vault.token(1))
+        assertNull(vault.token(2))
+    }
+
+    private class CountingCipher(private var failuresBeforeSuccess: Int = 0) : TokenCipher {
+        var decrypts = 0
+            private set
+
+        override fun encrypt(plain: ByteArray) = plain.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+
+        override fun decrypt(blob: ByteArray): ByteArray {
+            decrypts++
+            if (failuresBeforeSuccess > 0) {
+                failuresBeforeSuccess--
+                error("keystore busy")
+            }
+            return encrypt(blob)
+        }
+    }
+
+    @Test
     fun aClearedHubHasNoStoredSession() {
         vault.store(1, "token-one")
         assertTrue(vault.hasStoredSession(1))

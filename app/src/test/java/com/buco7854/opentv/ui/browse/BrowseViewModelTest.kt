@@ -1,6 +1,7 @@
 package com.buco7854.opentv.ui.browse
 
 import com.buco7854.opentv.core.model.ChannelKind
+import com.buco7854.opentv.hub.HubUnreachableException
 import com.buco7854.opentv.source.CatalogGroup
 import com.buco7854.opentv.source.CatalogItem
 import com.buco7854.opentv.source.CatalogLoadError
@@ -8,6 +9,7 @@ import com.buco7854.opentv.source.CatalogResult
 import com.buco7854.opentv.source.ContentRef
 import com.buco7854.opentv.source.Page
 import com.buco7854.opentv.source.SourceId
+import com.buco7854.opentv.source.SourceTraits
 import com.buco7854.opentv.ui.CatalogGatewayFake
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -403,6 +405,120 @@ class BrowseViewModelTest {
                 failure,
                 (viewModel.catalog.value.error as CatalogLoadError.Failed).cause,
             )
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `hub categories and a seeded listing do not wait for source traits`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val traits = CompletableDeferred<SourceTraits>()
+            val gateway = CatalogGatewayFake(SourceId.Hub(3, 9)).apply {
+                traitsBlock = { traits.await() }
+                groupsResult = CatalogResult.Success(listOf(CatalogGroup("Cinema", 2)))
+                channelPage = { _, _ -> CatalogResult.Success(Page(listOf(item(1)), total = 1)) }
+            }
+            val viewModel = BrowseViewModel(gateway.source, gateway, ChannelKind.MOVIE, "Cinema")
+            runCurrent()
+
+            // Traits are still in flight, yet categories, the listing and favourites answered.
+            assertEquals(1, gateway.traitsRequests)
+            assertEquals(listOf(CatalogGroup("Cinema", 2)), viewModel.catalog.value.groups)
+            assertEquals(listOf(item(1)), viewModel.catalog.value.items)
+            assertEquals(false, viewModel.catalog.value.loading)
+            assertEquals(2, viewModel.contentCounts.value[ChannelKind.MOVIE])
+
+            traits.complete(
+                gateway.sourceTraits.copy(contentCounts = mapOf(ChannelKind.MOVIE to 99, ChannelKind.LIVE to 4)),
+            )
+            advanceUntilIdle()
+            assertEquals(gateway.sourceTraits.hasGuide, viewModel.traits.value?.hasGuide)
+            // The category answer is fresher than the detail snapshot for the kind it counted.
+            assertEquals(2, viewModel.contentCounts.value[ChannelKind.MOVIE])
+            assertEquals(4, viewModel.contentCounts.value[ChannelKind.LIVE])
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `a route seed is applied before the first category request`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val gateway = CatalogGatewayFake(SourceId.Hub(3, 9))
+            BrowseViewModel(gateway.source, gateway, ChannelKind.MOVIE, null)
+            advanceUntilIdle()
+            assertEquals(listOf(ChannelKind.MOVIE), gateway.groupRequests)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `a series listing waits for traits to choose the panel series endpoint`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val traits = CompletableDeferred<SourceTraits>()
+            val gateway = CatalogGatewayFake(SourceId.Hub(3, 9)).apply {
+                traitsBlock = { traits.await() }
+                channelPage = { _, _ -> CatalogResult.Success(Page(listOf(item(1)), total = 1)) }
+            }
+            val viewModel = BrowseViewModel(gateway.source, gateway, ChannelKind.SERIES, "Drama")
+            runCurrent()
+            assertEquals(emptyList<String>(), gateway.seriesEndpoints)
+            assertEquals(true, viewModel.catalog.value.loading)
+
+            traits.complete(gateway.sourceTraits.copy(hasXtreamSeries = true))
+            advanceUntilIdle()
+            assertEquals(listOf("xtream"), gateway.seriesEndpoints)
+            assertEquals(listOf(item(1)), viewModel.catalog.value.items)
+            assertEquals(false, viewModel.catalog.value.loading)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `a failed traits request neither blocks browsing nor survives retry`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            var traitsFail = true
+            val gateway = CatalogGatewayFake(SourceId.Hub(3, 9)).apply {
+                traitsBlock = {
+                    if (traitsFail) throw HubUnreachableException("cold connection timed out")
+                    sourceTraits.copy(hasXtreamSeries = false)
+                }
+                groupsResult = CatalogResult.Success(listOf(CatalogGroup("Cinema", 1)))
+                channelPage = { _, _ -> CatalogResult.Success(Page(listOf(item(1)), total = 1)) }
+            }
+            val viewModel = BrowseViewModel(gateway.source, gateway)
+            advanceUntilIdle()
+
+            // Traits alone failing is not a catalog failure, and tab/category changes still load.
+            assertEquals(null, viewModel.catalog.value.error)
+            assertEquals(listOf(CatalogGroup("Cinema", 1)), viewModel.catalog.value.groups)
+            viewModel.selectContentKind(ChannelKind.MOVIE)
+            viewModel.selectGroup("Cinema")
+            advanceUntilIdle()
+            assertEquals(1, gateway.channelRequests.size)
+            assertEquals(listOf(item(1)), viewModel.catalog.value.items)
+
+            // The Series listing is the one view that needs traits; it reports their failure.
+            viewModel.selectContentKind(ChannelKind.SERIES)
+            viewModel.selectGroup("Drama")
+            advanceUntilIdle()
+            assertEquals(CatalogLoadError.Unreachable, viewModel.catalog.value.error)
+            assertEquals(emptyList<String>(), gateway.seriesEndpoints)
+
+            traitsFail = false
+            viewModel.retry()
+            advanceUntilIdle()
+            assertEquals(2, gateway.traitsRequests)
+            assertEquals(null, viewModel.catalog.value.error)
+            assertEquals(listOf("grouped"), gateway.seriesEndpoints)
+            assertEquals(listOf(item(1)), viewModel.catalog.value.items)
         } finally {
             Dispatchers.resetMain()
         }

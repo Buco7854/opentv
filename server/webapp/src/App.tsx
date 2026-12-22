@@ -11,6 +11,7 @@ import { Spinner } from './components/Primitives';
 import { localeStore, t } from './i18n';
 import { LibraryProvider, useLibrary } from './library';
 import { prefetchReachableScreens } from './prefetch';
+import { warmSignedInShell } from './shellWarmup';
 import { useScreenTransition } from './useScreenTransition';
 import { PlayerNavigationProvider } from './player/PlayerNavigation';
 import {
@@ -163,6 +164,9 @@ export function App() {
   // Remount on language change so plain t() calls re-render.
   const locale = useSyncExternalStore(localeStore.subscribe, localeStore.get);
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
+  // Runs after AuthProvider's first render, which has already installed an OIDC return token,
+  // and alongside its session check rather than after it.
+  useEffect(() => { warmSignedInShell(window.location.pathname); }, []);
   return (
     <BrowserRouter key={locale}>
       <AuthProvider>

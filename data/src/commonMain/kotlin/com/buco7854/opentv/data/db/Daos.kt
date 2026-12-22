@@ -36,6 +36,12 @@ interface PlaylistDao {
     @Update
     suspend fun update(p: PlaylistRow)
 
+    @Query("""
+        UPDATE playlists SET epgEtag = :etag, epgLastModified = :modified, epgLastRefreshedMs = :refreshed
+        WHERE id = :id AND epgUrl = :url
+    """)
+    suspend fun updateGuideState(id: Long, url: String, etag: String?, modified: String?, refreshed: Long): Int
+
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun delete(id: Long)
 }
@@ -50,6 +56,12 @@ interface ChannelDao {
 
     @Query("DELETE FROM channels WHERE playlistId = :playlistId AND kind = :kind")
     suspend fun deleteForPlaylistKind(playlistId: Long, kind: Int)
+
+    @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND kind IN (:kinds) AND id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun refreshPage(playlistId: Long, kinds: List<Int>, afterId: Long, limit: Int): List<ChannelRow>
+
+    @Query("DELETE FROM channels WHERE playlistId = :playlistId AND id IN (:ids)")
+    suspend fun deleteRows(playlistId: Long, ids: List<Long>)
 
     /** Delete [kinds] then insert [rows] in one transaction, so observers see one atomic swap. */
     @Transaction

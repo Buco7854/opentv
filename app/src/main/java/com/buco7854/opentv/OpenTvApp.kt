@@ -1,7 +1,9 @@
 package com.buco7854.opentv
 
 import android.app.Application
+import android.net.ConnectivityManager
 import androidx.work.Configuration
+import androidx.work.DelegatingWorkerFactory
 import androidx.work.WorkManager
 import com.buco7854.opentv.core.log.CoreLog
 import com.buco7854.opentv.core.repo.AccountInfoResult
@@ -10,6 +12,7 @@ import com.buco7854.opentv.core.repo.EpgRepository
 import com.buco7854.opentv.core.repo.FavoriteRepository
 import com.buco7854.opentv.core.repo.MetadataRepository
 import com.buco7854.opentv.core.repo.PlaylistRepository
+import com.buco7854.opentv.core.repo.RefreshBackoff
 import com.buco7854.opentv.core.repo.ResumeRepository
 import com.buco7854.opentv.core.repo.XtreamRepository
 import com.buco7854.opentv.core.storage.Storage
@@ -32,6 +35,11 @@ import com.buco7854.opentv.hub.HubApi
 import com.buco7854.opentv.hub.HubRegistry
 import com.buco7854.opentv.hub.HubSessionVault
 import com.buco7854.opentv.hub.PendingDeviceLinkStore
+import com.buco7854.opentv.maintenance.CatalogMaintenance
+import com.buco7854.opentv.maintenance.MaintenanceRefresher
+import com.buco7854.opentv.maintenance.MaintenanceScheduler
+import com.buco7854.opentv.maintenance.MaintenanceWorkerFactory
+import com.buco7854.opentv.maintenance.SharedPrefsLocalRefreshSettings
 import com.buco7854.opentv.playback.PlaybackMonitor
 import com.buco7854.opentv.source.AggregatedFavorites
 import com.buco7854.opentv.source.CatalogGateway
@@ -43,6 +51,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -71,6 +80,32 @@ class AppGraph(app: Application) : AutoCloseable {
     val epg = EpgRepository(storage, Http.conditionalFetcher)
     val xtream = XtreamRepository(storage, xtreamApi, epg, account, coreLog)
     val playerPrefs = PlayerPrefs(app)
+    val refreshSettings = SharedPrefsLocalRefreshSettings(
+        app.getSharedPreferences(SharedPrefsLocalRefreshSettings.PREFS_NAME, Application.MODE_PRIVATE),
+    )
+    /** Local-playlist maintenance; hub playlists are maintained by their server. */
+    val maintenance = CatalogMaintenance(
+        playlists = { storage.playlists.getAll() },
+        playlist = { storage.playlists.get(it) },
+        refresher = object : MaintenanceRefresher {
+            override suspend fun catalog(playlistId: Long, manual: Boolean) {
+                playlists.refresh(playlistId, force = manual, scheduled = !manual)
+            }
+
+            override suspend fun guide(playlistId: Long, manual: Boolean) {
+                epg.refresh(playlistId, force = manual, scheduled = !manual)
+            }
+        },
+        settings = refreshSettings,
+        backoff = RefreshBackoff(),
+        playbackActive = { PlaybackMonitor.activeHost.value != null },
+        // Unknown connectivity counts as metered, so Wi-Fi-only never spends mobile data.
+        networkMetered = {
+            app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
+        },
+        log = { context, error -> ErrorLog.log(context, error) },
+    )
+    val maintenanceScheduler = MaintenanceScheduler(app, maintenance)
     private val downloadScheduler = WorkManagerDownloadScheduler(app)
     val hubDownloadPreferences = HubDownloadPreferences(
         app.getSharedPreferences(HubDownloadPreferences.PREFS_NAME, Application.MODE_PRIVATE),
@@ -168,7 +203,10 @@ class OpenTvApp : Application(), Configuration.Provider {
             private set
     }
 
-    private val workerFactory = DownloadWorkerFactory { graph.downloadWorkerDependencies }
+    private val workerFactory = DelegatingWorkerFactory().apply {
+        addFactory(DownloadWorkerFactory { graph.downloadWorkerDependencies })
+        addFactory(MaintenanceWorkerFactory({ graph.maintenance }, { graph.maintenanceScheduler }))
+    }
 
     override val workManagerConfiguration: Configuration by lazy {
         Configuration.Builder()
@@ -193,6 +231,17 @@ class OpenTvApp : Application(), Configuration.Provider {
                 .distinctUntilChanged()
                 .collect { ua ->
                     Http.userAgent = ua.trim().ifBlank { Http.DEFAULT_USER_AGENT }
+                }
+        }
+        // Schedules follow the catalog and the saved choices; a browse screen never refreshes.
+        graph.applicationScope.launch {
+            var initial = true
+            combine(graph.storage.playlists.observeAll(), graph.refreshSettings.revision) { list, _ -> list }
+                .collect { list ->
+                    graph.refreshSettings.pruneMissing(list.mapTo(HashSet()) { it.id })
+                    runCatching { graph.maintenanceScheduler.reschedule(initial = initial) }
+                        .onSuccess { initial = false }
+                        .onFailure { ErrorLog.log("Schedule playlist maintenance", it) }
                 }
         }
         graph.applicationScope.launch {

@@ -11,12 +11,16 @@ import com.buco7854.opentv.core.model.Playlist
 import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.diag.ErrorLog
 import com.buco7854.opentv.hub.HubUnauthorizedException
+import com.buco7854.opentv.maintenance.LocalRefreshSettings
+import com.buco7854.opentv.maintenance.MaintenanceState
+import com.buco7854.opentv.maintenance.ManualRefreshResult
 import com.buco7854.opentv.source.CatalogItem
 import com.buco7854.opentv.source.SourceId
 import com.buco7854.opentv.source.catalogRead
 import com.buco7854.opentv.source.valueOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -311,19 +315,36 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Refresh one playlist's M3U list and EPG (not account status). */
+    /** Local maintenance status: which playlist refreshes now and which last failed. */
+    val maintenance: StateFlow<MaintenanceState> = graph.maintenance.state
+
+    fun refreshSettings(playlistId: Long): LocalRefreshSettings = graph.refreshSettings.get(playlistId)
+
+    /** Saving bumps the store revision; the application observer replans the background work. */
+    fun saveRefreshSettings(playlistId: Long, settings: LocalRefreshSettings) {
+        graph.refreshSettings.set(playlistId, settings)
+        _message.value = str(R.string.refresh_schedule_saved)
+    }
+
+    /**
+     * Refresh one playlist's list and guide now (not account status). The job runs in the
+     * application scope through the shared maintenance lock, so leaving this screen does not
+     * abandon it and it never overlaps a scheduled run.
+     */
     fun refresh(playlistId: Long) {
         viewModelScope.launch {
             _busy.value = true
             try {
-                graph.playlists.refresh(playlistId, force = true)
-                runCatching { graph.epg.refresh(playlistId, force = true) }
-                    .onFailure { it.rethrowCancellation(); ErrorLog.log("EPG refresh", it) }
-                _message.value = str(R.string.playlist_refreshed)
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                ErrorLog.log("Playlist refresh", e)
-                _message.value = str(R.string.playlist_refresh_failed, ErrorLog.describe(e))
+                val result = graph.applicationScope.async {
+                    graph.maintenance.refreshNow(playlistId).also { graph.maintenanceScheduler.reschedule() }
+                }.await()
+                _message.value = when (result) {
+                    ManualRefreshResult.Refreshed -> str(R.string.playlist_refreshed)
+                    ManualRefreshResult.RefreshedWithoutGuide -> str(R.string.playlist_refreshed_without_guide)
+                    is ManualRefreshResult.GuideFailed -> str(R.string.playlist_refreshed_guide_failed)
+                    is ManualRefreshResult.Failed ->
+                        str(R.string.playlist_refresh_failed, ErrorLog.describe(result.error))
+                }
             } finally {
                 _busy.value = false
             }

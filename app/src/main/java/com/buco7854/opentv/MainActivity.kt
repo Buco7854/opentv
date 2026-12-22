@@ -108,10 +108,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        OpenTvApp.graph.hubVault.setForeground(true)
         OpenTvApp.graph.downloads.setForeground(true)
     }
 
     override fun onStop() {
+        OpenTvApp.graph.hubVault.setForeground(false)
         OpenTvApp.graph.downloads.setForeground(false)
         super.onStop()
     }

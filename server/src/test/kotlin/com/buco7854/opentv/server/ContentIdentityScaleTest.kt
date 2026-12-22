@@ -17,6 +17,50 @@ import org.junit.Assume.assumeTrue
 
 class ContentIdentityScaleTest {
     @Test
+    fun repeatedProviderSnapshotKeepsUnchangedRowsAndIndexes() = runTest {
+        val size = System.getenv("OPENTV_REFRESH_BENCHMARK_ROWS")?.toIntOrNull() ?: 600
+        val dir = Files.createTempDirectory("opentv-refresh")
+        val persistence = createOpenTvServerStorage(dir.resolve("opentv.db").toString())
+        val storage = persistence.catalog
+        try {
+            val id = storage.playlists.insert(Playlist(name = "Catalog", url = null))
+            val service = ContentIdentityService(persistence.database, storage)
+            val kinds = listOf(ChannelKind.LIVE, ChannelKind.MOVIE, ChannelKind.SERIES)
+            val snapshot = List(size) { catalogChannel(id, it) }
+            val channels = storage.channels
+            suspend fun refresh(rows: List<Channel>) =
+                service.refreshPlaylist(id) { channels.refreshKinds(id, kinds, rows) }
+            assertEquals(true, refresh(snapshot))
+            val wholesale = measureTimeMillis {
+                service.refreshPlaylist(id) {
+                    channels.replaceKinds(id, kinds, snapshot)
+                    true
+                }
+            }
+            val before = channels.identityPage(id, 0, size)
+            val unchanged = measureTimeMillis { assertEquals(false, refresh(snapshot)) }
+            assertEquals(before, channels.identityPage(id, 0, size))
+            val updated = snapshot.dropLast(1).toMutableList()
+            updated[0] = snapshot.first().copy(name = "Renamed", url = "https://fixture.invalid/new")
+            val smallChange = measureTimeMillis { assertEquals(true, refresh(updated)) }
+            val after = channels.identityPage(id, 0, size)
+            assertEquals(before.drop(1).dropLast(1), after.dropLast(1))
+            assertEquals("Renamed", channels.search(id, "renamed").single().name)
+            assertEquals(false, refresh(updated))
+            val shifted = listOf(snapshot.last().copy(position = 0)) +
+                updated.mapIndexed { index, channel -> channel.copy(position = index + 1) }
+            val reorder = measureTimeMillis { assertEquals(true, refresh(shifted)) }
+            assertEquals(false, refresh(shifted))
+            assertEquals(1, channels.search(id, "renamed").single().position)
+            assertEquals(after, channels.identityPage(id, 0, size).dropLast(1))
+            println("CATALOG_REFRESH rows=$size wholesaleMs=$wholesale unchangedMs=$unchanged smallChangeMs=$smallChange reorderMs=$reorder")
+        } finally {
+            storage.close()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun reconciliationCatalogReadFanoutBenchmark() = runTest {
         val requestedRows = System.getenv("OPENTV_IDENTITY_READ_BENCHMARK_ROWS")?.toIntOrNull()
         assumeTrue(

@@ -152,6 +152,8 @@ object ServerBootstrap {
                 userDatabase,
                 downloads,
                 cleanup,
+                schedules = settings,
+                playbackBusy = { sessions.active().isNotEmpty() },
             ),
             library = LibraryApplicationService(
                 storage,
@@ -231,6 +233,7 @@ object ServerBootstrap {
                 userActivity.prune()
             }
             downloads.start()
+            apiServices.playlists.startScheduledMaintenance()
             return runtime
         } catch (error: Throwable) {
             runtime.close()

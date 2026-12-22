@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router';
 /** Route-based player navigation. Source tokens never enter browser history. */
 export interface PlayerNav {
   playChannel: (ref: ContentRef) => void;
-  playCatchup: (channelId: number, startMs: number, endMs: number) => void;
+  playCatchup: (contentId: string, startMs: number, endMs: number) => void;
   playDownload: (downloadId: string) => void;
 }
 

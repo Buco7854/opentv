@@ -70,6 +70,10 @@ class RoomStorage(
         override fun observe(id: Long): Flow<Playlist?> = db.playlistDao().observe(id).map { it?.toModel() }
         override suspend fun insert(playlist: Playlist): Long = db.playlistDao().insert(playlist.toRow())
         override suspend fun update(playlist: Playlist) = db.playlistDao().update(playlist.toRow())
+        override suspend fun updateGuideState(playlist: Playlist): Boolean = db.playlistDao().updateGuideState(
+            playlist.id, requireNotNull(playlist.epgUrl), playlist.epgEtag,
+            playlist.epgLastModified, playlist.epgLastRefreshedMs,
+        ) == 1
         override suspend fun delete(id: Long) = db.playlistDao().delete(id)
     }
 
@@ -109,6 +113,54 @@ class RoomStorage(
                     db.channelDao().replaceKinds(playlistId, kinds, rows)
                 }
             }
+        }
+
+        override suspend fun refreshKinds(playlistId: Long, kinds: List<Int>, channels: List<Channel>): Boolean {
+            if (kinds.isEmpty() && channels.isEmpty()) return false
+            val database = roomDatabase ?: return super.refreshKinds(playlistId, kinds, channels)
+            // Provider snapshots carry zero ids and dense positions. Compare complete rows,
+            // never just stream ids: a URL, title, credential or ordering change matters.
+            if (channels.withIndex().any { (index, row) -> row.position != index || row.id != 0L }) {
+                return super.refreshKinds(playlistId, kinds, channels)
+            }
+            val dao = db.channelDao()
+            val changed = database.useWriterConnection { connection ->
+                connection.immediateTransaction {
+                    // Bound old-row memory to one page. Only build a lookup on a mismatch:
+                    // one new movie at the head can shift the position of every other row.
+                    val retained = BooleanArray(channels.size)
+                    val byUrl by lazy { channels.associateBy { it.url } }
+                    val moves = mutableListOf<Pair<Long, Int>>()
+                    val remove = mutableListOf<Long>()
+                    var afterId = 0L
+                    var matches = 0
+                    do {
+                        val page = dao.refreshPage(playlistId, kinds, afterId, REFRESH_BATCH_SIZE)
+                        for (row in page) {
+                            val old = row.toModel().copy(id = 0)
+                            val candidate = channels.getOrNull(old.position)?.takeIf { it == old }
+                                ?: byUrl[old.url]?.takeIf { it == old.copy(position = it.position) }
+                            if (candidate != null && !retained[candidate.position]) {
+                                retained[candidate.position] = true
+                                if (candidate.position != old.position) moves.add(row.id to candidate.position)
+                                matches++
+                            } else {
+                                remove.add(row.id)
+                                if (remove.size > REFRESH_BATCH_SIZE) return@immediateTransaction null
+                            }
+                            afterId = row.id
+                        }
+                    } while (page.size == REFRESH_BATCH_SIZE)
+                    if (channels.size - matches > REFRESH_BATCH_SIZE) return@immediateTransaction null
+                    if (remove.isNotEmpty()) dao.deleteRows(playlistId, remove)
+                    if (moves.isNotEmpty()) connection.moveChannels(moves)
+                    if (matches < channels.size) {
+                        dao.insertAll(channels.filterIndexed { index, _ -> !retained[index] }.map { it.toRow() })
+                    }
+                    remove.isNotEmpty() || moves.isNotEmpty() || matches < channels.size
+                }
+            }
+            return changed ?: super.refreshKinds(playlistId, kinds, channels)
         }
         override suspend fun count(playlistId: Long, kind: Int): Int = db.channelDao().count(playlistId, kind)
 
@@ -548,17 +600,41 @@ private suspend fun <R> RoomDatabase.withSearchIndexesRebuilt(
     block: suspend () -> R,
 ): R = useWriterConnection { connection ->
     connection.immediateTransaction {
-        val triggerSql = connection.readTriggerSql(triggerNames)
-        triggerNames.forEach { name ->
-            connection.execute("DROP TRIGGER ${name.quotedIdentifier()}")
+        connection.withTriggersPaused(triggerNames) {
+            val result = block()
+            searchTables.forEach { table ->
+                connection.execute("INSERT INTO $table($table) VALUES('rebuild')")
+            }
+            result
         }
-        val result = block()
-        searchTables.forEach { table ->
-            connection.execute("INSERT INTO $table($table) VALUES('rebuild')")
-        }
-        triggerSql.forEach { connection.execute(it) }
-        result
     }
+}
+
+// Position is not indexed by either FTS table. Keep the primary keys and avoid
+// deleting and re-indexing every title when a provider reorders its list.
+private suspend fun PooledConnection.moveChannels(moves: List<Pair<Long, Int>>) {
+    withTriggersPaused(CHANNEL_SEARCH_TRIGGER_NAMES.filter { it.endsWith("_au") }) {
+        usePrepared("UPDATE channels SET position = ? WHERE id = ?") { statement ->
+            for ((id, position) in moves) {
+                statement.bindLong(1, position.toLong())
+                statement.bindLong(2, id)
+                statement.step()
+                statement.reset()
+            }
+        }
+    }
+}
+
+/** Call only inside a writer transaction. A failure rolls back the DDL with the data. */
+private suspend fun <R> PooledConnection.withTriggersPaused(
+    names: List<String>,
+    block: suspend () -> R,
+): R {
+    val definitions = readTriggerSql(names)
+    names.forEach { execute("DROP TRIGGER ${it.quotedIdentifier()}") }
+    val result = block()
+    definitions.forEach { execute(it) }
+    return result
 }
 
 private suspend fun PooledConnection.readTriggerSql(names: List<String>): List<String> {
@@ -584,6 +660,7 @@ private suspend fun PooledConnection.execute(sql: String) =
 
 private fun String.quotedIdentifier(): String = "\"${replace("\"", "\"\"")}\""
 
+private const val REFRESH_BATCH_SIZE = 512
 private val CHANNEL_SEARCH_TABLES = listOf("channels_fts", "channels_words_fts")
 private val CHANNEL_SEARCH_TRIGGER_NAMES = listOf(
     "opentv_channels_fts_ai",

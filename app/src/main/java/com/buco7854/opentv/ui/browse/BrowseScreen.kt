@@ -116,7 +116,10 @@ fun BrowseScreen(
     onOpenXtreamSeries: (CatalogItem) -> Unit,
     onSignIn: () -> Unit,
 ) {
-    val viewModel = sourceViewModel(sourceId, ::BrowseViewModel)
+    // The route seed reaches the VM before its first request; a retained VM ignores it.
+    val viewModel = sourceViewModel(sourceId) { app, source ->
+        BrowseViewModel(app, source, initialTab, initialGroup)
+    }
 
     // Seed the VM once so returning from player/detail keeps position.
     LaunchedEffect(Unit) { viewModel.seedFromRoute(initialTab, initialGroup) }

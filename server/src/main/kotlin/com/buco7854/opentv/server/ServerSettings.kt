@@ -1,5 +1,6 @@
 package com.buco7854.opentv.server
 
+import com.buco7854.opentv.core.repo.RefreshSchedule
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -15,13 +16,22 @@ import kotlin.io.path.exists
 class ServerSettings(
     private val dataDir: Path,
     val pageSize: Int,
-) {
+) : PlaylistScheduleStore {
+    @Serializable
+    private data class Schedule(
+        val intervalHours: Int,
+        val guideIntervalHours: Int,
+        val preferredHour: Int,
+    )
+
     @Serializable
     private data class Document(
         val version: Int = 1,
         val userAgent: String = "",
         val downloadConcurrency: Int = 1,
         val streamKey: String,
+        /** Per-playlist maintenance; absent means the shared default schedule. */
+        val refreshSchedules: Map<Long, Schedule> = emptyMap(),
     )
 
     private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
@@ -51,6 +61,32 @@ class ServerSettings(
 
     val streamKey: String
         get() = synchronized(lock) { document.streamKey }
+
+    override fun refreshSchedule(playlistId: Long): RefreshSchedule =
+        synchronized(lock) { document.refreshSchedules[playlistId] }
+            ?.let {
+                // A hand-edited file must not stop the server: fall back to the default.
+                runCatching {
+                    validRefreshSchedule(it.intervalHours, it.guideIntervalHours, it.preferredHour)
+                }.getOrNull()
+            }
+            ?: RefreshSchedule()
+
+    override fun setRefreshSchedule(playlistId: Long, schedule: RefreshSchedule) = update {
+        copy(
+            refreshSchedules = refreshSchedules + (
+                playlistId to Schedule(
+                    schedule.intervalHours,
+                    schedule.guideIntervalHours,
+                    schedule.preferredHour,
+                )
+            ),
+        )
+    }
+
+    override fun removeRefreshSchedule(playlistId: Long) = update {
+        copy(refreshSchedules = refreshSchedules - playlistId)
+    }
 
     private fun update(transform: Document.() -> Document) = synchronized(lock) {
         val next = document.transform()

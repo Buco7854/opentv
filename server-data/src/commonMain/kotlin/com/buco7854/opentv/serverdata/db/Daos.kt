@@ -357,6 +357,9 @@ interface ContentDao {
     @Update
     suspend fun update(row: ContentIdentityRow): Int
 
+    @Update(entity = ContentIdentityRow::class)
+    suspend fun rebind(rows: List<ContentBinding>): Int
+
     @Update
     suspend fun updateAll(rows: List<ContentIdentityRow>): Int
 
@@ -664,3 +667,12 @@ interface GuideMaintenanceDao {
     """)
     suspend fun deleteForPlaylistChunk(playlistId: Long, limit: Int): Int
 }
+
+
+/** Rebinding never changes the indexed provider fingerprint or the stable content id. */
+data class ContentBinding(
+    val contentId: String,
+    val currentChannelId: Long?,
+    val lastSeenAtMs: Long,
+    val retired: Boolean,
+)

@@ -30,12 +30,34 @@ class HubSessionVault(
     private val prefs: SharedPreferences,
     private val cipher: TokenCipher = KeystoreTokenCipher(),
 ) {
+    private class Decrypted(val blob: String, val token: String)
+
+    // Share Keystore work across foreground requests for exactly the stored ciphertext.
+    // Only synchronized vault methods access the map. The activity drops the reference
+    // without waiting for any Keystore operation, and background workers never refill it.
+    @Volatile private var decrypted: MutableMap<Long, Decrypted>? = null
+
+    fun setForeground(active: Boolean) {
+        decrypted = if (active) decrypted ?: HashMap() else null
+    }
+
     @Synchronized
     fun token(hubId: Long): String? {
-        val blob = prefs.getString(key(hubId), null) ?: return null
+        val blob = prefs.getString(key(hubId), null)
+        if (blob == null) {
+            decrypted?.remove(hubId)
+            return null
+        }
+        val cache = decrypted
+        cache?.get(hubId)?.takeIf { it.blob == blob }?.let { return it.token }
         return runCatching {
             cipher.decrypt(Base64.getDecoder().decode(blob)).decodeToString()
-        }.onFailure { ErrorLog.log("Hub session decrypt", it) }.getOrNull()
+        }.onSuccess { token ->
+            cache?.put(hubId, Decrypted(blob, token))
+        }.onFailure {
+            cache?.remove(hubId)
+            ErrorLog.log("Hub session decrypt", it)
+        }.getOrNull()
     }
 
     /**
@@ -56,15 +78,18 @@ class HubSessionVault(
     fun store(hubId: Long, token: String) {
         val blob = Base64.getEncoder().encodeToString(cipher.encrypt(token.encodeToByteArray()))
         prefs.edit().putString(key(hubId), blob).apply()
+        decrypted?.put(hubId, Decrypted(blob, token))
     }
 
     @Synchronized
     fun clear(hubId: Long) {
+        decrypted?.remove(hubId)
         prefs.edit().remove(key(hubId)).apply()
     }
 
     @Synchronized
     fun pruneMissingHubs(existingHubIds: Set<Long>) {
+        decrypted?.keys?.retainAll(existingHubIds)
         val staleKeys = prefs.all.keys.filter { storedKey ->
             storedKey.removePrefix(KEY_PREFIX)
                 .takeIf { storedKey.startsWith(KEY_PREFIX) }

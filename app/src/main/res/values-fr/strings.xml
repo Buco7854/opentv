@@ -124,8 +124,6 @@
     <string name="browse_kind_auto">Automatique (détection)</string>
     <string name="browse_category_auto_message">Catégorie repassée en automatique, appliqué à la prochaine actualisation</string>
     <string name="browse_category_updated_message">Catégorie mise à jour. Le regroupement des séries s\'affinera à la prochaine actualisation</string>
-    <string name="browse_playlist_refresh_failed">Échec de l\'actualisation de la playlist : %1$s</string>
-    <string name="browse_epg_refresh_failed">Échec de l\'actualisation de l\'EPG : %1$s</string>
 
     <!-- Guide -->
     <string name="guide_no_data">Aucune donnée de guide pour cette chaîne.</string>
@@ -493,4 +491,19 @@
     <string name="management_provider_account">Compte du fournisseur</string>
     <string name="management_playlist_actions">Gérer %1$s</string>
     <string name="management_server_unreachable">Impossible de joindre ce serveur.</string>
+    <string name="refresh_schedule_action">Planification des actualisations</string>
+    <string name="refresh_schedule_title">Actualisation · %1$s</string>
+    <string name="refresh_schedule_catalog">Playlist</string>
+    <string name="refresh_schedule_guide">Guide TV</string>
+    <string name="refresh_schedule_off">Désactivée</string>
+    <string name="refresh_schedule_every_hours">Toutes les %1$d h</string>
+    <string name="refresh_schedule_hour">Heure préférée</string>
+    <string name="refresh_schedule_earlier">Plus tôt</string>
+    <string name="refresh_schedule_later">Plus tard</string>
+    <string name="refresh_schedule_wifi_only">Wi-Fi uniquement</string>
+    <string name="refresh_schedule_wifi_only_hint">Les actualisations planifiées attendent un réseau non limité</string>
+    <string name="refresh_schedule_hint">Les actualisations s\'exécutent en arrière-plan, une à la fois, et attendent la fin de la lecture en cours. Ouvrir une playlist ne l\'actualise jamais.</string>
+    <string name="refresh_schedule_saved">Planification enregistrée</string>
+    <string name="refresh_status_running">Actualisation…</string>
+    <string name="refresh_status_failed">Échec de la dernière actualisation ; nouvel essai plus tard</string>
 </resources>

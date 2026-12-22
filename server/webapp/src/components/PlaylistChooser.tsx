@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   api, Playlist, PlaylistCapabilities, PlaylistDeleteEffect, PlaylistDeleteInfo, PlaylistEdit,
-  PlaylistEpgRefreshStatus, PlaylistOperation, PlaylistOperationCapability, PlaylistOperationExecution,
-  PlaylistRefreshResult,
+  PlaylistOperation, PlaylistOperationCapability, PlaylistOperationExecution,
 } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from './Icons';
 import { PlaylistDialog } from './PlaylistDialog';
-import { ConfirmDialog, IconBtn, Menu, MenuOption, Dialog, toast } from './Primitives';
-import { reportError, reportErrorAs, reportSuccess } from '../errors';
+import { PlaylistMaintenanceDialog } from './PlaylistMaintenance';
+import { ConfirmDialog, IconBtn, Menu, MenuOption, Dialog } from './Primitives';
+import { reportError, reportSuccess } from '../errors';
 import { getLocale, t } from '../i18n';
 import { useLibrary } from '../library';
 import { prefs } from '../preferences';
@@ -26,18 +26,7 @@ export function playlistDeleteWarning(info: PlaylistDeleteInfo): string {
     : info.warning;
 }
 
-export function playlistRefreshNotice(result: PlaylistRefreshResult): {
-  message: string;
-  tone: 'success' | 'error';
-} {
-  if (result.epgStatus === PlaylistEpgRefreshStatus.FAILED) {
-    return { message: t('playlists.refreshedGuideFailed'), tone: 'error' };
-  }
-  if (result.epgStatus === PlaylistEpgRefreshStatus.NOT_CONFIGURED) {
-    return { message: t('playlists.refreshedNoGuide'), tone: 'success' };
-  }
-  return { message: t('playlists.refreshed'), tone: 'success' };
-}
+export { playlistRefreshNotice } from './PlaylistMaintenance';
 
 export function PlaylistChooser({ activeId, onClose, onChoose }: {
   activeId: number | null;
@@ -53,6 +42,7 @@ export function PlaylistChooser({ activeId, onClose, onChoose }: {
   const [dialog, setDialog] = useState<'add' | PlaylistEdit | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PlaylistDeleteInfo | null>(null);
   const [pendingClearProgress, setPendingClearProgress] = useState<Playlist | null>(null);
+  const [maintaining, setMaintaining] = useState<Playlist | null>(null);
   // Playlist whose actions menu is open, plus its anchor button.
   const [actionsFor, setActionsFor] = useState<{
     playlist: Playlist;
@@ -76,7 +66,7 @@ export function PlaylistChooser({ activeId, onClose, onChoose }: {
 
   return (
     <>
-      {!dialog && !pendingDelete && !pendingClearProgress && (
+      {!dialog && !pendingDelete && !pendingClearProgress && !maintaining && (
         <Dialog title={t('playlists.choose')} onDismiss={onClose} className="playlist-chooser" dismissible={!actionsFor}
           buttons={<button className="btn text" onClick={onClose}>{t('common.close')}</button>}>
           {admin && <button type="button" className="btn tonal playlist-add-action" onClick={() => setDialog('add')}>
@@ -161,18 +151,8 @@ export function PlaylistChooser({ activeId, onClose, onChoose }: {
         }
         const refresh = available(PlaylistOperation.REFRESH);
         if (refresh) {
-          options.push({ icon: 'refresh', label: t('playlists.refresh'), onSelect: async () => {
-            run(refresh, () => {
-              toast(t('playlists.refreshing'));
-              void api.refreshPlaylist(p.id, true).then((result) => {
-                const notice = playlistRefreshNotice(result);
-                toast(notice.message, { tone: notice.tone });
-                void reload();
-              }).catch((e: unknown) => {
-                reportErrorAs((message) => t('playlists.refreshFailed', { message }), e);
-              });
-            });
-          } });
+          options.push({ icon: 'refresh', label: admin ? t('playlists.maintenance') : t('playlists.refresh'),
+                         onSelect: () => run(refresh, () => setMaintaining(p)) });
         }
         const edit = available(PlaylistOperation.EDIT);
         if (edit) {
@@ -225,6 +205,14 @@ export function PlaylistChooser({ activeId, onClose, onChoose }: {
             }
           }}
           onDismiss={() => setPendingDelete(null)}
+        />
+      )}
+      {maintaining && (
+        <PlaylistMaintenanceDialog
+          playlist={maintaining}
+          canSchedule={admin}
+          onDismiss={() => setMaintaining(null)}
+          onRefreshed={() => void reload()}
         />
       )}
       {pendingClearProgress && (

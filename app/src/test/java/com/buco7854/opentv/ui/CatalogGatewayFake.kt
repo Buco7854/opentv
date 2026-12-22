@@ -29,7 +29,17 @@ internal class CatalogGatewayFake(
         isFileImport = false,
     ),
 ) : CatalogGateway {
-    override suspend fun traits(): SourceTraits = sourceTraits
+    var traitsBlock: suspend () -> SourceTraits = { sourceTraits }
+    var traitsRequests = 0
+
+    override suspend fun traits(): SourceTraits {
+        traitsRequests += 1
+        return traitsBlock()
+    }
+
+    /** Which series endpoint each Series listing page used: "xtream" or "grouped". */
+    val seriesEndpoints = mutableListOf<String>()
+    val groupRequests = mutableListOf<Int>()
 
     var groupsResult: CatalogResult<List<CatalogGroup>> =
         CatalogResult.Success(emptyList())
@@ -66,7 +76,10 @@ internal class CatalogGatewayFake(
         return categoryCorrectionResult
     }
 
-    override suspend fun groups(kind: Int) = groupsBlock(kind)
+    override suspend fun groups(kind: Int): CatalogResult<List<CatalogGroup>> {
+        groupRequests += kind
+        return groupsBlock(kind)
+    }
 
     override suspend fun channels(
         kind: Int,
@@ -84,14 +97,20 @@ internal class CatalogGatewayFake(
         offset: Int,
         limit: Int,
         filter: String,
-    ) = channels(2, group, offset, limit, filter)
+    ): CatalogResult<Page<CatalogItem>> {
+        seriesEndpoints += "grouped"
+        return channels(2, group, offset, limit, filter)
+    }
 
     override suspend fun xtreamSeries(
         category: String,
         offset: Int,
         limit: Int,
         filter: String,
-    ) = channels(2, category, offset, limit, filter)
+    ): CatalogResult<Page<CatalogItem>> {
+        seriesEndpoints += "xtream"
+        return channels(2, category, offset, limit, filter)
+    }
 
     override suspend fun episodes(
         seriesKey: String,

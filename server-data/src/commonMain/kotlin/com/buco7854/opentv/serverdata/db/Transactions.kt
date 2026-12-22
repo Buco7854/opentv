@@ -1,10 +1,15 @@
 package com.buco7854.opentv.serverdata.db
 
+import androidx.room.deferredTransaction
 import androidx.room.immediateTransaction
 import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import com.buco7854.opentv.data.withCatalogSearchIndexesRebuilt
 import kotlinx.coroutines.yield
+
+/** Keep catalog and activity queries on one committed WAL snapshot without acquiring the writer. */
+suspend fun <T> OpenTvServerDatabase.readCatalogSnapshot(read: suspend () -> T): T =
+    useReaderConnection { reader -> reader.deferredTransaction { read() } }
 
 data class GrantReplacement(
     val removed: Set<Long>,
@@ -97,11 +102,11 @@ suspend fun OpenTvServerDatabase.writeContentIdentityReconciliation(
     retireMissingBeforeMs: Long?,
     seriesLocators: List<ContentSeriesLocatorRow> = emptyList(),
 ) {
-    inserts.chunked(CONTENT_IDENTITY_WRITE_CHUNK_SIZE).forEach {
-        content().insertAll(it)
-    }
-    updates.chunked(CONTENT_IDENTITY_WRITE_CHUNK_SIZE).forEach {
-        content().updateAll(it)
+    // New UUID and fingerprint keys touch widely dispersed index pages. Group inserts
+    // to avoid logging the same pages dozens of times while the old WAL reader is open.
+    inserts.chunked(CONTENT_IDENTITY_INSERT_CHUNK_SIZE).forEach { content().insertAll(it) }
+    updates.chunked(CONTENT_IDENTITY_WRITE_CHUNK_SIZE).forEach { batch ->
+        content().rebind(batch.map { ContentBinding(it.contentId, it.currentChannelId, it.lastSeenAtMs, it.retired) })
     }
     writeContentSeriesLocators(seriesLocators)
     retireMissingBeforeMs?.let { content().retireNotSeen(playlistId, it) }
@@ -280,6 +285,7 @@ private suspend fun deleteGuideInChunks(delete: suspend () -> Int) {
     while (delete() == GUIDE_WRITE_CHUNK_SIZE) yield()
 }
 
+private const val CONTENT_IDENTITY_INSERT_CHUNK_SIZE = 10_000
 const val CONTENT_IDENTITY_WRITE_CHUNK_SIZE = 2_000
 const val CONTENT_SERIES_LOCATOR_WRITE_CHUNK_SIZE = 500
 const val GUIDE_WRITE_CHUNK_SIZE = 10_000

@@ -29,7 +29,7 @@ class EpgRepository(
     private val lastAttemptMs = HashMap<Long, Long>()
 
     /** Download and ingest the XMLTV guide: throttled, single-flight, conditional GET. */
-    suspend fun refresh(playlistId: Long, force: Boolean = false) {
+    suspend fun refresh(playlistId: Long, force: Boolean = false, scheduled: Boolean = false) {
         refreshMutex.withLock {
             val playlist = storage.playlists.get(playlistId) ?: return
             val epgUrl = playlist.epgUrl ?: return
@@ -38,7 +38,7 @@ class EpgRepository(
             if (force) {
                 if (now - lastAttempt < FORCED_MIN_INTERVAL_MS) return
             } else {
-                if (now - playlist.epgLastRefreshedMs < MIN_REFRESH_INTERVAL_MS) return
+                if (!scheduled && now - playlist.epgLastRefreshedMs < MIN_REFRESH_INTERVAL_MS) return
                 if (now - lastAttempt < FAILURE_RETRY_INTERVAL_MS) return
             }
             lastAttemptMs[playlistId] = now
@@ -46,26 +46,31 @@ class EpgRepository(
             // Only live channels need guide data.
             val wantedIds = storage.channels.distinctLiveTvgIds(playlistId).toHashSet()
             if (wantedIds.isEmpty()) {
-                storage.playlists.update(playlist.copy(epgLastRefreshedMs = now))
+                storage.playlists.updateGuideState(playlist.copy(epgLastRefreshedMs = now))
                 return
             }
 
             when (val result = fetcher.conditionalGet(epgUrl, playlist.epgEtag, playlist.epgLastModified)) {
                 is ConditionalFetch.NotModified -> {
-                    storage.playlists.update(playlist.copy(epgLastRefreshedMs = now))
+                    storage.playlists.updateGuideState(playlist.copy(epgLastRefreshedMs = now))
                 }
                 is ConditionalFetch.Success -> try {
                     result.body.readChars { source ->
-                        // Invalidate validators before mutating so a failed ingest forces a re-download.
-                        storage.playlists.update(playlist.copy(epgEtag = null, epgLastModified = null))
-                        // Replace future rows; keep past rows so catch-up history survives short files.
-                        storage.epg.deleteFrom(playlistId, now)
+                        // Keep the existing guide until the response contains usable rows.
+                        var started = false
                         XmltvParser.parse(
                             source = source,
                             wantedChannelIds = wantedIds,
                             windowStartMs = now - WINDOW_BACK_MS,
                             windowEndMs = now + WINDOW_AHEAD_MS,
                         ) { batch ->
+                            if (!started) {
+                                if (batch.isEmpty()) return@parse
+                                val pending = playlist.copy(epgEtag = null, epgLastModified = null)
+                                check(storage.playlists.updateGuideState(pending)) { "Guide source changed" }
+                                storage.epg.deleteFrom(playlistId, now)
+                                started = true
+                            }
                             storage.epg.insertAll(
                                 batch.map {
                                     Programme(
@@ -79,8 +84,9 @@ class EpgRepository(
                                 }
                             )
                         }
+                        check(started) { "No matching guide entries" }
                         storage.epg.prune(playlistId, now - WINDOW_BACK_MS)
-                        storage.playlists.update(
+                        storage.playlists.updateGuideState(
                             playlist.copy(
                                 epgEtag = result.etag,
                                 epgLastModified = result.lastModified,

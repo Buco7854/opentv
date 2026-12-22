@@ -6,7 +6,7 @@ import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   api, canShowGuide, Channel, ChannelKind, ChannelListItem, GroupCount, hasCatchup,
-  PlaylistOperation, PlaylistOperationExecution, PlaylistRefreshJobStatus, Programme,
+  PlaylistOperation, PlaylistOperationExecution, Programme,
 } from '../api';
 import { mediaTags } from '../components/Badges';
 import { asyncFallback, EmptyState } from '../components/Common';
@@ -18,11 +18,12 @@ import {
   Dialog, IconBtn, Pager, SearchField, ScreenHeader,
 } from '../components/Primitives';
 import { PosterGrid } from '../components/PosterGrid';
-import { reportError, reportErrorAs, reportSuccess } from '../errors';
+import { reportError, reportSuccess } from '../errors';
 import {
-  useAsync, useDownloads, useFavorites, useGuideIds, useNowAiring, usePaged, useServerPaged, useWatchProgress,
+  useAsync, useDownloads, useFavorites, useGuideIds, useNowAiring, usePaged, useResource, useServerPaged, useWatchProgress,
 } from '../hooks';
 import { t } from '../i18n';
+import { useLibrary } from '../library';
 import { starRating } from '../lib/format';
 import { prefs } from '../preferences';
 import { usePlayer } from '../player/PlayerNavigation';
@@ -38,16 +39,18 @@ export function BrowseScreen() {
   useEffect(() => { prefs.rememberBrowseKind(playlistId, tab); }, [playlistId, tab]);
   const group = search.get('g');
   const { playChannel, playCatchup } = usePlayer();
-  const { data: detail, reload: reloadDetail } = useAsync(() => api.playlistDetail(playlistId), [playlistId]);
+  const { playlists } = useLibrary();
+  const playlist = playlists?.find(item => item.id === playlistId);
+  const detailRequest = useResource(useCallback(() => api.playlistDetail(playlistId), [playlistId]));
+  const { reload: reloadDetail } = detailRequest;
+  const detail = detailRequest.data?.playlist.id === playlistId ? detailRequest.data : null;
   const { data: capabilities } = useAsync(
     () => api.playlistCapabilities(playlistId),
     [playlistId],
   );
   const operation = (name: PlaylistOperation) =>
     capabilities?.operations.find((capability) => capability.operation === name);
-  const refresh = operation(PlaylistOperation.REFRESH);
   const categoryCorrection = operation(PlaylistOperation.CORRECT_CATEGORY_TYPE);
-  const canRefreshInApp = refresh?.execution === PlaylistOperationExecution.IN_APP;
   const canCorrectCategoryInApp =
     categoryCorrection?.execution === PlaylistOperationExecution.IN_APP;
   const categoryCorrectionBrowserPath =
@@ -62,7 +65,9 @@ export function BrowseScreen() {
   const [guideChannel, setGuideChannel] = useState<ChannelListItem | null>(null);
   const [correctingGroup, setCorrectingGroup] = useState<string | null>(null);
 
-  const isXtreamNative = detail?.isXtreamNative ?? false;
+  // The route guard has already loaded the source mode. Series can start on the
+  // correct endpoint while counts are pending, even on a restored deep link.
+  const isXtreamNative = detail?.isXtreamNative ?? (playlist?.mode === 'xtream');
   const setTabGroup = useCallback((tabIndex: number, g: string | null, replace = false) => {
     const q = new URLSearchParams();
     q.set('t', String(tabIndex));
@@ -71,11 +76,13 @@ export function BrowseScreen() {
     setFilter('');
   }, [setSearch]);
 
-  const groupsRequest = useAsync(
-    async () => ({ tab, items: await api.groups(playlistId, tab) }),
+  const groupsRequest = useResource(useCallback(
+    async () => ({ playlistId, tab, items: await api.groups(playlistId, tab) }),
     [playlistId, tab],
-  );
-  const groups = groupsRequest.data?.tab === tab ? groupsRequest.data.items : null;
+  ));
+  const { reload: reloadGroups } = groupsRequest;
+  const groups = groupsRequest.data?.playlistId === playlistId && groupsRequest.data.tab === tab
+    ? groupsRequest.data.items : null;
 
   // Single group: skip the category level.
   const singleGroup = groups?.length === 1;
@@ -103,35 +110,8 @@ export function BrowseScreen() {
     [pagedChannels.pageItems, tab],
   );
   const nowAiring = useNowAiring(playlistId, decorationTvgIds);
-  const { guideIds, reload: reloadGuideIds } = useGuideIds(playlistId, decorationTvgIds);
+  const { guideIds } = useGuideIds(playlistId, decorationTvgIds);
 
-  // Background refresh (throttled server-side). Queued as a job and polled rather than
-  // awaited directly: a direct request would hold a connection open for as long as the
-  // upstream provider takes, which is especially slow the first time a playlist is
-  // opened after being idle long enough to clear the server's throttle window.
-  useEffect(() => {
-    if (!canRefreshInApp) return;
-    let cancelled = false;
-    const pollUntilDone = async (refreshId: string) => {
-      while (!cancelled) {
-        const job = await api.refreshJobStatus(playlistId, refreshId);
-        if (
-          job.status === PlaylistRefreshJobStatus.QUEUED ||
-          job.status === PlaylistRefreshJobStatus.RUNNING
-        ) {
-          await new Promise((resolve) => { setTimeout(resolve, 500); });
-          continue;
-        }
-        if (job.status === PlaylistRefreshJobStatus.SUCCEEDED) reloadGuideIds();
-        return;
-      }
-    };
-    api.startRefreshJob(playlistId, false)
-      .then((job) => pollUntilDone(job.id))
-      .catch((cause: unknown) =>
-        reportErrorAs((message) => t('browse.refreshFailed', { message }), cause));
-    return () => { cancelled = true; };
-  }, [canRefreshInApp, playlistId, reloadGuideIds]);
   const pagedSeries = useServerPaged(
     async (offset, limit, signal) => {
       if (group == null || tab !== ChannelKind.SERIES || isXtreamNative) {
@@ -349,7 +329,7 @@ export function BrowseScreen() {
               reportSuccess(kind == null ? t('browse.categoryAuto') : t('browse.categoryUpdated'));
               setTabGroup(tab, null, true);
               reloadDetail();
-              groupsRequest.reload();
+              reloadGroups();
             } catch (e) { reportError(e); }
           }}
         />

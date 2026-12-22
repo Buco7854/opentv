@@ -81,6 +81,27 @@ export interface PlaylistRefreshJob {
   result: PlaylistRefreshResult | null;
 }
 
+/** Allowed background intervals in hours; 0 disables scheduled refresh. */
+export const REFRESH_INTERVAL_HOURS = [0, 6, 12, 24, 48] as const;
+
+/** Per-source background maintenance; `preferredHour` is the server's local hour. */
+export interface PlaylistSchedule {
+  intervalHours: number;
+  guideIntervalHours: number;
+  preferredHour: number;
+}
+
+/** Administrator-only maintenance state; it carries no provider address or credential. */
+export interface PlaylistRefreshState {
+  schedule: PlaylistSchedule;
+  lastRefreshedMs: number;
+  guideLastRefreshedMs: number;
+  nextRefreshMs: number | null;
+  nextGuideMs: number | null;
+  running: boolean;
+  failed: boolean;
+}
+
 export const PlaylistDeleteEffect = {
   CACHED_GUIDE_DATA: 'CACHED_GUIDE_DATA',
   USER_FAVORITES: 'USER_FAVORITES',
@@ -604,7 +625,10 @@ function listXtreamSeries(
 
 export const api = {
   serverInfo: () => j<ServerInfoDto>('/server-info'),
-  playlists: () => catalogRead<Playlist[]>('/playlists'),
+  // `broadcastAuthFailure: false` is for a read started before the session is confirmed
+  // (see library.tsx): /auth/me stays the only request that decides a session's fate.
+  playlists: (behavior?: Pick<RequestBehavior, 'broadcastAuthFailure'>) =>
+    j<Playlist[]>('/playlists', undefined, { ...behavior, timeoutMs: INTERACTIVE_READ_MS }),
   playlistCapabilities: (id: number) =>
     catalogRead<PlaylistCapabilities>(`/playlists/${id}/capabilities`),
   playlistEdit: (id: number) => j<PlaylistEdit>(`/playlists/${id}/edit`),
@@ -626,6 +650,10 @@ export const api = {
     j<PlaylistRefreshJob>(`/playlists/${id}/refresh-jobs?force=${force}`, { method: 'POST' }),
   refreshJobStatus: (id: number, refreshId: string) =>
     j<PlaylistRefreshJob>(`/playlists/${id}/refresh-jobs/${encodeURIComponent(refreshId)}`),
+  playlistSchedule: (id: number) =>
+    j<PlaylistRefreshState>(`/playlists/${id}/schedule`),
+  updatePlaylistSchedule: (id: number, schedule: PlaylistSchedule) =>
+    j<PlaylistRefreshState>(`/playlists/${id}/schedule`, put(schedule)),
   clearProgress: (id: number) => j<null>(`/playlists/${id}/clear-progress`, { method: 'POST' }),
   playlistDetail: (id: number) => catalogRead<PlaylistDetail>(`/playlists/${id}`),
   groups: (id: number, kind: number) => catalogRead<GroupCount[]>(`/playlists/${id}/groups?kind=${kind}`),
@@ -660,18 +688,20 @@ export const api = {
       `/playlists/${id}/series/${encodeURIComponent(seriesKey)}/episodes`
       + `?offset=${offset}&limit=${limit}${season == null ? '' : `&season=${season}`}`,
     ),
-  xseries: (id: number, seriesId: string) =>
-    j<XtreamSeriesDetail>(`/playlists/${id}/xseries/${encodeURIComponent(seriesId)}`),
+  xseries: (id: number, seriesId: string, signal?: AbortSignal) =>
+    j<XtreamSeriesDetail>(`/playlists/${id}/xseries/${encodeURIComponent(seriesId)}`, { signal }),
+  xseriesSummary: (id: number, seriesId: string, signal: AbortSignal) =>
+    catalogRead<XtreamSeries>(`/playlists/${id}/xseries/${encodeURIComponent(seriesId)}/summary`, { signal }),
   channel: (ref: ContentRef) => catalogRead<Channel>(contentPath(ref)),
   episodeNeighbors: (contentId: string) =>
     catalogRead<EpisodeNeighbors>(`/content/${encodeURIComponent(contentId)}/episode-neighbors`),
   guide: (ref: ContentRef, signal?: AbortSignal) => j<GuideEntry[]>(`${contentPath(ref)}/guide`, { signal }),
   vodInfo: (ref: ContentRef, enrich = true) =>
     j<Metadata>(`${contentPath(ref)}/vod-info?enrich=${enrich}`),
-  meta: (type: 'movie' | 'series', title: string) =>
-    j<Metadata>(`/meta?type=${type}&title=${encodeURIComponent(title)}`),
-  metaEpisode: (series: string, season: number, episode: number) =>
-    j<Metadata>(`/meta/episode?series=${encodeURIComponent(series)}&season=${season}&episode=${episode}`),
+  meta: (type: 'movie' | 'series', title: string, signal?: AbortSignal) =>
+    j<Metadata>(`/meta?type=${type}&title=${encodeURIComponent(title)}`, { signal }),
+  metaEpisode: (series: string, season: number, episode: number, signal?: AbortSignal) =>
+    j<Metadata>(`/meta/episode?series=${encodeURIComponent(series)}&season=${season}&episode=${episode}`, { signal }),
   remuxAvailable: () => catalogRead<RemuxAvailable>('/remux/available'),
   remuxStart: (startUrl: string, audio = 0, timeshift = false, audioLabel?: string) => {
     const url = new URL(startUrl, window.location.origin);

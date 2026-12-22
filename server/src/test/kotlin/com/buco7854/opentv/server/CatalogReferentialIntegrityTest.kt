@@ -91,7 +91,8 @@ class CatalogReferentialIntegrityTest {
             fixture.body = BlockingBody(
                 listOf(
                     "#EXTM3U",
-                    "#EXTINF:-1 group-title=\"Live\",Channel One",
+                    // An unchanged row now keeps its id. Rename it to exercise the rebind.
+                    "#EXTINF:-1 group-title=\"Live\",Updated Channel One",
                     CONTENT_URL,
                 ),
                 enteredFetch,
@@ -113,6 +114,7 @@ class CatalogReferentialIntegrityTest {
             try {
                 val (_, old) = withTimeout(5_000) { resolution.await().getOrThrow() }
                 assertEquals(seeded.channelId, old.id)
+                assertEquals("Channel One", old.name)
                 assertEquals(
                     listOf(seeded.contentId),
                     withTimeout(5_000) { favoriteResolution.await() }.live.map { it.contentId },
@@ -124,6 +126,7 @@ class CatalogReferentialIntegrityTest {
             refresh.await()
             val (_, rebound) = fixture.content.requireChannel(seeded.contentId)
             assertNotEquals(seeded.channelId, rebound.id)
+            assertEquals("Updated Channel One", rebound.name)
             assertEquals(CONTENT_URL, rebound.url)
             assertEquals(
                 listOf(seeded.contentId),

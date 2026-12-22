@@ -124,8 +124,6 @@
     <string name="browse_kind_auto">Automatic (use detection)</string>
     <string name="browse_category_auto_message">Category back to automatic, applies at next refresh</string>
     <string name="browse_category_updated_message">Category updated. Series grouping refines at next refresh</string>
-    <string name="browse_playlist_refresh_failed">Playlist refresh failed: %1$s</string>
-    <string name="browse_epg_refresh_failed">EPG refresh failed: %1$s</string>
 
     <!-- Guide -->
     <string name="guide_no_data">No guide data for this channel.</string>
@@ -493,4 +491,19 @@
     <string name="management_provider_account">Provider account</string>
     <string name="management_playlist_actions">Manage %1$s</string>
     <string name="management_server_unreachable">Could not reach this server.</string>
+    <string name="refresh_schedule_action">Refresh schedule</string>
+    <string name="refresh_schedule_title">Refresh schedule · %1$s</string>
+    <string name="refresh_schedule_catalog">Playlist</string>
+    <string name="refresh_schedule_guide">TV guide</string>
+    <string name="refresh_schedule_off">Off</string>
+    <string name="refresh_schedule_every_hours">Every %1$d h</string>
+    <string name="refresh_schedule_hour">Preferred time</string>
+    <string name="refresh_schedule_earlier">Earlier</string>
+    <string name="refresh_schedule_later">Later</string>
+    <string name="refresh_schedule_wifi_only">Wi-Fi only</string>
+    <string name="refresh_schedule_wifi_only_hint">Scheduled refreshes wait for an unmetered network</string>
+    <string name="refresh_schedule_hint">Refreshes run in the background, one at a time, and wait while something is playing. Opening a playlist never refreshes it.</string>
+    <string name="refresh_schedule_saved">Refresh schedule saved</string>
+    <string name="refresh_status_running">Refreshing…</string>
+    <string name="refresh_status_failed">Last refresh failed; retrying later</string>
 </resources>

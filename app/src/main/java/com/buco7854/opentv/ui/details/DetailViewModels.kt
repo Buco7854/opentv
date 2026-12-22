@@ -258,6 +258,7 @@ internal open class SeriesDetailViewModel(
 
     private var pager: ServerPagedState<CatalogItem>? = null
     private var pagerJob: Job? = null
+    private var detailJob: Job? = null
 
     init {
         load()
@@ -285,10 +286,11 @@ internal open class SeriesDetailViewModel(
         seriesKeyHint ?: detail.item.seriesKey ?: detail.item.title
 
     private fun load() {
+        detailJob?.cancel()
         pager?.cancel()
         pagerJob?.cancel()
         mutableState.value = mutableState.value.copy(loading = true, error = null)
-        viewModelScope.launch {
+        detailJob = viewModelScope.launch {
             val detailCall = seriesKeyHint?.let { key ->
                 suspend { gateway.seriesDetail(ref, key, seriesIdHint) }
             } ?: suspend { gateway.detail(ref) }
@@ -316,18 +318,19 @@ internal open class SeriesDetailViewModel(
                             return@launch
                         }
                     }
-                    val metadata = when (sourceId) {
-                        is SourceId.LocalPlaylist -> localMetadata(detail)
-                        is SourceId.Hub -> gateway.seriesMetadata(detail.item.title).valueOrNull()
-                        else -> null
-                    }
                     mutableState.value = SeriesDetailState(
                         detail = detail,
-                        metadata = metadata,
                         isFavorite = favorite,
                         loading = true,
                     )
                     loadEpisodes(seriesKey(detail))
+                    // Cast and artwork can require external lookups. Start episode paging first.
+                    val metadata = when (sourceId) {
+                        is SourceId.LocalPlaylist -> localMetadata(detail)
+                        is SourceId.Hub -> safeCall { gateway.seriesMetadata(detail.item.title) }.valueOrNull()
+                        else -> null
+                    }
+                    mutableState.value = mutableState.value.copy(metadata = metadata)
                 }
                 CatalogResult.SignedOut -> fail(CatalogLoadError.SignedOut)
                 CatalogResult.Unreachable -> fail(CatalogLoadError.Unreachable)
@@ -428,6 +431,8 @@ internal class EpisodeDetailViewModel(
                         fail(CatalogLoadError.Failed(NoSuchElementException("Content not found")))
                         return@launch
                     }
+                    // Keep playback available while optional show metadata is fetched.
+                    mutableState.value = EpisodeDetailState(detail = detail, loading = false)
                     val item = detail.item
                     val localEpisode = localChannel(ref)
                     val key = item.seriesKey

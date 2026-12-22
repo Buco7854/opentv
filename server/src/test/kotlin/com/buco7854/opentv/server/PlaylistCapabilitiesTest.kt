@@ -5,6 +5,7 @@ import com.buco7854.opentv.contract.PlaylistDeleteEffect
 import com.buco7854.opentv.contract.PlaylistEditField
 import com.buco7854.opentv.contract.PlaylistOperation
 import com.buco7854.opentv.contract.PlaylistOperationExecution
+import com.buco7854.opentv.contract.PlaylistScheduleDto
 import com.buco7854.opentv.contract.PlaylistUpdateRequest
 import com.buco7854.opentv.core.log.CoreLog
 import com.buco7854.opentv.core.model.Channel
@@ -39,6 +40,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlaylistCapabilitiesTest {
+    @Test
+    fun playlistAccessDoesNotGrantScheduleAdministration() = withFixture { fixture ->
+        val id = fixture.playlist(Playlist(name = "M3U", url = "https://provider.example/list.m3u"))
+        fixture.grant(VIEWER, id)
+        val schedule = PlaylistScheduleDto(intervalHours = 6, guideIntervalHours = 0, preferredHour = 9)
+        assertFailsWith<ForbiddenApiException> { fixture.service.refreshState(fixture.viewer, id) }
+        assertFailsWith<ForbiddenApiException> { fixture.service.updateSchedule(fixture.viewer, id, schedule) }
+
+        val updated = fixture.service.updateSchedule(fixture.admin, id, schedule)
+        assertEquals(schedule, updated.schedule)
+        assertNull(updated.nextGuideMs)
+        assertEquals(schedule, fixture.service.refreshState(fixture.admin, id).schedule)
+    }
+
     @Test
     fun capabilitiesArePerUserAndPerPlaylistKind() = withFixture { fixture ->
         val m3u = fixture.playlist(

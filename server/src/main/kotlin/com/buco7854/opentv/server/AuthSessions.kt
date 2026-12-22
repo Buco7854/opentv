@@ -67,44 +67,70 @@ internal class PersistentSessionService(
         return IssuedSession(token, row, user)
     }
 
-    suspend fun authenticate(rawToken: String?, renew: Boolean = true): Pair<Actor, AuthSessionRow>? {
-        if (rawToken.isNullOrBlank() || rawToken.length > 512) return null
-        val session = db.sessions().byTokenHash(AuthCrypto.hashToken(rawToken)) ?: return null
-        return authenticate(session, renew)
+    suspend fun authenticate(rawToken: String?, renew: Boolean = true): Pair<Actor, AuthSessionRow>? =
+        settle(inspect(rawToken), renew)
+
+    suspend fun authenticateSession(sessionId: String, renew: Boolean = true): Pair<Actor, AuthSessionRow>? =
+        settle(inspectSession(sessionId), renew)
+
+    /** Read-only authority check for a bearer token; see [SessionAuthority]. */
+    suspend fun inspect(rawToken: String?): SessionAuthority {
+        if (rawToken.isNullOrBlank() || rawToken.length > 512) return SessionAuthority.Rejected(null)
+        val session = db.sessions().byTokenHash(AuthCrypto.hashToken(rawToken))
+            ?: return SessionAuthority.Rejected(null)
+        return decide(session)
     }
 
-    suspend fun authenticateSession(sessionId: String, renew: Boolean = true): Pair<Actor, AuthSessionRow>? {
-        if (sessionId.isBlank() || sessionId.length > 128) return null
-        val session = db.sessions().get(sessionId) ?: return null
-        return authenticate(session, renew)
+    /** Read-only authority check for a session id carried by a signed capability. */
+    suspend fun inspectSession(sessionId: String): SessionAuthority {
+        if (sessionId.isBlank() || sessionId.length > 128) return SessionAuthority.Rejected(null)
+        val session = db.sessions().get(sessionId) ?: return SessionAuthority.Rejected(null)
+        return decide(session)
     }
 
-    private suspend fun authenticate(session: AuthSessionRow, renew: Boolean): Pair<Actor, AuthSessionRow>? {
+    /**
+     * Decides a session's current authority from reader-connection state only. The decision
+     * itself never waits for SQLite's writer; persisting a rejection is [retire]'s job.
+     */
+    private suspend fun decide(session: AuthSessionRow): SessionAuthority {
+        // Every revocation path already ran its runtime cleanup, so a revoked row needs no
+        // further write. A returning client replaying an old bearer must not cost a writer
+        // round-trip and a cleanup-lock acquisition on every request it fires.
+        if (session.revokedAtMs != null) return SessionAuthority.Rejected(null)
         val now = clock()
-        if (session.revokedAtMs != null ||
-            session.idleExpiresAtMs <= now ||
+        if (session.idleExpiresAtMs <= now ||
             session.absoluteExpiresAtMs <= now ||
             (!config.passwordEnabled && session.authMethod == AuthMethod.PASSWORD)
         ) {
-            revoke(session.userId, session.id, now)
-            return null
+            return SessionAuthority.Rejected(session)
         }
         val user = db.users().get(session.userId)
             ?.takeIf { it.status == UserStatus.ACTIVE }
-        if (user == null) {
-            revoke(session.userId, session.id, now)
-            return null
-        }
+            ?: return SessionAuthority.Rejected(session)
         if (session.authMethod == AuthMethod.PASSWORD &&
             session.mfaSatisfiedAtMs == null &&
             effectiveRole(user) in config.mfaRequiredRoles
         ) {
-            revoke(user.id, session.id, now)
-            return null
+            return SessionAuthority.Rejected(session)
         }
-        if (renew && needsRenewal(session)) renew(session)
-        return actor(user, session) to session
+        return SessionAuthority.Accepted(actor(user, session), session)
     }
+
+    /** Applies an inspection's persistent consequences inline, for callers outside a request. */
+    private suspend fun settle(authority: SessionAuthority, renew: Boolean): Pair<Actor, AuthSessionRow>? =
+        when (authority) {
+            is SessionAuthority.Rejected -> {
+                authority.retire?.let { retire(it) }
+                null
+            }
+            is SessionAuthority.Accepted -> {
+                if (renew && needsRenewal(authority.session)) renew(authority.session)
+                authority.actor to authority.session
+            }
+        }
+
+    /** Persists a rejection decided by [inspect] and ends the session's runtime state. */
+    suspend fun retire(session: AuthSessionRow) = revoke(session.userId, session.id, clock())
 
     fun needsRenewal(session: AuthSessionRow): Boolean = clock() - session.lastSeenAtMs >= 60_000
 
@@ -207,35 +233,77 @@ internal class PersistentSessionService(
     }
 }
 
+/**
+ * Result of reading one session's authority. A rejection carries the still-live row it
+ * should revoke, or null when there is nothing to persist (unknown token, already revoked).
+ */
+internal sealed interface SessionAuthority {
+    class Accepted(val actor: Actor, val session: AuthSessionRow) : SessionAuthority
+    class Rejected(val retire: AuthSessionRow?) : SessionAuthority
+}
+
 /** Transport-neutral adapter from an opaque credential to the application actor. */
 internal class RequestAuthenticator(
     private val sessions: PersistentSessionService,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : AutoCloseable {
     private val renewingSessions = ConcurrentHashMap.newKeySet<String>()
+    private val retiringSessions = ConcurrentHashMap.newKeySet<String>()
     private val log = LoggerFactory.getLogger("opentv.auth")
 
-    suspend fun authenticate(rawToken: String?): Actor? =
-        sessions.authenticate(rawToken, renew = false)?.also { renewAfterRequest(it.second) }?.first
+    suspend fun authenticate(rawToken: String?): Actor? = afterRequest(sessions.inspect(rawToken))
 
     suspend fun authenticateSession(sessionId: String): Actor? =
-        sessions.authenticateSession(sessionId, renew = false)?.also { renewAfterRequest(it.second) }?.first
+        afterRequest(sessions.inspectSession(sessionId))
+
+    private fun afterRequest(authority: SessionAuthority): Actor? = when (authority) {
+        is SessionAuthority.Accepted -> {
+            renewAfterRequest(authority.session)
+            authority.actor
+        }
+        is SessionAuthority.Rejected -> {
+            authority.retire?.let(::retireAfterRequest)
+            null
+        }
+    }
 
     private fun renewAfterRequest(session: AuthSessionRow) {
-        if (!sessions.needsRenewal(session) || !renewingSessions.add(session.id)) return
+        if (!sessions.needsRenewal(session)) return
         // Catalog and guide refreshes share this database's one writer. Authentication reads
         // current session/user authority on every request; last-seen maintenance must not put
         // a returning viewer's favorites, movies and series behind a busy writer. Keep at most
         // one renewal queued per session, owned and cancelled by the server runtime.
+        launchOnce(renewingSessions, session.id, "Session activity renewal deferred") {
+            sessions.renew(session)
+        }
+    }
+
+    private fun retireAfterRequest(session: AuthSessionRow) {
+        // The 401 is already decided from reader state. A client returning after its session
+        // idled out fires its whole page of requests with that bearer at once; persisting the
+        // revocation inline queued every one of them behind the catalog writer and the cleanup
+        // lock that playback admission holds. Revoke once, off the request path.
+        launchOnce(retiringSessions, session.id, "Session revocation deferred") {
+            sessions.retire(session)
+        }
+    }
+
+    private fun launchOnce(
+        inFlight: MutableSet<String>,
+        sessionId: String,
+        failureMessage: String,
+        work: suspend () -> Unit,
+    ) {
+        if (!inFlight.add(sessionId)) return
         scope.launch {
             try {
-                sessions.renew(session)
+                work()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                log.warn("Session activity renewal deferred ({})", failure.javaClass.simpleName)
+                log.warn("{} ({})", failureMessage, failure.javaClass.simpleName)
             } finally {
-                renewingSessions.remove(session.id)
+                inFlight.remove(sessionId)
             }
         }
     }

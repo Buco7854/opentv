@@ -23,10 +23,38 @@ const loaders = {
   downloads: () => import('./screens/DownloadsScreen'),
   settings: () => import('./screens/SettingsScreen'),
   detail: () => import('./screens/DetailScreens'),
+  xseries: () => import('./screens/XtreamSeriesScreen'),
   watch: () => import('./screens/WatchScreen'),
 } satisfies Record<string, Loader>;
 
 export type ScreenName = keyof typeof loaders;
+
+// First path segment -> the lazy screen App.tsx renders for it. A Map, so a segment such as
+// "constructor" cannot resolve to an Object.prototype member.
+const routeScreens = new Map<string, ScreenName>([
+  ['', 'home'], ['browse', 'browse'], ['search', 'search'], ['favorites', 'favorites'],
+  ['movie', 'detail'], ['episode', 'detail'], ['series', 'detail'], ['xseries', 'xseries'],
+  ['downloads', 'downloads'], ['settings', 'settings'], ['watch', 'watch'],
+]);
+
+/** The library screen an address renders, or null when it is not one of them. */
+export function screenForPath(pathname: string): ScreenName | null {
+  return routeScreens.get(pathname.split('/')[1] ?? '') ?? null;
+}
+
+/**
+ * Starts the current address's screen now instead of when its guards let it render.
+ *
+ * A signed-in route renders nothing until /auth/me confirms the session, and a playlist route
+ * nothing until the playlist catalog arrives, so React only asks for the lazy chunk after both
+ * round trips. After a release, or once the HTTP cache has let go of the chunk, its download
+ * was the last link of that chain. The screen is about to be needed, so this is not
+ * speculative and ignores the data-saver check.
+ */
+export function prefetchRouteScreen(pathname: string) {
+  const screen = screenForPath(pathname);
+  if (screen) prefetchScreen(screen);
+}
 
 const started = new Set<ScreenName>();
 

@@ -97,7 +97,7 @@ interface PlayerSurfaceProps {
   episodeNeighbors?: EpisodeNeighbors | null;
   onPlayEpisode?: (contentId: string) => void;
   onClose: () => void;
-  onPlayCatchup: (channelId: number, startMs: number, endMs: number) => void;
+  onPlayCatchup: (contentId: string, startMs: number, endMs: number) => void;
 }
 
 export function PlayerLoading({ onClose }: { onClose: () => void }) {

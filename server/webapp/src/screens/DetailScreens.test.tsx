@@ -6,6 +6,8 @@ import { t } from '../i18n';
 import { PlayerNavigationProvider } from '../player/PlayerNavigation';
 import { forgetWatchProgress } from '../watchProgress';
 import { EpisodeDetailScreen, EpisodeList, MovieDetailScreen } from './DetailScreens';
+import { XtreamSeriesScreen } from './XtreamSeriesScreen';
+import { GuideSheet } from '../components/GuideSheet';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -37,6 +39,48 @@ describe('episode rows', () => {
   beforeEach(() => {
     vi.spyOn(api, 'downloads').mockResolvedValue([]);
     vi.spyOn(api, 'resumeAll').mockResolvedValue([]);
+  });
+
+  it('can play an episode before its parent series or optional metadata responds', async () => {
+    vi.spyOn(api, 'channel').mockResolvedValue({ ...episode, seriesKey: 'xs:66' });
+    const fullSeries = vi.spyOn(api, 'xseries');
+    const summary = vi.spyOn(api, 'xseriesSummary').mockReturnValue(new Promise(() => {}));
+    const view = render(<MemoryRouter initialEntries={['/episode/episode-7']}>
+      <PlayerNavigationProvider>
+        <Routes><Route path="/episode/:channelId" element={<EpisodeDetailScreen />} /></Routes>
+      </PlayerNavigationProvider>
+    </MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Play' })).toBeTruthy();
+    expect(summary).toHaveBeenCalledWith(1, '66', expect.any(AbortSignal));
+    expect(fullSeries).not.toHaveBeenCalled();
+    view.unmount();
+    expect(summary.mock.calls[0]![2].aborted).toBe(true);
+  });
+
+  it('lists Xtream episodes while cast enrichment is still pending', async () => {
+    vi.spyOn(api, 'favorites').mockResolvedValue([]);
+    vi.spyOn(api, 'xseries').mockResolvedValue({
+      series: { contentId: 'show', name: 'Show', seriesId: '66', playlistId: 1, categoryName: 'Drama',
+        cover: null, plot: null, genre: null, rating: null, castNames: null, episodesFetchedAtMs: 0 },
+      episodes: [episode], error: null,
+    });
+    const meta = vi.spyOn(api, 'meta').mockReturnValue(new Promise(() => {}));
+    render(<MemoryRouter initialEntries={['/xseries/1/66']}>
+      <Routes><Route path="/xseries/:playlistId/:seriesId" element={<XtreamSeriesScreen />} /></Routes>
+    </MemoryRouter>);
+    expect(await screen.findByText(episode.name)).toBeTruthy();
+    expect(meta).toHaveBeenCalledOnce();
+  });
+
+  it('replays a programme by stable content id even if a refresh replaces the channel row', async () => {
+    vi.spyOn(api, 'guide').mockResolvedValue([
+      { title: 'Morning news', description: null, startMs: 1000, endMs: 2000, replayable: true },
+    ]);
+    const replay = vi.fn();
+    render(<GuideSheet channel={{ ...episode, kind: ChannelKind.LIVE, contentId: 'stable-live' }}
+                       onDismiss={() => {}} onPlayCatchup={replay} />);
+    fireEvent.click(await screen.findByText('Morning news'));
+    expect(replay).toHaveBeenCalledWith('stable-live', 1000, 2000);
   });
 
   it('shows a watched badge on the series page for saved episode progress above 90%', async () => {

@@ -10,6 +10,9 @@ import com.buco7854.opentv.core.repo.AccountInfoResult
 import com.buco7854.opentv.core.repo.AccountRepository
 import com.buco7854.opentv.core.repo.EpgRepository
 import com.buco7854.opentv.core.repo.PlaylistRepository
+import com.buco7854.opentv.core.repo.RefreshBackoff
+import com.buco7854.opentv.core.repo.RefreshSchedule
+import com.buco7854.opentv.core.repo.dueFor
 import com.buco7854.opentv.core.repo.XtreamRepository
 import com.buco7854.opentv.core.repo.XtreamUnreachableException
 import com.buco7854.opentv.core.repo.xtreamSeriesKey
@@ -26,9 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -48,6 +49,10 @@ class PlaylistApplicationService(
     private val userDatabase: OpenTvServerDatabase,
     private val downloads: DownloadManager,
     private val cleanup: UserStateCleanupCoordinator = NoopUserStateCleanupCoordinator,
+    private val schedules: PlaylistScheduleStore = InMemoryPlaylistScheduleStore(),
+    /** Scheduled maintenance yields to playback, within the scheduler's starvation bound. */
+    playbackBusy: () -> Boolean = { false },
+    clock: ServerClock = ServerClock.SYSTEM,
 ) : AutoCloseable {
     private data class RefreshJob(
         val playlistId: Long,
@@ -55,6 +60,11 @@ class PlaylistApplicationService(
         val result: PlaylistRefreshResultDto? = null,
     )
 
+    private val refreshBackoff = RefreshBackoff()
+    private val refreshes = PlaylistRefreshCoordinator(refreshBackoff, clock, ::executeRefresh)
+    private val scheduler = PlaylistRefreshScheduler(
+        storage, schedules, refreshes, refreshBackoff, playbackBusy, clock,
+    )
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshJobsMutex = Mutex()
     private val refreshJobs = LinkedHashMap<String, RefreshJob>()
@@ -76,9 +86,13 @@ class PlaylistApplicationService(
             "file" -> playlists.importFromLines(request.name, request.content.lineSequence())
             else -> throw IllegalArgumentException("Unknown mode")
         }
-        runCatching { epg.refresh(id) }
         content.reconcilePlaylist(id)
-        return playlist(id).toApiDto()
+        val created = playlist(id)
+        // The catalog is ready. Don't hold the response behind a provider's first guide download.
+        if (created.epgUrl != null) {
+            refreshes.submit(RefreshRequest(id, catalog = false, guide = true))
+        }
+        return created.toApiDto()
     }
 
     suspend fun edit(actor: Actor, id: Long): PlaylistEditDto {
@@ -158,23 +172,79 @@ class PlaylistApplicationService(
 
     suspend fun refresh(actor: Actor, id: Long, force: Boolean): PlaylistRefreshResultDto {
         requireAdmin(actor)
-        val prepared = playlists.prepareRefresh(id, force)
-        val catalogChanged = prepared?.let {
-            content.refreshPlaylist(id) { playlists.applyRefresh(it) }
-        } ?: false
-        val refreshed = playlist(id)
-        val epgStatus = if (refreshed.epgUrl == null) {
-            PlaylistEpgRefreshStatus.NOT_CONFIGURED
-        } else {
-            try {
-                epg.refresh(id, force)
+        playlist(id)
+        val outcome = refreshes.run(manualRefresh(id, force)) { requireAdmin(actor) }
+        return PlaylistRefreshResultDto(playlist(id).toApiDto(), outcome.catalogChanged, outcome.epgStatus)
+    }
+
+    /** Begin background maintenance. Bootstrap calls this once storage is consistent. */
+    fun startScheduledMaintenance() = scheduler.start()
+
+    suspend fun refreshState(actor: Actor, id: Long): PlaylistRefreshStateDto {
+        requireAdmin(actor)
+        return refreshState(playlist(id))
+    }
+
+    suspend fun updateSchedule(
+        actor: Actor,
+        id: Long,
+        request: PlaylistScheduleDto,
+    ): PlaylistRefreshStateDto {
+        requireAdmin(actor)
+        val schedule = validRefreshSchedule(
+            request.intervalHours, request.guideIntervalHours, request.preferredHour,
+        )
+        playlist(id)
+        schedules.setRefreshSchedule(id, schedule)
+        // A deletion may have committed between the existence check and the write.
+        val current = storage.playlists.get(id) ?: run {
+            schedules.removeRefreshSchedule(id)
+            throw ResourceNotFound("playlist")
+        }
+        return refreshState(current)
+    }
+
+    private fun refreshState(playlist: Playlist): PlaylistRefreshStateDto {
+        val schedule = schedules.refreshSchedule(playlist.id)
+        val due = schedule.dueFor(playlist, refreshBackoff.eligibleAt(playlist.id))
+        return PlaylistRefreshStateDto(
+            schedule = schedule.toDto(),
+            lastRefreshedMs = playlist.lastRefreshedMs,
+            guideLastRefreshedMs = playlist.epgLastRefreshedMs,
+            nextRefreshMs = due.catalogMs,
+            nextGuideMs = due.guideMs,
+            running = refreshes.isRunning(playlist.id),
+            failed = refreshes.lastFailed(playlist.id),
+        )
+    }
+
+    private fun manualRefresh(id: Long, force: Boolean) =
+        RefreshRequest(id, catalog = true, guide = true, force = force)
+
+    /** The one refresh body shared by manual, creation and scheduled maintenance. */
+    private suspend fun executeRefresh(request: RefreshRequest): RefreshOutcome {
+        val id = request.playlistId
+        val catalogChanged = if (request.catalog) {
+            playlists.prepareRefresh(id, request.force, scheduled = request.scheduled)
+                ?.let { prepared -> content.refreshPlaylist(id) { playlists.applyRefresh(prepared) } }
+                ?: false
+        } else false
+        val epgStatus = when {
+            !request.guide || storage.playlists.get(id)?.epgUrl == null ->
+                PlaylistEpgRefreshStatus.NOT_CONFIGURED
+            else -> try {
+                epg.refresh(id, request.force, scheduled = request.scheduled)
                 PlaylistEpgRefreshStatus.SUCCEEDED
             } catch (failure: Throwable) {
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                failure.rethrowCancellation()
                 PlaylistEpgRefreshStatus.FAILED
             }
         }
-        return PlaylistRefreshResultDto(refreshed.toApiDto(), catalogChanged, epgStatus)
+        return RefreshOutcome(
+            catalogChanged,
+            epgStatus,
+            partialFailure = epgStatus == PlaylistEpgRefreshStatus.FAILED,
+        )
     }
 
     suspend fun startRefresh(actor: Actor, id: Long, force: Boolean): PlaylistRefreshJobDto {
@@ -186,10 +256,17 @@ class PlaylistApplicationService(
             refreshJobs[refreshId] = queued
             pruneRefreshJobs()
         }
-        refreshScope.launch {
+        val flight = refreshes.submit(manualRefresh(id, force)) {
+            requireAdmin(actor)
             setRefreshJob(refreshId, queued.copy(status = PlaylistRefreshJobStatus.RUNNING))
+        }
+        // Only observes the shared flight; leaving or failing here never cancels the refresh.
+        refreshScope.launch {
             try {
-                val result = refresh(actor, id, force)
+                val outcome = flight.await()
+                val result = PlaylistRefreshResultDto(
+                    playlist(id).toApiDto(), outcome.catalogChanged, outcome.epgStatus,
+                )
                 setRefreshJob(
                     refreshId,
                     queued.copy(
@@ -229,7 +306,7 @@ class PlaylistApplicationService(
                 if (!playlist.isXtreamNative) {
                     add(inAppOperation(PlaylistOperation.CORRECT_CATEGORY_TYPE))
                 }
-                if (playlist.url != null || playlist.xtreamBase != null) {
+                if (playlist.url != null || playlist.xtreamBase != null || playlist.epgUrl != null) {
                     add(inAppOperation(PlaylistOperation.REFRESH))
                 }
                 add(inAppOperation(PlaylistOperation.EDIT))
@@ -242,9 +319,14 @@ class PlaylistApplicationService(
         return PlaylistCapabilitiesDto(operations)
     }
 
-    suspend fun detail(actor: Actor, id: Long): PlaylistDetailDto {
+    // Counts and categories must name the same published version as the rows they open.
+    private suspend fun <T> readSummary(actor: Actor, id: Long, read: suspend () -> T): T {
         requireAccess(actor, id)
-        return content.withStablePlaylist(id) {
+        return content.withStablePlaylist(id, read)
+    }
+
+    suspend fun detail(actor: Actor, id: Long): PlaylistDetailDto =
+        readSummary(actor, id) {
             val playlist = playlist(id)
             val nativeXtream = playlist.isXtreamNative
             val seriesCount = if (nativeXtream) storage.xtreamSeries.count(id)
@@ -257,17 +339,14 @@ class PlaylistApplicationService(
                 seriesCount,
             )
         }
-    }
 
-    suspend fun groups(actor: Actor, id: Long, kind: Int): List<GroupCountDto> {
-        requireAccess(actor, id)
-        return content.withStablePlaylist(id) {
+    suspend fun groups(actor: Actor, id: Long, kind: Int): List<GroupCountDto> =
+        readSummary(actor, id) {
             val groups = if (kind == ChannelKind.SERIES && playlist(id).isXtreamNative) {
                 storage.xtreamSeries.categories(id)
             } else storage.channels.groups(id, kind)
             groups.map { it.toDto() }
         }
-    }
 
     suspend fun channels(
         actor: Actor,
@@ -390,11 +469,10 @@ class PlaylistApplicationService(
         return content.withStablePlaylist(id) {
             val term = query.trim().take(MAX_SEARCH_QUERY_CHARS)
             if (term.length < 2) return@withStablePlaylist SearchResultsDto()
-            val (rows, panelHits) = coroutineScope {
-                val rows = async { storage.channels.search(id, term) }
-                val panelHits = async { storage.xtreamSeries.search(id, term) }
-                rows.await() to panelHits.await()
-            }
+            // A published WAL snapshot has one SQLite connection. Never issue concurrent
+            // statements on it, even when the searches target separate FTS tables.
+            val rows = storage.channels.search(id, term)
+            val panelHits = storage.xtreamSeries.search(id, term)
             val m3uGroups = rows.filter { it.kind == ChannelKind.SERIES }
                 .filterNot { it.seriesKey?.startsWith("xs:") == true }
                 .groupBy { it.seriesKey ?: it.name }
@@ -494,91 +572,63 @@ class PlaylistApplicationService(
     }
 
     suspend fun resolvedFavorites(actor: Actor, id: Long): FavoritesResolvedDto {
-        requireAccess(actor, id)
-        return content.withStablePlaylist(id) {
-            val ids = activity.favoriteIds(actor, id)
-            val identities = content.identitiesByContentId(ids)
-            // One query for every favorite's channel, not one query per favorite.
-            val channelIds = ids.mapNotNull { contentId ->
-                identities[contentId]?.takeIf { it.playlistId == id }?.currentChannelId
-            }
-            val channels = storage.channels.getMany(channelIds).associateBy { it.id }
-            val resolved = ids.mapNotNull { contentId ->
-                val identity = identities[contentId]?.takeIf { it.playlistId == id }
-                    ?: return@mapNotNull null
-                identity.currentChannelId?.let { channels[it] }?.let { contentId to it }
-            }
-            val live = resolved.filter { it.second.kind == ChannelKind.LIVE }
-                .map { (contentId, channel) -> channel.toDto(cipher, contentId, actor.userId) }
-            val movies = resolved.filter { it.second.kind == ChannelKind.MOVIE }
-                .map { (contentId, channel) -> channel.toDto(cipher, contentId, actor.userId) }
-            val series = userDatabase.favoriteSeriesListings(actor.userId, id).map { entry ->
-                SeriesHitDto(
-                    entry.contentId,
-                    entry.seriesKey,
-                    entry.count,
-                    cipher.encryptOrNull(entry.logo, actor.userId, id),
-                    entry.groupTitle,
-                    entry.xtreamSeriesId,
-                )
-            }
-            FavoritesResolvedDto(live, movies, series)
-        }
+        val result = resolveFavorites(actor, id)
+        return FavoritesResolvedDto(result.live, result.movies, result.series.map { entry ->
+            SeriesHitDto(entry.contentId, entry.seriesKey, entry.count, entry.logo, entry.groupTitle, entry.xtreamSeriesId)
+        })
     }
 
-    /** Every favorite owned by [actor], across the playlists currently visible to them. */
-    suspend fun resolvedFavorites(actor: Actor): UserFavoritesResolvedDto {
-        // Hold the granted catalogs stable across the identity and catalog reads. The same
-        // current entitlement snapshot filters both the gates and every favorite row.
+    suspend fun resolvedFavorites(actor: Actor): UserFavoritesResolvedDto = resolveFavorites(actor, null)
+
+    private suspend fun resolveFavorites(actor: Actor, id: Long?): UserFavoritesResolvedDto {
         val access = auth.playlistAccess(actor)
-        val playlistIds = storage.playlists.getAll()
-            .filter { access.allows(it.id) }
-            .map(Playlist::id)
-            .sorted()
-        suspend fun resolve(index: Int): UserFavoritesResolvedDto =
-            if (index == playlistIds.size) {
-                resolveUserFavorites(actor, access)
-            } else {
-                content.withStablePlaylist(playlistIds[index]) { resolve(index + 1) }
-            }
-        return resolve(0)
+        if (id != null && !access.allows(id)) throw ForbiddenApiException()
+        // Acquire only the sources the user has saved. Resolve bindings inside the
+        // published generation. A concurrent save to a new source joins the next read.
+        val sources = userDatabase.activity().favoriteIdentities(actor.userId)
+            .map { it.playlistId }
+            .filterTo(mutableSetOf()) { (id == null || it == id) && access.allows(it) }
+        if (sources.isEmpty()) return UserFavoritesResolvedDto()
+        return content.withStablePlaylists(sources) {
+            val favorites = activity.authorizedFavorites(actor.userId, access).filter { it.playlistId in sources }
+            resolveUserFavorites(actor, favorites, sources, id)
+        }
     }
 
     private suspend fun resolveUserFavorites(
         actor: Actor,
-        access: PlaylistAccess,
+        favorites: List<AuthorizedFavorite>,
+        sources: Set<Long>,
+        id: Long?,
     ): UserFavoritesResolvedDto {
-        val favorites = activity.authorizedFavorites(actor.userId, access)
         val channels = favorites.mapNotNull { it.currentChannelId }
             .distinct()
             .chunked(FAVORITE_RESOLUTION_BATCH_SIZE)
             .flatMap { storage.channels.getMany(it) }
             .associateBy { it.id }
-        val resolvedChannels = favorites.mapNotNull { favorite ->
-            channels[favorite.currentChannelId]?.let { favorite to it }
+        val resolved = favorites.mapNotNull { favorite ->
+            channels[favorite.currentChannelId]
+                ?.takeIf { it.playlistId == favorite.playlistId && it.kind == favorite.kind && it.kind != ChannelKind.SERIES }
+                ?.let { favorite to it }
         }
-        val live = resolvedChannels.filter { it.second.kind == ChannelKind.LIVE }
-            .map { (favorite, channel) ->
-                channel.toDto(cipher, favorite.contentId, actor.userId)
-            }
-        val movies = resolvedChannels.filter { it.second.kind == ChannelKind.MOVIE }
-            .map { (favorite, channel) ->
-                channel.toDto(cipher, favorite.contentId, actor.userId)
-            }
-        val series = userDatabase.favoriteSeriesListings(actor.userId)
-            .filter { access.allows(it.playlistId) }
-            .map { entry ->
-                UserFavoriteSeriesDto(
-                    contentId = entry.contentId,
-                    playlistId = entry.playlistId,
-                    seriesKey = entry.seriesKey,
-                    count = entry.count,
-                    logo = cipher.encryptOrNull(entry.logo, actor.userId, entry.playlistId),
-                    groupTitle = entry.groupTitle,
-                    xtreamSeriesId = entry.xtreamSeriesId,
-                )
-            }
-        return UserFavoritesResolvedDto(live, movies, series)
+        val series = if (favorites.any { it.kind == ChannelKind.SERIES }) {
+            userDatabase.favoriteSeriesListings(actor.userId, id).filter { it.playlistId in sources }
+        } else emptyList()
+        fun entries(kind: Int) = resolved.filter { it.second.kind == kind }.map { (favorite, channel) ->
+            channel.toDto(cipher, favorite.contentId, actor.userId)
+        }
+        val shows = series.map { entry ->
+            UserFavoriteSeriesDto(
+                contentId = entry.contentId,
+                playlistId = entry.playlistId,
+                seriesKey = entry.seriesKey,
+                count = entry.count,
+                logo = cipher.encryptOrNull(entry.logo, actor.userId, entry.playlistId),
+                groupTitle = entry.groupTitle,
+                xtreamSeriesId = entry.xtreamSeriesId,
+            )
+        }
+        return UserFavoritesResolvedDto(entries(ChannelKind.LIVE), entries(ChannelKind.MOVIE), shows)
     }
 
     suspend fun episodes(
@@ -615,6 +665,17 @@ class PlaylistApplicationService(
         }
     }
 
+    /** Episode pages only need the parent title and cast. Never refresh the panel or load its episodes here. */
+    suspend fun xtreamSeriesSummary(actor: Actor, id: Long, seriesId: Long): XtreamSeriesDto {
+        requireAccess(actor, id)
+        return content.withStablePlaylist(id) { seriesSummary(actor, id, seriesId) }
+    }
+
+    private suspend fun seriesSummary(actor: Actor, id: Long, seriesId: Long): XtreamSeriesDto {
+        val series = storage.xtreamSeries.get(id, seriesId) ?: throw ResourceNotFound("series")
+        return series.toDto(cipher, content.xtreamSeries(series).contentId, actor.userId)
+    }
+
     suspend fun xtreamSeriesDetail(actor: Actor, id: Long, seriesId: Long): XtreamSeriesDetailDto {
         requireAccess(actor, id)
         val failure = try {
@@ -644,11 +705,10 @@ class PlaylistApplicationService(
         }
         requireAccess(actor, id)
         return content.withStablePlaylist(id) {
-            val series = storage.xtreamSeries.get(id, seriesId) ?: throw ResourceNotFound("series")
+            val series = seriesSummary(actor, id, seriesId)
             val episodes = storage.channels.episodes(id, xtreamSeriesKey(seriesId))
-            content.channels(episodes)
             XtreamSeriesDetailDto(
-                series.toDto(cipher, content.xtreamSeries(series).contentId, actor.userId),
+                series,
                 channelDtos(actor, episodes),
                 failure?.let { "Couldn't load episodes: ${ProviderSecrets.redact(it)}" }
                     ?.takeIf { episodes.isEmpty() },
@@ -679,6 +739,8 @@ class PlaylistApplicationService(
 
     private suspend fun completePlaylistDeletion(id: Long) {
         cleanup.playlistDeleting(id)
+        schedules.removeRefreshSchedule(id)
+        refreshes.forget(id)
         content.deletePlaylist(id) {
             // Blob records cascade through content identities when the playlist disappears, so
             // delete their files first. The tombstone makes this external cleanup crash-safe.
@@ -706,6 +768,8 @@ class PlaylistApplicationService(
     }
 
     override fun close() {
+        scheduler.close()
+        refreshes.close()
         refreshScope.cancel()
     }
 }
@@ -776,6 +840,9 @@ private fun Playlist.toEditDto(): PlaylistEditDto {
     }
     return PlaylistEditDto(id, name, mode, fields, storedFields)
 }
+
+private fun RefreshSchedule.toDto() =
+    PlaylistScheduleDto(intervalHours, guideIntervalHours, preferredHour)
 
 private fun inAppOperation(operation: String) = PlaylistOperationCapabilityDto(
     operation = operation,

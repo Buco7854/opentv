@@ -95,7 +95,7 @@ export function reportError(error: unknown, overrides: ErrorOverrides = {}): str
 
 /**
  * Reports a failure inside a sentence of the caller's own - `(message) =>
- * t('browse.refreshFailed', { message })` - when naming the action that failed tells the
+ * t('playlists.refreshFailed', { message })` - when naming the action that failed tells the
  * user more than the bare cause does.
  */
 export function reportErrorAs(

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material3.AlertDialog
@@ -61,6 +62,7 @@ import com.buco7854.opentv.OpenTvApp
 import com.buco7854.opentv.R
 import com.buco7854.opentv.core.model.HubSource
 import com.buco7854.opentv.core.model.Playlist
+import com.buco7854.opentv.core.repo.hasRemoteCatalog
 import com.buco7854.opentv.ui.components.ConfirmDeletePlaylistDialog
 import com.buco7854.opentv.ui.components.RequestInitialFocusOnTv
 import com.buco7854.opentv.ui.components.OtvMenuDefaults
@@ -72,8 +74,6 @@ import com.buco7854.opentv.ui.components.focusHighlight
 import com.buco7854.opentv.ui.home.HomeViewModel
 import com.buco7854.opentv.source.PlaylistEpgRefreshOutcome
 import com.buco7854.opentv.source.SourceId
-import java.text.DateFormat
-import java.util.Date
 
 /** Shared press treatment for dock/panel items: pressed shows the same rounded pill as active (no rectangular ripple). */
 @Composable
@@ -116,6 +116,7 @@ fun SourcesScreen(
     val unreachableHubIds by viewModel.unreachableHubIds.collectAsStateWithLifecycle()
     val hubs by OpenTvApp.graph.hubAccounts.sources.collectAsStateWithLifecycle(initialValue = emptyList())
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val maintenance by viewModel.maintenance.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val addFocusRequester = remember { FocusRequester() }
@@ -131,6 +132,7 @@ fun SourcesScreen(
     var editing by remember { mutableStateOf<Playlist?>(null) }
     var pendingDelete by remember { mutableStateOf<Playlist?>(null) }
     var pendingClearProgress by remember { mutableStateOf<Playlist?>(null) }
+    var scheduling by remember { mutableStateOf<Playlist?>(null) }
 
     Scaffold(
         topBar = { ScreenHeader(stringResource(R.string.more_sources), onBack) },
@@ -159,8 +161,14 @@ fun SourcesScreen(
                     PanelPlaylistRow(
                         playlist = playlist,
                         selected = SourceId.LocalPlaylist(playlist.id) == activeSourceId,
-                        refreshEnabled = !busy,
+                        refreshEnabled = !busy && maintenance.runningPlaylistId == null,
+                        statusText = maintenanceStatusText(
+                            playlist,
+                            running = maintenance.runningPlaylistId == playlist.id,
+                            failed = playlist.id in maintenance.failedPlaylistIds,
+                        ),
                         onRefresh = { viewModel.refresh(playlist.id) },
+                        onSchedule = { scheduling = playlist },
                         onOpenAccount = { onOpenAccount(SourceId.LocalPlaylist(playlist.id)) },
                         onEdit = { editing = playlist },
                         onClearProgress = { pendingClearProgress = playlist },
@@ -194,6 +202,15 @@ fun SourcesScreen(
                 }
             }
         }
+    }
+
+    scheduling?.let { playlist ->
+        RefreshScheduleDialog(
+            playlist = playlist,
+            initial = remember(playlist.id) { viewModel.refreshSettings(playlist.id) },
+            onDismiss = { scheduling = null },
+            onSave = { viewModel.saveRefreshSettings(playlist.id, it); scheduling = null },
+        )
     }
 
     if (showAdd || editing != null) {
@@ -266,7 +283,9 @@ private fun PanelPlaylistRow(
     playlist: Playlist,
     selected: Boolean,
     refreshEnabled: Boolean,
+    statusText: String?,
     onRefresh: () -> Unit,
+    onSchedule: () -> Unit,
     onOpenAccount: () -> Unit,
     onEdit: () -> Unit,
     onClearProgress: () -> Unit,
@@ -300,14 +319,8 @@ private fun PanelPlaylistRow(
             val itemsText = pluralStringResource(
                 R.plurals.shell_item_count, playlist.channelCount, playlist.channelCount,
             )
-            val updatedText = playlist.lastRefreshedMs.takeIf { it > 0 }?.let {
-                stringResource(
-                    R.string.shell_updated,
-                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)),
-                )
-            }
             Text(
-                listOfNotNull(itemsText, updatedText).joinToString(" · "),
+                listOfNotNull(itemsText, statusText).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -340,12 +353,17 @@ private fun PanelPlaylistRow(
                     )
                 }
                 // Only plain file imports have nothing to re-fetch.
-                if (playlist.url != null || playlist.xtreamBase != null) {
+                if (playlist.hasRemoteCatalog || playlist.epgUrl != null) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.common_refresh)) },
                         leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
                         enabled = refreshEnabled,
                         onClick = { menuOpen = false; onRefresh() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.refresh_schedule_action)) },
+                        leadingIcon = { Icon(Icons.Outlined.Schedule, contentDescription = null) },
+                        onClick = { menuOpen = false; onSchedule() },
                     )
                 }
                 DropdownMenuItem(

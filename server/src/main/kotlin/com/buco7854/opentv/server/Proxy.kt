@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -22,6 +23,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
@@ -98,6 +100,8 @@ class StreamProxy private constructor(
     private val activeImageFiles = HashMap<Path, Int>()
     private val retiredImageFiles = HashSet<Path>()
     private val imageLoads = ConcurrentHashMap<String, CompletableDeferred<CachedImage>>()
+    private val imageRefreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val imageRefreshSlots = Semaphore(4)
     private var imageCacheBytes = 0L
     private var imageMemoryBytes = 0L
 
@@ -186,42 +190,48 @@ class StreamProxy private constructor(
         }
 
         val cached = cachedImage(target)
-        val entry = if (cached != null && cached.isFresh()) {
-            cached
-        } else {
-            try {
-                loadImage(target, uri, cached)
-            } catch (error: ImageFetchException) {
-                // A validator failure should not turn an already-renderable grid into broken
-                // placeholders. The capability and playlist access were checked before here;
-                // serving its last good bytes changes availability, not authorization.
-                cached?.takeIf(CachedImage::storageExists) ?: run {
-                    call.respond(error.status, ApiErrorDto(error.code, error.message.orEmpty()))
-                    return
-                }
-            }
+        if (cached != null && retainImage(cached)) {
+            if (!cached.isFresh()) refreshImage(target, uri, cached)
+            respondImage(call, cached)
+            return
         }
-
-        // A stale entry can have been evicted between lookup and response. Retry once through
-        // the single-flight rather than racing a LocalFileContent open against deletion.
-        if (!retainImage(entry)) {
-            val reloaded = try {
-                loadImage(target, uri, null)
+        // A disk entry may be evicted between lookup and retention. Retry just once.
+        repeat(2) {
+            val entry = try {
+                loadImage(target, uri)
             } catch (error: ImageFetchException) {
                 call.respond(error.status, ApiErrorDto(error.code, error.message.orEmpty()))
                 return
             }
-            if (!retainImage(reloaded)) {
-                call.respond(
-                    HttpStatusCode.BadGateway,
-                    ApiErrorDto("upstream_failure", "Image cache entry disappeared"),
-                )
+            if (retainImage(entry)) {
+                respondImage(call, entry)
                 return
             }
-            respondImage(call, reloaded)
-            return
         }
-        respondImage(call, entry)
+        call.respond(HttpStatusCode.BadGateway, ApiErrorDto("upstream_failure", "Image cache entry disappeared"))
+    }
+
+    // A returning viewer can hit an entire grid of stale posters. Keep the last good
+    // bytes visible and never queue a backlog of optional provider reads.
+    private fun refreshImage(target: String, uri: URI, stale: CachedImage) {
+        synchronized(imageCacheLock) {
+            val now = System.currentTimeMillis()
+            if (imageCache[target] !== stale || now < stale.retryAfterMs || !imageRefreshSlots.tryAcquire()) return
+            stale.retryAfterMs = now + IMAGE_REFRESH_RETRY_MS
+        }
+        imageRefreshScope.launch {
+            val fresh = try {
+                fetchImage(uri, stale)
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                return@launch
+            }
+            synchronized(imageCacheLock) {
+                // Never restore an evicted entry or overwrite a newer cold load.
+                if (imageCache[target] === stale) cacheImage(target, fresh)
+                else if (fresh.path != stale.path) fresh.path?.let(::retireImage)
+            }
+        }.invokeOnCompletion { imageRefreshSlots.release() }
     }
 
     private suspend fun respondImage(call: ApplicationCall, entry: CachedImage) {
@@ -258,14 +268,22 @@ class StreamProxy private constructor(
         call.response.header(CONTENT_TYPE_OPTIONS_HEADER, "nosniff")
     }
 
-    private suspend fun loadImage(target: String, uri: URI, stale: CachedImage?): CachedImage {
+    private suspend fun loadImage(target: String, uri: URI): CachedImage {
         while (true) {
             val mine = CompletableDeferred<CachedImage>()
             val existing = imageLoads.putIfAbsent(target, mine)
-            if (existing != null) return existing.await()
+            if (existing != null) {
+                try {
+                    return existing.await()
+                } catch (_: CancellationException) {
+                    // A previous page's request was cancelled while this page still needs the poster.
+                    currentCoroutineContext().ensureActive()
+                    imageLoads.remove(target, existing)
+                    continue
+                }
+            }
             try {
-                val loaded = fetchImage(uri, stale)
-                cacheImage(target, loaded)
+                val loaded = cachedImage(target) ?: fetchImage(uri, null).also { cacheImage(target, it) }
                 mine.complete(loaded)
                 return loaded
             } catch (error: Throwable) {
@@ -956,6 +974,7 @@ class StreamProxy private constructor(
     internal fun sharedHlsStats(group: String): SharedHlsCacheStats = sharedHls.stats(group)
 
     fun close() {
+        imageRefreshScope.cancel()
         sharedHls.close()
         activeStreamingClients.keys.toList().forEach(::cancelStreamingClients)
         while (true) idleStreamingClients.poll()?.shutdownNow() ?: break
@@ -972,6 +991,8 @@ class StreamProxy private constructor(
         val lastModified: String?,
         val cachedAtMs: Long,
     ) {
+        // Guarded by imageCacheLock. A successful refresh replaces the entry.
+        var retryAfterMs = 0L
         fun isFresh(): Boolean = System.currentTimeMillis() - cachedAtMs < IMAGE_REVALIDATE_MS
         fun storageExists(): Boolean = bytes != null || path?.let(Files::exists) == true
     }
@@ -989,6 +1010,7 @@ class StreamProxy private constructor(
         const val MAX_MEMORY_IMAGE_CACHE_BYTES = 32L * 1024 * 1024
         const val MAX_IMAGE_CACHE_ENTRIES = 512
         const val IMAGE_REVALIDATE_MS = 60 * 60_000L
+        const val IMAGE_REFRESH_RETRY_MS = 30_000L
         const val IMAGE_FETCH_TIMEOUT_MS = 5_000L
         const val IMAGE_COPY_BUFFER_BYTES = 64 * 1024
         const val IMAGE_CACHE_CONTROL = "private, max-age=86400"

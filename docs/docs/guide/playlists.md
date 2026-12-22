@@ -32,4 +32,20 @@ Pick a `.m3u` or `.m3u8` file from your device storage.
 
 ## Refreshing
 
-Playlists refresh on their own schedule and are throttled to avoid hammering your provider. You can pull to refresh when you want the latest, which is also rate limited for safety.
+Opening Browse never starts a playlist update. By default, OpenTV checks both the catalog and the TV guide at **04:00 and 16:00**. Each source can have a different schedule. Choose every 6, 12, 24 or 48 hours, or turn off automatic updates for either part. The preferred hour anchors the schedule. For example, a 12-hour interval starting at 07:00 gives you 07:00 and 19:00.
+
+### Server playlists
+
+Open the playlist menu in the web client and choose **Refresh and schedule** as an administrator. This also applies to the installed web app and Android devices connected to that server. The schedule uses the server's local time zone and continues when all clients are closed.
+
+The server checks for due work once a minute and handles one playlist at a time. Active playback can delay a scheduled run by up to two hours. While a new catalog is being prepared, you can keep browsing, searching and opening favorites from the previous version. Use **Refresh now** to request an update. You can close the dialog while it runs.
+
+### Standalone Android and Android TV
+
+Use **Refresh schedule** in the local playlist menu. Android schedules updates in the background using the device's time zone. Network availability, battery, storage, sleep and playback can delay a run. The Wi-Fi option waits for an unmetered connection. You can also refresh manually.
+
+A playlist imported from a file needs a new import to change its contents. Its linked XMLTV guide can still refresh automatically.
+
+### Updating an existing installation
+
+Keep the server data directory and install the Android update over the existing app. The new schedules apply automatically, including to sources already due. No database reset, playlist import or PWA reinstall is required. Close and reopen existing browser tabs and installed app windows to pick up the new client.

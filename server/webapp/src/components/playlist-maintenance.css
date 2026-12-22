@@ -1,0 +1,23 @@
+.dialog.playlist-maintenance { gap: 16px; max-width: 520px; }
+.playlist-maintenance section,
+.maintenance-schedule { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--c-panel); }
+.maintenance-state { display: flex; align-items: center; gap: 8px; font: var(--type-body-medium); }
+.maintenance-state .icon { flex: none; color: var(--c-bad); }
+.maintenance-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c-good); }
+.maintenance-dot.running { background: var(--c-accent); animation: maintenance-pulse 1.2s ease-in-out infinite; }
+@keyframes maintenance-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .maintenance-dot.running { animation: none; } }
+.maintenance-times { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; font: var(--type-body-small); }
+.maintenance-times dt { color: var(--c-fg2); }
+.maintenance-times dd { text-align: right; font-variant-numeric: tabular-nums; }
+.maintenance-refresh { align-self: flex-start; }
+.maintenance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.maintenance-schedule > .btn { align-self: flex-end; }
+.maintenance-error { display: flex; align-items: flex-start; gap: 8px; color: var(--c-bad); font: var(--type-body-small); }
+.maintenance-error .icon { flex: none; }
+@media (max-width: 640px) {
+  .playlist-maintenance section, .maintenance-schedule { padding: 12px; }
+  .maintenance-times { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .maintenance-times dd { text-align: left; margin-bottom: 6px; }
+  .maintenance-refresh, .maintenance-schedule > .btn { align-self: stretch; }
+}

@@ -92,6 +92,15 @@ interface PlaylistStore {
     fun observe(id: Long): Flow<Playlist?>
     suspend fun insert(playlist: Playlist): Long
     suspend fun update(playlist: Playlist)
+
+    /** Background guide requests can finish after the source has been edited or removed. */
+    suspend fun updateGuideState(playlist: Playlist): Boolean {
+        val current = get(playlist.id) ?: return false
+        if (current.epgUrl != playlist.epgUrl) return false
+        update(current.copy(epgEtag = playlist.epgEtag, epgLastModified = playlist.epgLastModified,
+            epgLastRefreshedMs = playlist.epgLastRefreshedMs))
+        return true
+    }
     suspend fun delete(id: Long)
 }
 
@@ -105,6 +114,11 @@ interface ChannelStore {
     suspend fun replaceKinds(playlistId: Long, kinds: List<Int>, channels: List<Channel>) {
         kinds.forEach { deleteForPlaylistKind(playlistId, it) }
         insertAll(channels)
+    }
+    /** Apply a provider snapshot. Return false when the stored rows already match it. */
+    suspend fun refreshKinds(playlistId: Long, kinds: List<Int>, channels: List<Channel>): Boolean {
+        replaceKinds(playlistId, kinds, channels)
+        return true
     }
     suspend fun count(playlistId: Long, kind: Int): Int
     fun observeGroups(playlistId: Long, kind: Int): Flow<List<GroupCount>>

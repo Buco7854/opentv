@@ -14,10 +14,10 @@ const programmeId = (entry: GuideEntry) => `${entry.startMs}:${entry.title}`;
 export function GuideSheet({ channel, onDismiss, onPlayCatchup, container }: {
   channel: Channel;
   onDismiss: () => void;
-  onPlayCatchup: (channelId: number, startMs: number, endMs: number) => void;
+  onPlayCatchup: (contentId: string, startMs: number, endMs: number) => void;
   container?: Element | null;
 }) {
-  const guide = useAsync(() => api.guide(channel.contentId), [channel.contentId]);
+  const guide = useAsync(signal => api.guide(channel.contentId, signal), [channel.contentId]);
   const entries = guide.data;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const nowRef = useRef<HTMLDivElement | null>(null);
@@ -43,7 +43,7 @@ export function GuideSheet({ channel, onDismiss, onPlayCatchup, container }: {
 
   function replay(entry: GuideEntry) {
     onDismiss();
-    onPlayCatchup(channel.id, entry.startMs, entry.endMs);
+    onPlayCatchup(channel.contentId, entry.startMs, entry.endMs);
   }
 
   return (

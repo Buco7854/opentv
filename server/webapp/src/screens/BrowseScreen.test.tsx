@@ -5,8 +5,10 @@ import {
   api, ChannelKind, GroupCount, PlaylistDetail, PlaylistOperation,
 } from '../api';
 import { t } from '../i18n';
+import { useLibrary } from '../library';
 import { BrowseScreen } from './BrowseScreen';
 
+vi.mock('../library', () => ({ useLibrary: vi.fn() }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: 'ADMIN' } }) }));
 vi.mock('../player/PlayerNavigation', () => ({
   usePlayer: () => ({ playChannel: vi.fn(), playCatchup: vi.fn() }),
@@ -65,6 +67,7 @@ function LocationMarker() {
 describe('BrowseScreen', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.mocked(useLibrary).mockReturnValue({ playlists: [detail.playlist] } as ReturnType<typeof useLibrary>);
     vi.spyOn(api, 'playlistDetail').mockResolvedValue(detail);
     vi.spyOn(api, 'playlistCapabilities').mockResolvedValue({ operations: [] });
     vi.spyOn(api, 'groups').mockImplementation(async (_id, kind) =>
@@ -86,6 +89,34 @@ describe('BrowseScreen', () => {
     });
     vi.spyOn(api, 'favorites').mockResolvedValue([]);
     vi.spyOn(api, 'downloads').mockResolvedValue([]);
+  });
+
+  it('opens the right series listing before counts arrive on a restored Xtream page', async () => {
+    vi.mocked(useLibrary).mockReturnValue({
+      playlists: [{ ...detail.playlist, mode: 'xtream', hasXtreamPanel: true }],
+    } as ReturnType<typeof useLibrary>);
+    vi.mocked(api.playlistDetail).mockReturnValue(new Promise(() => {}));
+    const view = renderBrowse('/browse/1?t=2&g=Drama');
+    await waitFor(() => expect(api.xtreamSeries).toHaveBeenCalledTimes(1));
+    expect(api.seriesGroups).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('never starts or polls provider maintenance, even when refresh is in-app', async () => {
+    vi.mocked(api.playlistCapabilities).mockResolvedValue({
+      operations: [{ operation: PlaylistOperation.REFRESH, execution: 'IN_APP', browserPath: null }],
+    });
+    const refresh = vi.spyOn(api, 'refreshPlaylist');
+    const view = renderBrowse('/browse/1?t=1');
+    await view.findByText('Action');
+    await act(async () => {});
+
+    expect(api.startRefreshJob).not.toHaveBeenCalled();
+    expect(api.refreshJobStatus).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(api.playlistDetail).toHaveBeenCalledTimes(1);
+    expect(api.groups).toHaveBeenCalledTimes(1);
+    view.unmount();
   });
 
   it('does not descend into the previous section category after a tab switch', async () => {

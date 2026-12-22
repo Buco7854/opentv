@@ -192,6 +192,29 @@ data class PlaylistRefreshJobDto(
     val result: PlaylistRefreshResultDto? = null,
 )
 
+/** Administrator-chosen maintenance cadence. Intervals are 0 (off), 6, 12, 24 or 48 hours. */
+@Serializable
+data class PlaylistScheduleDto(
+    val intervalHours: Int,
+    val guideIntervalHours: Int,
+    /** Server-local hour (0..23) that scheduled refreshes align to. */
+    val preferredHour: Int,
+)
+
+@Serializable
+data class PlaylistRefreshStateDto(
+    val schedule: PlaylistScheduleDto,
+    val lastRefreshedMs: Long,
+    val guideLastRefreshedMs: Long,
+    /** Null when the catalog schedule is off or the playlist has no remote catalog. */
+    val nextRefreshMs: Long?,
+    /** Null when the guide schedule is off or no guide URL is configured. */
+    val nextGuideMs: Long?,
+    val running: Boolean,
+    /** The most recent refresh, manual or scheduled, did not complete. */
+    val failed: Boolean,
+)
+
 object PlaylistRefreshJobStatus {
     const val QUEUED = "QUEUED"
     const val RUNNING = "RUNNING"

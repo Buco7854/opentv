@@ -116,7 +116,9 @@ absent from the initial bundle.
   this origin and forbids script attributes as the compensating control for a
   script-readable token. There is no compatibility transport for former cookie sessions.
 - Android stores a hub's bearer only in `HubSessionVault`: AES-256-GCM under a
-  non-exportable Android Keystore key. The token never enters Room.
+  non-exportable Android Keystore key. The token never enters Room. Foreground reads
+  share the decrypted value for the exact saved ciphertext. Activity stop drops the
+  in-memory cache and background workers cannot refill it.
 - Browser WebSockets cannot set `Authorization`, so `/playback/{id}/ws-token` mints a
   signed 30-second capability bound to the auth session and playback lease. The client
   puts only that capability in the `ws_token` query parameter; the route-scoped
@@ -170,6 +172,15 @@ absent from the initial bundle.
   behind catalog/guide writes. Server one-shot groups/counts/episodes/series reads also
   bypass `Flow.first()`, whose initial invalidation-trigger sync acquires the writer.
   Keep page reads and content-identity mapping inside the same stable catalog read gate.
+- Browse never initiates catalog maintenance. The server owns its per-source schedules
+  in ServerSettings. Android WorkManager owns local playlists only. RefreshSchedule in
+  :core computes both catalog and guide times. Zero disables a part. The server starts
+  its scheduler after repair and closes it with PlaylistApplicationService.
+- During refresh, CatalogGate pins a pre-swap SQLite WAL reader and serves catalog
+  reads through it until reconciliation completes. Keep authentication, authorization,
+  user mutations and provider I/O outside that reader. PublishedCatalog can serve
+  existing identities only. Missing identities retry against the new generation.
+  PlaylistRefreshTest covers readers on both sides of the channel commit.
 - Xtream episode fetches are single-flighted per series outside catalog gates; only the
   source-rechecked atomic episode replacement and identity rebind hold the server write gate.
   Once admitted, that local commit/rebind completes despite request cancellation.
@@ -181,8 +192,9 @@ absent from the initial bundle.
   maintained by triggers. Ranking is title-prefix, then word boundary, then mid-word, and
   every section is capped server-side. Room 2.x cannot export FTS5 entities, so that DDL
   lives in a database creation/open callback and is proven by `OpenTvDatabaseSchemaTest`
-  rather than by the exported JSON. The catalog is rewritten wholesale on refresh, so
-  index cost is paid on every refresh.
+  rather than by the exported JSON. Room compares provider snapshots in pages and
+  retains matching rows. Position-only moves keep IDs and skip FTS update triggers
+  inside the same writer transaction. Large changes use the bulk rebuild path.
 - The image proxy caches: bounded memory tier, disk tier for large posters, LRU eviction,
   single-flight so concurrent grids fetch a poster once, and upstream validator
   revalidation. The disk tier is optional - a filesystem that refuses it degrades the tier,
@@ -192,11 +204,12 @@ absent from the initial bundle.
 - Image fetches have a five-second total deadline covering headers and body. Blocking
   reads are interruptible, so an upstream that sends headers then stalls cannot keep
   an IO worker, browser connection or single-flight waiter stuck indefinitely.
+  Expired cached posters remain available during bounded background revalidation.
 - Remux fragments are served with `LocalFileContent`, so ranges work and a fragment never
   lands in heap. One `media_start` debug record per playback start carries the stage
   timings (connection limit, ffprobe, preparation, launch, init, first fragment), so
   startup latency is measurable in production instead of argued about.
-- A catalog refresh deletes and re-inserts channel rows, so every numeric channel id is a
+- A catalog refresh can delete and re-insert channel rows, so every numeric channel id is a
   refresh-generation value. Browser links, and anything that must outlive a refresh, use the
   stable `contentId`; `/content/{contentId}` serves the same three reads as `/channels/{id}`,
   which stays only for links made before this. `ContentIdentityServiceTest` proves a content
@@ -443,13 +456,17 @@ absent from the initial bundle.
   already foreground; a true initial promotion failure follows the ordinary retry/failure path.
 - Playlist-dependent web routes are guarded by `LibraryProvider`; keep empty,
   missing, and failed-library states out of feature-screen loading spinners.
+- With a stored bearer, `shellWarmup.ts` loads the current route and starts one
+  `/playlists` read during authentication. The read cannot broadcast auth failures.
+  Only the same bearer can reuse it, once within 30 seconds. A full timeout is
+  reported without an automatic second timeout. See `library.test.tsx`.
 - `PlaylistRepository.refresh` reports whether it actually rewrote the catalog;
   reconciliation runs only when it did. Android ignores the result.
 - Server refresh prepares network responses and parsed rows before taking `CatalogGate`;
   only the bulk catalog swap and identity reconciliation hold its write side.
   The per-playlist refresh lock ends after prepare, so update's gate-then-lock
   path cannot deadlock with refresh. Apply rechecks source identity and current
-  overrides/section counts. M3U uses the set-wise FTS-safe channel replace.
+  overrides/section counts. Both M3U and Xtream use `refreshKinds` for snapshots.
 - The playback lease has exactly one owner (`PlayerProvider`). The session
   reporter never ends it, or a StrictMode remount deletes the lease it is about
   to heartbeat against.
@@ -525,11 +542,11 @@ absent from the initial bundle.
     `sessions().touch()` for 3.2s at 20k channels and blew Room's 30s writer-pool timeout at
     120k. Bulk catalog mutations must drop the FTS triggers inside the transaction, mutate
     set-wise, rebuild the indexes, and restore the triggers (`RoomStorage`, `Transactions`).
-  - Identity reconciliation's row-by-row `updateAll` blocked it for 26s at 120k rows.
-    Insert/rebind now commits in 2,000-row chunks so other writers interleave. Reader-visible
-    atomicity comes from `CatalogGate` holding across all chunks, NOT from one transaction;
-    startup repair covers a crash mid-chunk. Retirement stays single-transaction because it
-    is set-wise and measured 148ms at 120k.
+  - Identity updates write only the binding, timestamp and retired flag in batches of
+    2,000. New identities insert in groups of 10,000 to limit repeated WAL writes to
+    random index pages. The old generation remains visible through the pinned reader.
+    Startup repair covers a crash between chunks. Run PlaylistRefreshTest.concurrentCatalogPublication
+    with OPENTV_PUBLICATION_ROWS=100000 to measure concurrent reads and session writes.
   Any new bulk write over catalog or identity rows must be measured against a concurrent
   `sessions().touch()`, not just for throughput. `MergedDatabaseContentionTest` is the harness.
 - Server playlist grants/defaults/content identities have real foreign keys to the catalog:

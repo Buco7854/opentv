@@ -246,7 +246,7 @@ class PlaylistRepository(
     }
 
     /** Network and parsing phase. Never holds the server's catalog gate while fetching. */
-    suspend fun prepareRefresh(playlistId: Long, force: Boolean = false): PreparedRefresh? =
+    suspend fun prepareRefresh(playlistId: Long, force: Boolean = false, scheduled: Boolean = false): PreparedRefresh? =
         playlistLock(playlistId).withLock {
             val playlist = storage.playlists.get(playlistId) ?: return null
             val now = nowMs()
@@ -254,7 +254,7 @@ class PlaylistRepository(
             if (force) {
                 if (now - lastAttempt < FORCED_MIN_INTERVAL_MS) return null
             } else {
-                if (now - playlist.lastRefreshedMs < MIN_REFRESH_INTERVAL_MS) return null
+                if (!scheduled && now - playlist.lastRefreshedMs < MIN_REFRESH_INTERVAL_MS) return null
                 if (now - lastAttempt < FAILURE_RETRY_INTERVAL_MS) return null
             }
 
@@ -279,6 +279,9 @@ class PlaylistRepository(
                     result.body.readLines { lines ->
                         var epgFromFile: String? = null
                         val rows = parseChannels(playlistId, lines) { epgFromFile = it }
+                        check(rows.isNotEmpty() || playlist.channelCount == 0) {
+                            "Provider returned an empty playlist"
+                        }
                         PreparedRefresh(
                             playlist, now,
                             Payload.M3u(rows, epgFromFile, result.etag, result.lastModified),
@@ -294,12 +297,12 @@ class PlaylistRepository(
     suspend fun applyRefresh(prepared: PreparedRefresh): Boolean {
         val playlist = storage.playlists.get(prepared.source.id) ?: return false
         if (!playlist.sameSourceAs(prepared.source)) return false
-        when (val payload = prepared.payload) {
+        return when (val payload = prepared.payload) {
             is Payload.M3u -> {
                 val overrides = storage.groupOverrides.forPlaylist(playlist.id)
                     .associate { it.groupTitle to it.kind }
                 val rows = payload.channels.map { applyOverride(it, overrides) }
-                storage.channels.replaceKinds(
+                val changed = storage.channels.refreshKinds(
                     playlist.id,
                     listOf(ChannelKind.LIVE, ChannelKind.MOVIE, ChannelKind.SERIES),
                     rows,
@@ -313,14 +316,14 @@ class PlaylistRepository(
                         epgUrl = playlist.epgUrl ?: payload.epgUrl,
                     )
                 )
+                changed
             }
             is Payload.Xtream -> applyXtream(playlist, prepared.atMs, payload)
         }
-        return true
     }
 
-    suspend fun refresh(playlistId: Long, force: Boolean = false): Boolean =
-        prepareRefresh(playlistId, force)?.let { applyRefresh(it) } ?: false
+    suspend fun refresh(playlistId: Long, force: Boolean = false, scheduled: Boolean = false): Boolean =
+        prepareRefresh(playlistId, force, scheduled)?.let { applyRefresh(it) } ?: false
 
     private fun Playlist.sameSourceAs(other: Playlist): Boolean =
         url == other.url && xtreamBase == other.xtreamBase &&
@@ -347,6 +350,9 @@ class PlaylistRepository(
         val seriesList = runCatching { xtreamApi.fetchSeriesList(creds) }
             .getOrElse { it.rethrowCancellation(); log.log("Xtream series list", it); emptyList() }
 
+        check(playlist.channelCount == 0 || live.isNotEmpty() || vod.isNotEmpty() || seriesList.isNotEmpty()) {
+            "Provider returned an empty catalog"
+        }
         // Build rows without consulting the current catalog or category corrections.
         var position = 0
         val channelRows = ArrayList<Channel>(live.size + vod.size)
@@ -403,7 +409,7 @@ class PlaylistRepository(
         return Payload.Xtream(channelRows, seriesRows, live.size, vod.size, seriesList.size)
     }
 
-    private suspend fun applyXtream(playlist: Playlist, now: Long, prepared: Payload.Xtream) {
+    private suspend fun applyXtream(playlist: Playlist, now: Long, prepared: Payload.Xtream): Boolean {
         // Panels transiently return empty lists (rate limiting / account block); keep
         // existing content for any section that had entries but came back empty.
         val oldLive = storage.channels.count(playlist.id, ChannelKind.LIVE)
@@ -440,9 +446,13 @@ class PlaylistRepository(
                 else -> row.copy(kind = forced)
             }
         }
-        storage.channels.replaceKinds(playlist.id, replaceKinds, corrected)
+        val channelsChanged = storage.channels.refreshKinds(playlist.id, replaceKinds, corrected)
 
-        if (!keepSeries) {
+        val seriesChanged = !keepSeries && (oldSeries != prepared.series.size || run {
+            val incoming = prepared.series.associateBy { it.seriesId }
+            storage.xtreamSeries.getAll(playlist.id).any { it != incoming[it.seriesId] }
+        })
+        if (seriesChanged) {
             storage.xtreamSeries.replaceAll(playlist.id, prepared.series)
         }
 
@@ -455,6 +465,7 @@ class PlaylistRepository(
                 epgUrl = playlist.epgUrl ?: Xtream.xmltvUrl(playlist.credentials()!!),
             )
         )
+        return channelsChanged || seriesChanged
     }
 
     /** Inserts entries in batches of 500 to keep large playlists off-heap. */

@@ -2,24 +2,21 @@
 
 import { useNavigate, useParams } from 'react-router';
 import { api, ChannelKind } from '../api';
-import { castFromNames, CastRow, decodeCast } from '../components/CastRow';
+import { CastRow } from '../components/CastRow';
 import { asyncFallback, FavoriteIcon, Pill } from '../components/Common';
 import { ScreenHeader } from '../components/Primitives';
 import { useAsync, useFavorites } from '../hooks';
 import { t } from '../i18n';
 import { starRating } from '../lib/format';
-import { EpisodeList, Poster } from './DetailScreens';
+import { EpisodeList, Poster, useSeriesCast } from './DetailScreens';
 
 export function XtreamSeriesScreen() {
   const { playlistId: pid, seriesId: sid } = useParams();
   const playlistId = Number(pid);
   const seriesId = sid ?? '';
   const navigate = useNavigate();
-  const request = useAsync(async () => {
-    const detail = await api.xseries(playlistId, seriesId);
-    const metadata = await api.meta('series', detail.series.name).catch(() => null);
-    return { ...detail, metadata };
-  }, [playlistId, seriesId]);
+  const request = useAsync(signal => api.xseries(playlistId, seriesId, signal), [playlistId, seriesId]);
+  const cast = useSeriesCast(request.data?.series.name, request.data?.series.castNames);
   const { favoriteContentIds, toggleFavorite } = useFavorites(playlistId);
 
   const pending = asyncFallback(request);
@@ -32,9 +29,7 @@ export function XtreamSeriesScreen() {
     );
   }
 
-  const { series, episodes, error, metadata } = request.data!;
-  const enrichedCast = decodeCast(metadata?.castJson ?? null);
-  const cast = enrichedCast.length > 0 ? enrichedCast : castFromNames(series.castNames);
+  const { series, episodes, error } = request.data!;
 
   return (
     <>

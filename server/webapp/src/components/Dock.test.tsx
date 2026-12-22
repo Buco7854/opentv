@@ -33,7 +33,8 @@ vi.mock('../library', () => ({
     ...library,
   }),
 }));
-vi.mock('../hooks', () => ({
+vi.mock('../hooks', async (importOriginal) => ({
+  useResource: (await importOriginal<typeof import('../hooks')>()).useResource,
   useDownloads: () => ({ list: [], byContentId: new Map(), refresh: vi.fn() }),
 }));
 vi.mock('../auth/AuthProvider', () => ({
@@ -196,7 +197,7 @@ describe('Dock playlist operations', () => {
     expect(view.queryByText('Legacy English warning')).toBeNull();
   });
 
-  it('reports a successful catalog refresh with a failed guide as a partial failure', async () => {
+  it('opens maintenance from management and reports a refreshed catalog with a failed guide', async () => {
     vi.spyOn(api, 'playlistCapabilities').mockResolvedValue({
       operations: [{
         operation: PlaylistOperation.REFRESH,
@@ -204,27 +205,51 @@ describe('Dock playlist operations', () => {
         browserPath: null,
       }],
     });
-    vi.spyOn(api, 'refreshPlaylist').mockResolvedValue({
-      playlist: {
-        id: 7,
-        name: 'Provider',
-        mode: 'url',
-        hasXtreamPanel: false,
-        lastRefreshedMs: 123,
-        channelCount: 12,
+    vi.spyOn(api, 'playlistSchedule').mockResolvedValue({
+      schedule: { intervalHours: 12, guideIntervalHours: 12, preferredHour: 4 },
+      lastRefreshedMs: 0, guideLastRefreshedMs: 0,
+      nextRefreshMs: null, nextGuideMs: null, running: false, failed: false,
+    });
+    const legacy = vi.spyOn(api, 'refreshPlaylist');
+    vi.spyOn(api, 'startRefreshJob').mockResolvedValue({
+      id: 'job-1',
+      status: 'SUCCEEDED',
+      result: {
+        playlist: {
+          id: 7, name: 'Provider', mode: 'url', hasXtreamPanel: false, lastRefreshedMs: 123, channelCount: 12,
+        },
+        catalogChanged: true,
+        epgStatus: 'FAILED',
       },
-      catalogChanged: true,
-      epgStatus: 'FAILED',
     });
     const view = renderDock();
 
-    await openAction(view, t('playlists.refresh'));
+    await openAction(view, t('playlists.maintenance'));
+    expect(api.playlistSchedule).toHaveBeenCalledWith(7);
+    fireEvent.click(await view.findByRole('button', { name: t('maintenance.refreshNow') }));
 
     await waitFor(() => {
       expect(document.querySelector('.toast.error .toast-text')?.textContent)
         .toBe(t('playlists.refreshedGuideFailed'));
     });
-    expect(document.body.textContent).not.toContain(t('playlists.refreshed'));
+    expect(api.startRefreshJob).toHaveBeenCalledWith(7, true);
+    expect(legacy).not.toHaveBeenCalled();
+    expect(library.reload).toHaveBeenCalled();
+  });
+
+  it('gives non-administrators a manual refresh without reading the admin schedule', async () => {
+    actor.role = 'USER';
+    vi.spyOn(api, 'playlistCapabilities').mockResolvedValue({
+      operations: [{ operation: PlaylistOperation.REFRESH, execution: 'IN_APP', browserPath: null }],
+    });
+    const schedule = vi.spyOn(api, 'playlistSchedule');
+    const view = renderDock();
+
+    await openAction(view, t('playlists.refresh'));
+
+    expect(await view.findByRole('button', { name: t('maintenance.refreshNow') })).toBeTruthy();
+    expect(view.queryByText(t('maintenance.schedule'))).toBeNull();
+    expect(schedule).not.toHaveBeenCalled();
   });
 
   it('navigates browser-owned operations without calling their in-app endpoint', async () => {

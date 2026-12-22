@@ -35,6 +35,8 @@ const MIRRORS: ReadonlyArray<readonly [string, string]> = [
   ['PlaylistEditDto', 'PlaylistEdit'],
   ['PlaylistRefreshResultDto', 'PlaylistRefreshResult'],
   ['PlaylistRefreshJobDto', 'PlaylistRefreshJob'],
+  ['PlaylistScheduleDto', 'PlaylistSchedule'],
+  ['PlaylistRefreshStateDto', 'PlaylistRefreshState'],
   ['PlaylistDeleteInfoDto', 'PlaylistDeleteInfo'],
   ['PlaylistDetailDto', 'PlaylistDetail'],
   ['PlaylistCapabilitiesDto', 'PlaylistCapabilities'],

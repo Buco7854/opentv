@@ -6,13 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.buco7854.opentv.AppGraph
 import com.buco7854.opentv.OpenTvApp
 import com.buco7854.opentv.R
-import com.buco7854.opentv.core.log.rethrowCancellation
 import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.core.model.Download
 import com.buco7854.opentv.core.model.DownloadStatus
 import com.buco7854.opentv.core.model.Playlist
-import com.buco7854.opentv.diag.ErrorLog
 import com.buco7854.opentv.download.downloadIdentityKey
+import com.buco7854.opentv.hub.HubUnauthorizedException
+import com.buco7854.opentv.hub.HubUnreachableException
 import com.buco7854.opentv.source.CatalogGateway
 import com.buco7854.opentv.source.CatalogGroup
 import com.buco7854.opentv.source.CatalogItem
@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -61,19 +62,39 @@ class BrowseViewModel private constructor(
     val sourceId: SourceId,
     private val gateway: CatalogGateway,
     private val graph: AppGraph?,
+    private val initialTab: Int?,
+    private val initialGroup: String?,
 ) : ViewModel() {
-    constructor(app: Application, sourceId: SourceId) : this(
+    /**
+     * The route's tab and category are applied before any request starts, so a deep
+     * link into a category does not first load (and then cancel) the default Live tab.
+     */
+    constructor(
+        app: Application,
+        sourceId: SourceId,
+        initialTab: Int? = null,
+        initialGroup: String? = null,
+    ) : this(
         application = app,
         sourceId = sourceId,
         gateway = OpenTvApp.graph.catalogFor(sourceId),
         graph = OpenTvApp.graph,
+        initialTab = initialTab,
+        initialGroup = initialGroup,
     )
 
-    internal constructor(sourceId: SourceId, gateway: CatalogGateway) : this(
+    internal constructor(
+        sourceId: SourceId,
+        gateway: CatalogGateway,
+        initialTab: Int? = null,
+        initialGroup: String? = null,
+    ) : this(
         application = null,
         sourceId = sourceId,
         gateway = gateway,
         graph = null,
+        initialTab = initialTab,
+        initialGroup = initialGroup,
     )
 
     private val mutableTraits = MutableStateFlow<SourceTraits?>(null)
@@ -126,26 +147,69 @@ class BrowseViewModel private constructor(
     private var groupsGeneration = 0L
     private var groupsJob: Job? = null
 
+    /** Null while a traits request is in flight; otherwise its last outcome. */
+    private val traitsLoad = MutableStateFlow<CatalogResult<SourceTraits>?>(null)
+    private var traitsJob: Job? = null
+
     init {
-        viewModelScope.launch {
-            val resolvedTraits = try {
-                gateway.traits()
+        if (initialTab != null || initialGroup != null) seedFromRoute(initialTab, initialGroup)
+        val localSource = sourceId as? SourceId.LocalPlaylist
+        if (graph != null && localSource != null) {
+            viewModelScope.launch {
+                val resolvedTraits = try {
+                    gateway.traits()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    traitsLoad.value = CatalogResult.Failed(error)
+                    fail(CatalogLoadError.Failed(error))
+                    return@launch
+                }
+                applyTraits(resolvedTraits)
+                traitsLoad.value = CatalogResult.Success(resolvedTraits)
+                // Opening a catalog never refreshes it: maintenance is scheduled in the background.
+                observeLocal(localSource.playlistId, resolvedTraits)
+                observeAncillary()
+            }
+        } else {
+            // A remote source's traits cost two or three server round trips (playlist detail,
+            // capabilities, and the edit form for administrators). Categories, Live and Movie
+            // listings and favourites need none of them, so they start now, alongside traits,
+            // instead of queueing behind them. Only a Series listing waits, because it chooses
+            // between the panel-series and grouped-series endpoints from those traits.
+            observeGateway()
+            observeAncillary()
+            loadTraits()
+        }
+    }
+
+    private fun loadTraits() {
+        if (traitsJob?.isActive == true) return
+        traitsLoad.value = null
+        traitsJob = viewModelScope.launch {
+            val result: CatalogResult<SourceTraits> = try {
+                CatalogResult.Success(gateway.traits())
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: HubUnauthorizedException) {
+                CatalogResult.SignedOut
+            } catch (_: HubUnreachableException) {
+                CatalogResult.Unreachable
             } catch (error: Throwable) {
-                fail(CatalogLoadError.Failed(error))
-                return@launch
+                CatalogResult.Failed(error)
             }
-            mutableTraits.value = resolvedTraits
-            resolvedTraits.contentCounts.forEach(::setCount)
-            val localSource = sourceId as? SourceId.LocalPlaylist
-            if (graph != null && localSource != null) {
-                observeLocal(localSource.playlistId, resolvedTraits)
-                refreshLocal(localSource.playlistId)
-            } else {
-                observeGateway()
-            }
-            observeAncillary()
+            if (result is CatalogResult.Success) applyTraits(result.value)
+            // A failure here is not a catalog failure: categories and listings report their
+            // own outcome. It only blocks the Series listing, which reports it from there.
+            traitsLoad.value = result
+        }
+    }
+
+    private fun applyTraits(resolved: SourceTraits) {
+        mutableTraits.value = resolved
+        // A category request that already answered is the fresher count for its kind.
+        resolved.contentCounts.forEach { (kind, count) ->
+            if (kind !in mutableContentCounts.value) setCount(kind, count)
         }
     }
 
@@ -180,6 +244,11 @@ class BrowseViewModel private constructor(
 
     fun retry() {
         mutableCatalog.value = mutableCatalog.value.copy(error = null)
+        // Set synchronously before the listing below reads it, so a Series listing waits for
+        // the new attempt rather than replaying the failure that is being retried.
+        if (isRemoteCatalog() && traitsLoad.value.let { it != null && it !is CatalogResult.Success }) {
+            loadTraits()
+        }
         loadGroups(tab.value)
         group.value?.let { loadGatewayListing(tab.value, it) }
         reloadFavorites()
@@ -419,21 +488,29 @@ class BrowseViewModel private constructor(
         }
     }
 
+    private fun isRemoteCatalog(): Boolean = !(graph != null && sourceId is SourceId.LocalPlaylist)
+
     private fun loadGatewayListing(kind: Int, selected: String) {
-        val traits = mutableTraits.value ?: return
         listingGeneration++
         pager?.cancel()
         pagerCollection?.cancel()
         val requestGeneration = listingGeneration
         mutableNowAiring.value = emptyMap()
         mutableGuideIds.value = emptySet()
-        val next = ServerPagedState(viewModelScope, keyOf = { it.ref }) { offset, limit ->
-            when {
-                kind == ChannelKind.SERIES && traits.hasXtreamSeries ->
-                    gateway.xtreamSeries(selected, offset, limit, filter.value.trim())
-                kind == ChannelKind.SERIES ->
-                    gateway.seriesGroups(selected, offset, limit, filter.value.trim())
-                else -> gateway.channels(kind, selected, offset, limit, filter.value.trim())
+        val next = ServerPagedState<CatalogItem>(viewModelScope, keyOf = { it.ref }) { offset, limit ->
+            if (kind != ChannelKind.SERIES) {
+                gateway.channels(kind, selected, offset, limit, filter.value.trim())
+            } else {
+                when (val resolved = traitsLoad.filterNotNull().first()) {
+                    is CatalogResult.Success -> if (resolved.value.hasXtreamSeries) {
+                        gateway.xtreamSeries(selected, offset, limit, filter.value.trim())
+                    } else {
+                        gateway.seriesGroups(selected, offset, limit, filter.value.trim())
+                    }
+                    CatalogResult.SignedOut -> CatalogResult.SignedOut
+                    CatalogResult.Unreachable -> CatalogResult.Unreachable
+                    is CatalogResult.Failed -> resolved
+                }
             }
         }
         pager = next
@@ -505,29 +582,6 @@ class BrowseViewModel private constructor(
             .distinct()
             .take(MAX_DECORATION_CHANNELS)
             .toSet()
-    }
-
-    private fun refreshLocal(playlistId: Long) {
-        val currentGraph = graph ?: return
-        viewModelScope.launch {
-            try {
-                currentGraph.playlists.refresh(playlistId)
-            } catch (error: Exception) {
-                error.rethrowCancellation()
-                ErrorLog.log("Playlist refresh", error)
-                mutableMessage.value =
-                    str(R.string.browse_playlist_refresh_failed, ErrorLog.describe(error))
-            }
-            try {
-                currentGraph.epg.refresh(playlistId)
-            } catch (error: Exception) {
-                error.rethrowCancellation()
-                ErrorLog.log("EPG refresh", error)
-                mutableMessage.value =
-                    str(R.string.browse_epg_refresh_failed, ErrorLog.describe(error))
-            }
-            reloadNowAiring()
-        }
     }
 
     private fun fail(error: CatalogLoadError) {

@@ -13,7 +13,13 @@ import com.buco7854.opentv.serverdata.db.ContentIdentityRow
 import com.buco7854.opentv.serverdata.db.UserFavoriteRow
 import com.buco7854.opentv.serverdata.db.UserRow
 import com.buco7854.opentv.serverdata.db.favoriteSeriesListings
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import java.nio.file.Files
 import kotlin.test.Test
@@ -53,6 +59,26 @@ class ContentIdentityServiceTest {
         } finally {
             storage.close()
             dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancelledRefreshAndBrowseReleaseTheirCatalogSlots() = withServices { service, _, id, _ ->
+        coroutineScope {
+            val reader = launch(start = CoroutineStart.UNDISPATCHED) {
+                service.withStablePlaylist(id) { awaitCancellation() }
+            }
+            val writer = launch(start = CoroutineStart.UNDISPATCHED) {
+                service.mutatePlaylist(id) { error("Still reading") }
+            }
+            val waitingReader = launch(start = CoroutineStart.UNDISPATCHED) {
+                service.withStablePlaylist(id) { assertTrue(reader.isActive) }
+            }
+            assertTrue(waitingReader.isActive)
+            writer.cancelAndJoin()
+            withTimeout(1_000) { waitingReader.join() }
+            reader.cancelAndJoin()
+            withTimeout(1_000) { service.mutatePlaylist(id) { Unit } }
         }
     }
 

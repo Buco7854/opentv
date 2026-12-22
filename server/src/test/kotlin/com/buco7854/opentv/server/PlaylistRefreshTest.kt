@@ -26,6 +26,7 @@ import com.buco7854.opentv.serverdata.AuthMethod
 import com.buco7854.opentv.serverdata.ClientKind
 import com.buco7854.opentv.serverdata.UserRole
 import com.buco7854.opentv.serverdata.UserStatus
+import com.buco7854.opentv.serverdata.db.AuthSessionRow
 import com.buco7854.opentv.serverdata.db.ContentIdentityRow
 import com.buco7854.opentv.serverdata.db.DefaultPlaylistRow
 import com.buco7854.opentv.serverdata.db.OpenTvServerDatabase
@@ -144,6 +145,164 @@ class PlaylistRefreshTest {
     }
 
     @Test
+    fun `series counts categories and favorites stay readable during a catalog swap`() = withService { fixture ->
+        val busy = fixture.storage.playlists.insert(Playlist(name = "Refreshing", url = null))
+        val saved = fixture.storage.playlists.insert(Playlist(name = "Saved", url = null))
+        seedChannels(fixture.storage, saved)
+        fixture.content.reconcilePlaylist(saved)
+        val favorite = fixture.userDatabase.content().forPlaylist(saved).first().contentId
+        fixture.service.addFavorite(admin, saved, FavoriteRequest(favorite))
+        fixture.storage.channels.insertAll(listOf(Channel(
+            playlistId = busy, name = "Pilot", url = "https://provider.example/pilot.mp4",
+            logo = null, groupTitle = "Drama", tvgId = null, kind = ChannelKind.SERIES,
+            seriesKey = "Show", season = 1, episode = 1, position = 0,
+        )))
+        seedChannels(fixture.storage, busy)
+        fixture.content.reconcilePlaylist(busy)
+        val active = fixture.userDatabase.content().forPlaylist(busy).first { it.kind == ChannelKind.LIVE }.contentId
+        fixture.service.addFavorite(admin, busy, FavoriteRequest(active))
+        withContext(Dispatchers.IO) {
+            val acquired = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val refresh = async {
+                fixture.content.refreshPlaylist(busy) {
+                    fixture.userDatabase.useWriterConnection { connection ->
+                        connection.immediateTransaction {
+                            fixture.userDatabase.channelDao().deleteForPlaylist(busy)
+                            acquired.complete(Unit)
+                            release.await()
+                        }
+                    }
+                    true
+                }
+            }
+            try {
+                withTimeout(5_000) { acquired.await() }
+                withTimeout(2_000) {
+                    assertEquals(1, fixture.service.detail(admin, busy).seriesCount)
+                    assertEquals("Drama", fixture.service.groups(admin, busy, ChannelKind.SERIES).single().groupTitle)
+                    assertEquals(setOf(favorite, active), fixture.service.resolvedFavorites(admin).live.map { it.contentId }.toSet())
+                    assertEquals(active, fixture.service.resolvedFavorites(admin, busy).live.single().contentId)
+                }
+                assertFalse(refresh.isCompleted)
+            } finally {
+                release.complete(Unit)
+                refresh.await()
+            }
+            assertEquals(0, fixture.service.detail(admin, busy).seriesCount)
+            assertEquals(favorite, fixture.service.resolvedFavorites(admin).live.single().contentId)
+        }
+    }
+
+    @Test
+    fun `readers see the old version between replacement and identity publication`() = withService { fixture ->
+        val id = fixture.storage.playlists.insert(Playlist(name = "Saved", url = null))
+        seedChannels(fixture.storage, id)
+        fixture.content.reconcilePlaylist(id)
+        val favorite = fixture.userDatabase.content().forPlaylist(id).first().contentId
+        val oldChannel = fixture.content.requireChannel(favorite).second
+        fixture.service.addFavorite(admin, id, FavoriteRequest(favorite))
+        withContext(Dispatchers.IO) {
+            val committed = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val refresh = async {
+                fixture.content.refreshPlaylist(id) {
+                    fixture.storage.channels.replaceKinds(id, listOf(ChannelKind.LIVE),
+                        listOf(oldChannel.copy(id = 0, name = "Replacement")))
+                    committed.complete(Unit)
+                    release.await()
+                    true
+                }
+            }
+            try {
+                withTimeout(5_000) { committed.await() }
+                withTimeout(2_000) {
+                    assertEquals(2, fixture.service.detail(admin, id).liveCount)
+                    assertEquals(oldChannel.name, fixture.service.resolvedFavorites(admin).live.single().name)
+                    assertEquals(oldChannel, fixture.content.requireChannel(favorite).second)
+                    val page = fixture.service.channels(admin, id, ChannelKind.LIVE, "Live", ListingRequest(0, 50))
+                    assertEquals(2, page.total)
+                    assertEquals(favorite, fixture.service.search(admin, id, oldChannel.name).live.single().contentId)
+                    assertTrue(fixture.service.search(admin, id, "Replacement").live.isEmpty())
+                }
+                assertFalse(refresh.isCompleted)
+                release.complete(Unit)
+                refresh.await()
+                assertEquals("Replacement", fixture.content.requireChannel(favorite).second.name)
+                assertEquals("Replacement", fixture.service.resolvedFavorites(admin).live.single().name)
+                assertEquals(1, fixture.service.detail(admin, id).liveCount)
+            } finally {
+                release.complete(Unit)
+                refresh.await()
+            }
+        }
+    }
+
+    @Test
+    fun concurrentCatalogPublication() {
+        repeat(System.getenv("OPENTV_PUBLICATION_REPEATS")?.toIntOrNull() ?: 1) { publicationRound() }
+    }
+
+    private fun publicationRound() = withService { fixture ->
+        val size = System.getenv("OPENTV_PUBLICATION_ROWS")?.toIntOrNull() ?: 600
+        val id = fixture.storage.playlists.insert(Playlist(name = "Scale", url = null))
+        val sessions = fixture.userDatabase.sessions()
+        sessions.insert(AuthSessionRow(
+            "reading", "admin", byteArrayOf(1), "", AuthMethod.PASSWORD, ClientKind.BROWSER,
+            "family", 1, null, null, null, 0, 0, Long.MAX_VALUE, Long.MAX_VALUE, null,
+        ))
+        fun rows(prefix: String) = List(size) { index ->
+                Channel(playlistId = id, name = "$prefix $index", url = "https://p.example/$index",
+                    logo = null, groupTitle = "Live", tvgId = null, kind = ChannelKind.LIVE,
+                    seriesKey = null, season = null, episode = null, position = index)
+            }
+        withContext(Dispatchers.IO) {
+            fixture.storage.channels.replaceKinds(id, listOf(ChannelKind.LIVE), rows("Before"))
+            fixture.content.reconcilePlaylist(id)
+            val service = fixture.service
+            val page = ListingRequest(0, 20)
+            val first = service.channels(admin, id, ChannelKind.LIVE, "Live", page).items.first()
+            service.addFavorite(admin, id, FavoriteRequest(first.contentId))
+            val started = System.nanoTime()
+            val refresh = async {
+                val changed = rows("After")
+                fixture.content.refreshPlaylist(id) {
+                    fixture.storage.channels.refreshKinds(id, listOf(ChannelKind.LIVE), changed)
+                }
+            }
+            val writes = async {
+                val times = mutableListOf<Long>()
+                do {
+                    val start = System.nanoTime()
+                    assertEquals(1, sessions.touch("reading", start, Long.MAX_VALUE))
+                    times += (System.nanoTime() - start) / 1_000_000
+                    delay(30)
+                } while (refresh.isActive)
+                times
+            }
+            val times = mutableListOf<Long>()
+            do {
+                val start = System.nanoTime()
+                val items = service.channels(admin, id, ChannelKind.LIVE, "Live", page)
+                assertEquals(size, items.total)
+                assertEquals(1, items.items.map { it.name.substringBefore(" ") }.distinct().size)
+                assertTrue(service.search(admin, id, "Before").live.all { it.name.startsWith("Before") })
+                assertEquals(first.contentId, service.resolvedFavorites(admin).live.single().contentId)
+                assertEquals(first.contentId, fixture.content.requireChannel(first.contentId).first.contentId)
+                times += (System.nanoTime() - start) / 1_000_000
+                delay(10)
+            } while (refresh.isActive)
+            refresh.await()
+            val elapsed = (System.nanoTime() - started) / 1_000_000
+            val touches = writes.await()
+            assertEquals("After 0", fixture.content.requireChannel(first.contentId).second.name)
+            println("PUBLICATION rows=$size elapsedMs=$elapsed reads=${times.size} " +
+                "p95Ms=${times.sorted()[times.size * 95 / 100]} maxMs=${times.max()} " +
+                "touches=${touches.size} touchMaxMs=${touches.max()}")
+        }
+    }
+
+    @Test
     fun `slow episode fetch owns no catalog gate and does not queue another series`() = withService { fixture ->
         val id = fixture.storage.playlists.insert(Playlist(
             name = "Panel", url = null, xtreamBase = "https://provider.example", xtreamUser = "u", xtreamPass = "p",
@@ -167,6 +326,7 @@ class PlaylistRefreshTest {
             try {
                 withTimeout(5_000) { started.await() }
                 withTimeout(2_000) {
+                    assertEquals("Show 66", fixture.service.xtreamSeriesSummary(admin, id, 66).name)
                     fixture.content.mutatePlaylist(id) { Unit }
                     assertEquals(1, fixture.service.xtreamSeriesDetail(admin, id, 67).episodes.size)
                     assertEquals(2, fixture.service.xtreamSeries(admin, id, "Drama", ListingRequest(0, 50)).total)
@@ -178,6 +338,20 @@ class PlaylistRefreshTest {
             }
             assertEquals(1, slow.await().episodes.size)
         }
+    }
+
+    @Test
+    fun `a blank M3U response keeps the published catalog and validators`() = withService { fixture ->
+        val id = fixture.storage.playlists.insert(Playlist(name = "Provider", url = "https://provider.example/live"))
+        seedChannels(fixture.storage, id)
+        val before = fixture.storage.playlists.get(id)!!.copy(etag = "known", channelCount = 2)
+        fixture.storage.playlists.update(before)
+        fixture.body = listOf("#EXTM3U")
+        fixture.responseEtag = "bad"
+        kotlin.test.assertFailsWith<IllegalStateException> { fixture.service.refresh(admin, id, force = true) }
+        assertTrue(fixture.service.refreshState(admin, id).failed)
+        assertEquals(before, fixture.storage.playlists.get(id))
+        assertEquals(2, fixture.service.detail(admin, id).liveCount)
     }
 
     @Test

@@ -104,9 +104,6 @@ class UserActivityService(
         db.activity().removeFavorite(actor.userId, contentId)
     }
 
-    suspend fun favoriteIds(actor: Actor, playlistId: Long): Set<String> =
-        favorites(actor, playlistId).mapTo(mutableSetOf()) { it.contentId }
-
     suspend fun prune() {
         db.activity().pruneResume(clock() - 90L * 24 * 60 * 60 * 1000)
     }

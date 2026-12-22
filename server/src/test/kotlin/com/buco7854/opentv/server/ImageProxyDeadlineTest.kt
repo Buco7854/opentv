@@ -110,8 +110,32 @@ class ImageProxyDeadlineTest {
     }
 
     @Test
-    fun staleCachedBytesRemainAvailableWhenRevalidationBodyStalls() = testApplication {
-        val fixture = Fixture()
+    fun backgroundRefreshReplacesAnExpiredDiskPoster() = testApplication {
+        val fixture = Fixture(chunked = true)
+        fixture.stalled.set(false)
+        try {
+            application {
+                install(ContentNegotiation) { json() }
+                routing { get("/image") { fixture.proxy.image(call, fixture.target) } }
+            }
+            assertContentEquals(IMAGE, client.get("/image").bodyAsBytes())
+            val newImage = IMAGE + byteArrayOf(1)
+            fixture.image = newImage
+            fixture.expireCachedImage()
+            assertContentEquals(IMAGE, client.get("/image").bodyAsBytes())
+            withTimeout(3_000) {
+                while (!client.get("/image").bodyAsBytes().contentEquals(newImage)) delay(20)
+            }
+            assertEquals(2, fixture.requests.get())
+            assertEquals(1L, fixture.diskFileCount())
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun staleImagesReturnBeforeAStalledProviderAndShareOneRefresh() = testApplication {
+        val fixture = Fixture(timeoutMs = 5_000)
         fixture.stalled.set(false)
         try {
             application {
@@ -121,17 +145,21 @@ class ImageProxyDeadlineTest {
             assertContentEquals(IMAGE, client.get("/image").bodyAsBytes())
             fixture.expireCachedImage()
             fixture.stalled.set(true)
-            val stale = withTimeout(3_000) { client.get("/image") }
-            assertEquals(HttpStatusCode.OK, stale.status)
-            assertContentEquals(IMAGE, stale.bodyAsBytes())
+            withTimeout(2_000) {
+                val stale = client.get("/image")
+                assertEquals(HttpStatusCode.OK, stale.status)
+                assertContentEquals(IMAGE, stale.bodyAsBytes())
+                fixture.started.await()
+                repeat(4) { assertContentEquals(IMAGE, client.get("/image").bodyAsBytes()) }
+            }
             assertEquals(2, fixture.requests.get())
-            assertEquals(0, fixture.flightCount())
         } finally {
             fixture.close()
         }
     }
 
     private class Fixture(chunked: Boolean = false, timeoutMs: Long = 750) : AutoCloseable {
+        @Volatile var image = IMAGE
         val stalled = AtomicBoolean(true)
         val requests = AtomicInteger()
         val started = CompletableDeferred<Unit>()
@@ -143,7 +171,7 @@ class ImageProxyDeadlineTest {
                 requests.incrementAndGet()
                 val stall = stalled.get()
                 exchange.responseHeaders.add("Content-Type", "image/png")
-                exchange.sendResponseHeaders(200, if (chunked) 0 else if (stall) 1024 else IMAGE.size.toLong())
+                exchange.sendResponseHeaders(200, if (chunked) 0 else if (stall) 1024 else image.size.toLong())
                 runCatching {
                     exchange.responseBody.use { output ->
                         if (stall) {
@@ -152,7 +180,7 @@ class ImageProxyDeadlineTest {
                             started.complete(Unit)
                             release.await(10, TimeUnit.SECONDS)
                         } else {
-                            output.write(IMAGE)
+                            output.write(image)
                         }
                     }
                 }

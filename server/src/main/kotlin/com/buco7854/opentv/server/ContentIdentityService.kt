@@ -19,7 +19,6 @@ import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,17 +42,17 @@ class ContentIdentityService(
     internal suspend fun <T> withStablePlaylist(
         playlistId: Long,
         block: suspend () -> T,
-    ): T = withCatalogAccess(playlistId, write = false, block)
+    ): T = withCatalogAccess(playlistId, write = false, block = block)
 
     /**
      * Runs a catalog refresh and identity reconciliation as one application-level operation.
-     * The caller prepares provider data before this gate; readers wait only for the catalog
-     * swap and identity rebind, whose chunked commits remain hidden by this gate.
+     * The caller prepares provider data before this gate. A pinned SQLite snapshot
+     * serves reads throughout the swap, including the chunked identity rebind.
      */
     suspend fun refreshPlaylist(
         playlistId: Long,
         refresh: suspend () -> Boolean,
-    ): Boolean = withCatalogAccess(playlistId, write = true) {
+    ): Boolean = withCatalogAccess(playlistId, write = true, publish = true) {
         try {
             refresh().also { refreshed ->
                 if (refreshed) reconcilePlaylistWhileStable(playlistId, retireMissing = true)
@@ -123,6 +122,12 @@ class ContentIdentityService(
         return result
     }
 
+    private suspend fun ensureLocators(rows: List<ContentSeriesLocatorRow>) {
+        // The published generation already has its locators. A reader must never try
+        // to upgrade the snapshot connection or repair the generation being replaced.
+        if (coroutineContext[PublishedCatalog] == null) db.ensureContentSeriesLocators(rows)
+    }
+
     suspend fun xtreamSeries(series: XtreamSeries): ContentIdentityRow =
         xtreamSeriesIdentities(listOf(series)).getValue(series.seriesId)
 
@@ -146,7 +151,7 @@ class ContentIdentityService(
                 )
             }
         }
-        db.ensureContentSeriesLocators(locators)
+        ensureLocators(locators)
         return result
     }
 
@@ -170,7 +175,7 @@ class ContentIdentityService(
                 )
             }
         }
-        db.ensureContentSeriesLocators(locators)
+        ensureLocators(locators)
         return result
     }
 
@@ -180,7 +185,7 @@ class ContentIdentityService(
     suspend fun m3uSeries(playlistId: Long, seriesKey: String): ContentIdentityRow {
         val key = m3uSeriesKey(seriesKey)
         val identity = requireNotNull(identities(playlistId, listOf(key))[key])
-        db.ensureContentSeriesLocators(
+        ensureLocators(
             listOf(
                 ContentSeriesLocatorRow(
                     identity.contentId,
@@ -203,7 +208,7 @@ class ContentIdentityService(
         val result = series.associate { entry ->
             entry.seriesKey to requireNotNull(resolved[keys[entry.seriesKey]])
         }
-        db.ensureContentSeriesLocators(
+        ensureLocators(
             series.map { entry ->
                 ContentSeriesLocatorRow(
                     requireNotNull(result[entry.seriesKey]).contentId,
@@ -389,7 +394,10 @@ class ContentIdentityService(
         val stale = known.any { (key, row) ->
             channelIdFor(key)?.let { row.currentChannelId != it || row.retired } == true
         }
-        if (missing.isEmpty() && !stale) return@withStablePlaylist known
+        if (missing.isEmpty() && (!stale || coroutineContext[PublishedCatalog] != null)) {
+            return@withStablePlaylist known
+        }
+        if (coroutineContext[PublishedCatalog] != null) throw UnpublishedIdentity()
         val now = clock()
         reconciliation.withLock {
             // A browse can follow a partial catalog rewrite such as Xtream episode refresh:
@@ -424,7 +432,7 @@ class ContentIdentityService(
             .flatMap { db.content().byContentIds(it) }
             .associateBy(ContentIdentityRow::contentId)
 
-    private suspend fun <T> withStablePlaylists(
+    internal suspend fun <T> withStablePlaylists(
         playlistIds: Collection<Long>,
         block: suspend () -> T,
     ): T {
@@ -456,6 +464,7 @@ class ContentIdentityService(
     private suspend fun <T> withCatalogAccess(
         playlistId: Long,
         write: Boolean,
+        publish: Boolean = false,
         block: suspend () -> T,
     ): T {
         val held = coroutineContext[CatalogAccess]
@@ -477,7 +486,11 @@ class ContentIdentityService(
         val guarded = suspend {
             withContext(access) { block() }
         }
-        return if (write) gate.write(guarded) else gate.read(guarded)
+        return when {
+            publish -> gate.publish(db, playlistId, guarded)
+            write -> gate.write(guarded)
+            else -> gate.read(guarded)
+        }
     }
 
     private suspend fun lookup(
@@ -581,72 +594,4 @@ private class CatalogAccess(
     val writes: Set<Long>,
 ) : AbstractCoroutineContextElement(CatalogAccess) {
     companion object Key : CoroutineContext.Key<CatalogAccess>
-}
-
-/**
- * Coroutine-friendly per-playlist read/write gate. Readers remain concurrent; a queued writer
- * prevents new readers and waits for the readers already inside, avoiding refresh starvation.
- */
-private class CatalogGate {
-    private val state = Mutex()
-    private var readers = 0
-    private var readersDrained = completedSignal()
-    private var writer: CompletableDeferred<Unit>? = null
-
-    suspend fun <T> read(block: suspend () -> T): T {
-        while (true) {
-            val activeWriter = state.withLock {
-                writer?.let { return@withLock it }
-                if (readers == 0) readersDrained = CompletableDeferred()
-                readers++
-                null
-            }
-            if (activeWriter == null) break
-            activeWriter.await()
-        }
-        try {
-            return block()
-        } finally {
-            state.withLock {
-                readers--
-                check(readers >= 0)
-                if (readers == 0) readersDrained.complete(Unit)
-            }
-        }
-    }
-
-    suspend fun <T> write(block: suspend () -> T): T {
-        val completion = CompletableDeferred<Unit>()
-        var ownsWriterSlot = false
-        try {
-            while (true) {
-                var readersToDrain: CompletableDeferred<Unit>? = null
-                val activeWriter = state.withLock {
-                    writer?.let { return@withLock it }
-                    writer = completion
-                    ownsWriterSlot = true
-                    readersToDrain = readersDrained.takeIf { readers > 0 }
-                    null
-                }
-                if (activeWriter == null) {
-                    readersToDrain?.await()
-                    break
-                }
-                activeWriter.await()
-            }
-            return block()
-        } finally {
-            if (ownsWriterSlot) {
-                state.withLock {
-                    check(writer === completion)
-                    writer = null
-                    completion.complete(Unit)
-                }
-            }
-        }
-    }
-
-    private companion object {
-        fun completedSignal() = CompletableDeferred<Unit>().also { it.complete(Unit) }
-    }
 }
