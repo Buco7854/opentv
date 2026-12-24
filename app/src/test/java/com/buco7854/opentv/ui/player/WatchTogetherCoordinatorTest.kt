@@ -1035,6 +1035,195 @@ class WatchTogetherCoordinatorTest {
     }
 
     @Test
+    fun stalledHostDoesNotRewindTheRoomToItsFrozenPosition() = runTest {
+        val hub = FakeWatchTogetherHub()
+        val player = FakeWatchTogetherPlayer(positionMs = 60_000)
+        val coordinator = coordinator(hub, player)
+        putInRoom(coordinator)
+        runCurrent()
+        hub.syncs.clear()
+
+        // Media3 reports the seek target at once, so position alone looks settled.
+        player.buffering = true
+        player.emitChanged(seek = true)
+        runCurrent()
+        assertEquals(listOf(true), hub.syncs.map(SyncStateDto::seek))
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(1, hub.syncs.size)
+
+        player.buffering = false
+        player.failed = true
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(1, hub.syncs.size)
+
+        player.failed = false
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(2, hub.syncs.size)
+        assertFalse(hub.syncs.last().seek)
+    }
+
+    @Test
+    fun bufferingHostSnapsANewJoinerOnlyOnceItsPositionIsPlayable() = runTest {
+        val hub = FakeWatchTogetherHub()
+        val player = FakeWatchTogetherPlayer(positionMs = 60_000).apply { buffering = true }
+        putInRoom(coordinator(hub, player))
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertTrue(hub.syncs.isEmpty())
+
+        player.buffering = false
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(listOf(true), hub.syncs.map(SyncStateDto::seek))
+    }
+
+    @Test
+    fun bufferingPlayerFollowsDeliberateSeeksButDoesNotChaseAnchors() = runTest {
+        val player = FakeWatchTogetherPlayer(positionMs = 60_000).apply { buffering = true }
+        val coordinator = coordinator(FakeWatchTogetherHub(), player)
+        suspend fun sync(positionMs: Long, seek: Boolean) = coordinator.handleCommand(
+            command(type = "sync", sync = SyncStateDto(positionMs, paused = false, seek = seek)),
+        )
+
+        sync(66_000, seek = false)
+        sync(72_000, seek = false)
+        assertTrue(player.seeks.isEmpty())
+
+        sync(90_000, seek = true)
+        assertEquals(listOf(90_000L), player.seeks)
+
+        player.positionMs = 90_000
+        player.buffering = false
+        advanceTimeBy(5_000)
+        sync(96_000, seek = false)
+        assertEquals(listOf(90_000L, 96_000L), player.seeks)
+    }
+
+    @Test
+    fun failedPlayerKeepsFollowingTheRoomSoARetryStartsAtItsPosition() = runTest {
+        val player = FakeWatchTogetherPlayer(positionMs = 60_000).apply { failed = true }
+        val coordinator = coordinator(FakeWatchTogetherHub(), player)
+
+        coordinator.handleCommand(
+            command(type = "sync", sync = SyncStateDto(70_000, paused = false, seek = false)),
+        )
+
+        assertEquals(listOf(70_000L), player.seeks)
+    }
+
+    @Test
+    fun anchorReceivedBeforeMediaAttachesPlacesTheBufferingPlayer() = runTest {
+        val coordinator = WatchTogetherCoordinator(
+            hub = FakeWatchTogetherHub(),
+            scope = backgroundScope,
+            reloadAudio = { _, _ -> },
+            clock = { testScheduler.currentTime },
+        )
+        coordinator.handleCommand(
+            command(type = "sync", sync = SyncStateDto(48_000, paused = false, seek = false)),
+        )
+        val player = FakeWatchTogetherPlayer(positionMs = 0).apply { buffering = true }
+
+        coordinator.attachPlayer(player)
+
+        assertEquals(listOf(48_000L), player.seeks)
+    }
+
+    @Test
+    fun pausingForAPeerWhileBufferingDoesNotEchoTheLocalPosition() = runTest {
+        val hub = FakeWatchTogetherHub()
+        val player = FakeWatchTogetherPlayer(positionMs = 60_000).apply { buffering = true }
+        val coordinator = coordinator(hub, player)
+        coordinator.handleCommand(
+            command(
+                type = "room-state",
+                members = listOf(
+                    RoomMemberDto("self", "Me", host = false, controller = true),
+                    RoomMemberDto("host", "Host", host = true, controller = true),
+                ),
+            ),
+        )
+
+        coordinator.handleCommand(
+            command(type = "sync", sync = SyncStateDto(70_000, paused = true, seek = false)),
+        )
+        player.emitChanged(seek = false)
+        runCurrent()
+        assertTrue(player.paused)
+        assertTrue(hub.syncs.isEmpty())
+
+        // The viewer's own action still reaches the room straight away.
+        player.paused = false
+        player.emitChanged(seek = false)
+        runCurrent()
+        assertEquals(listOf(false), hub.syncs.map(SyncStateDto::paused))
+        player.paused = true
+        player.emitChanged(seek = false)
+        runCurrent()
+        assertEquals(listOf(false, true), hub.syncs.map(SyncStateDto::paused))
+    }
+
+    @Test
+    fun slowSourceCanStillAttachAfterTheServerOrLocalBarrierTimesOut() = runTest {
+        for (serverReleased in listOf(true, false)) {
+            val hub = FakeWatchTogetherHub()
+            val source = CompletableDeferred<Unit>()
+            var attached = false
+            val coordinator = WatchTogetherCoordinator(
+                hub = hub,
+                scope = backgroundScope,
+                reloadAudio = { _, _ ->
+                    source.await()
+                    attached = true
+                },
+                clock = { testScheduler.currentTime },
+            ).also { it.attachPlayer(FakeWatchTogetherPlayer(positionMs = 7_000)) }
+            putInRoom(coordinator)
+            coordinator.handleCommand(command(type = "room-audio", audioIndex = 1))
+            runCurrent()
+            if (serverReleased) coordinator.handleCommand(command(type = "room-go"))
+            else advanceTimeBy(12_000)
+            runCurrent()
+            assertFalse(coordinator.state.value.loading)
+            source.complete(Unit)
+            runCurrent()
+            assertTrue(attached)
+            assertEquals(0, hub.readyCalls)
+        }
+    }
+
+    @Test
+    fun barrierReplayedAfterFailingOpenReloadsAgain() = runTest {
+        val reloads = mutableListOf<Pair<Int, Long>>()
+        val coordinator = WatchTogetherCoordinator(
+            hub = FakeWatchTogetherHub(),
+            scope = backgroundScope,
+            reloadAudio = { index, position ->
+                reloads += index to position
+                if (reloads.size == 1) awaitCancellation()
+            },
+            clock = { testScheduler.currentTime },
+        ).also { it.attachPlayer(FakeWatchTogetherPlayer(positionMs = 7_000)) }
+        putInRoom(coordinator)
+        coordinator.handleCommand(command(type = "room-audio", audioIndex = 1, generation = 3))
+        runCurrent()
+        advanceTimeBy(12_000)
+        runCurrent()
+        assertFalse(coordinator.state.value.loading)
+
+        coordinator.handleCommand(command(type = "room-audio", audioIndex = 1, generation = 3))
+        runCurrent()
+        assertEquals(2, reloads.size)
+        assertTrue(coordinator.state.value.loading)
+
+        coordinator.handleCommand(command(type = "room-go", generation = 3))
+        assertFalse(coordinator.state.value.loading)
+    }
+
+    @Test
     fun nullIntentAlwaysClearsTheCheckingState() = runTest {
         val hub = FakeWatchTogetherHub().apply { intentResponse = null }
         val coordinator = coordinator(hub, FakeWatchTogetherPlayer())
@@ -1216,6 +1405,9 @@ private class FakeWatchTogetherPlayer(
     private var currentRate: Double = 1.0
     override val playbackRate: Double get() = currentRate
     override var isLive: Boolean = false
+    override var buffering: Boolean = false
+    var failed = false
+    override val ready: Boolean get() = !buffering && !failed
     var playCalls = 0
     var pauseCalls = 0
     val seeks = mutableListOf<Long>()

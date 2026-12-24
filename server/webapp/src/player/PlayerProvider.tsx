@@ -378,7 +378,7 @@ function LeasedPlayerSurface({
   // rides that socket in real time (with a POST fallback) instead of a request per event.
   const wsSend = useRef<((command: SessionCommandInput) => boolean) | null>(null);
   // startRemux is defined below; the room-audio command only fires later.
-  const startRemuxRef = useRef<(audio: number, startAt: number) => void>(() => {});
+  const startRemuxRef = useRef<(audio: number) => void>(() => {});
   const wt = useWatchTogether({
     selfId: lease.id,
     video: videoRef,
@@ -391,8 +391,11 @@ function LeasedPlayerSurface({
     onRoomAudio: (index) => {
       if (!remuxEligible) return;
       chosenTracks.current.audio = index;
-      startRemuxRef.current(index, videoRef.current?.currentTime ?? 0);
+      startRemuxRef.current(index);
     },
+    // Show where the room is going, and count the next relative jump from there rather than
+    // from an older local target.
+    onRoomSeek: holdSeek,
   });
   // Room rights read from inside pickAudio without rebuilding it each roster change.
   const wtRef = useRef({ inRoom: false, canControl: false });
@@ -401,6 +404,9 @@ function LeasedPlayerSurface({
   // for an HLS channel, or the byte tee relay for raw TS.
   const roomLive = live && wt.inRoom;
 
+  // Preparing a remux is itself a media request. Wait for the same admission
+  // decision as the player, including the user's choice on the Join sheet.
+  const holdForChoice = wt.checking || wt.choosing || wt.refusal != null;
   const remux = useRemuxSession({
     lease,
     leaseRef,
@@ -408,7 +414,7 @@ function LeasedPlayerSurface({
     sourceKey,
     catchup,
     eligible: remuxEligible,
-    checking: wt.checking,
+    checking: holdForChoice,
     blocked: wt.blocked,
     inRoom: wt.inRoom,
     trackMenuOpen: menu === 'audio' || menu === 'subs',
@@ -438,13 +444,12 @@ function LeasedPlayerSurface({
   // The alone/together choice (and the check that precedes it) holds any content, downloads
   // included - there's no seat there, but the viewer still chooses whether to sync. A full
   // provider only blocks provider-backed streams.
-  const holdForChoice = wt.checking || wt.choosing;
   const holdForConnection = holdForChoice || (providerBacked && wt.blocked);
   // Live browser playback chooses between the compatible AAC transport and the original source
   // from the same ffmpeg availability result as remux. Do not race the probe and accidentally
   // mount pass-through HLS for the lifetime of the page.
   const holdForLiveAudioChoice = liveAudioTransportPending(live, roomLive, remux.available);
-  const holdEngine = wt.refusal != null || wt.transitioning || holdForConnection || (remuxEligible && !remux.session &&
+  const holdEngine = wt.transitioning || holdForConnection || (remuxEligible && !remux.session &&
     (remux.available == null ||
       (remux.available && (remux.state === 'idle' || remux.state === 'loading')))) ||
     holdForLiveAudioChoice;
@@ -564,11 +569,14 @@ function LeasedPlayerSurface({
     nativeTracks.current.text.forEach((track, i) => { track.mode = i === index ? 'hidden' : 'disabled'; });
   }, [hlsRef, nativeTracks, setTracks, choiceKey, seriesKey, status.tracks.subs.names]);
 
+  // The room's lock overlay stops pointers; keyboard and media keys arrive here regardless.
+  const roomLocked = wt.loading;
   const togglePlay = useCallback(() => {
+    if (roomLocked) return;
     const video = videoRef.current!;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
-  }, []);
+  }, [roomLocked]);
 
   // hls.js (remux) and native players both seek in place; the whole file is addressable.
   const fullDuration = remux.session?.duration ?? status.time.duration;
@@ -576,7 +584,7 @@ function LeasedPlayerSurface({
   const batchSeeks = providerBacked && !!remux.session && !catchup && !wt.inRoom;
   const seekTo = useCallback((target: number) => {
     const video = videoRef.current;
-    if (!video || !Number.isFinite(target)) return;
+    if (roomLocked || !video || !Number.isFinite(target)) return;
     // Never accumulate a virtual position past the end. The next rewind needs
     // to move immediately, even while the browser is still settling the seek.
     const duration = Number.isFinite(fullDuration) ? fullDuration : video.duration;
@@ -586,7 +594,7 @@ function LeasedPlayerSurface({
     const apply = () => { video.currentTime = clamped; };
     if (batchSeeks) seekBurst.request(apply);
     else apply();
-  }, [batchSeeks, fullDuration, holdSeek, seekBurst]);
+  }, [batchSeeks, fullDuration, holdSeek, roomLocked, seekBurst]);
 
   const seekBy = useCallback((delta: number) => {
     // Start from the held target if any, else media time: a seek still buffering

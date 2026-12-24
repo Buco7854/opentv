@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.OpenTV" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#FF161616</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
+        <!-- Compose draws both themes. Sheets inherit this, so a device's forced dark mode
+             cannot lighten dark button labels on their already light background. -->
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
     </style>
 </resources>

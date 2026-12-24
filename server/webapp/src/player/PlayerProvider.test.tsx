@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import type Hls from 'hls.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, PlaybackLease } from '../api';
+import { api, PlaybackLease, SessionCommand } from '../api';
 import { ApiError } from '../api/http';
 import { PlayerSurface, PlayRequest } from './PlayerProvider';
 import * as engine from './usePlaybackEngine';
@@ -282,6 +282,22 @@ describe('playback lease ownership', () => {
     view.unmount();
   });
 
+  it('keeps the remux closed until the viewer chooses how to watch', async () => {
+    vi.mocked(api.remuxAvailable).mockResolvedValue({ available: true });
+    vi.mocked(api.playbackIntent).mockResolvedValue({
+      sameContent: [{ id: 'peer', name: 'TV', sameAccount: true }],
+      full: false, limit: 2, requiresJoin: true,
+    });
+    const prepare = vi.spyOn(api, 'remuxStart').mockReturnValue(providerCheckNeverAnswers);
+    const view = render(<PlayerSurface
+      request={{ ...request, live: false }} onClose={vi.fn()} onPlayCatchup={vi.fn()}
+    />);
+    await screen.findByRole('button', { name: 'Join' });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(api.resumeAll).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   async function mountDirectVod() {
     const streamUrl = '/api/v1/stream?u=d.token&sid=lease-1&g=grant-1';
     vi.mocked(api.createPlayback).mockResolvedValue({ ...leaseNumbered(1), streamUrl });
@@ -325,6 +341,45 @@ describe('playback lease ownership', () => {
       await act(() => vi.advanceTimersByTimeAsync(1000));
     }
     expect(range.value).toBe('680');
+  });
+
+  it('counts a jump from where the room moved, and holds seeks while the room reloads', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, 'sessionReady').mockResolvedValue(undefined);
+    vi.spyOn(api, 'remuxStart').mockRejectedValue(new ApiError('No extra tracks', 404, 'no_extra_tracks'));
+    const { video, range } = await mountDirectVod();
+    fireEvent.timeUpdate(video);
+    let sequence = 0;
+    const receive = async (...commands: Partial<SessionCommand>[]) => {
+      vi.mocked(api.playbackHeartbeat).mockResolvedValueOnce({
+        commands: commands.map((command) => ({
+          type: 'sync', sequence: ++sequence, text: null, peerId: null, peerName: null, requestId: null,
+          accepted: null, quiet: false, sync: null, members: null, audioIndex: null, generation: null, ...command,
+        })),
+      });
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+    };
+    const forward = () => fireEvent.keyDown(document, { key: 'ArrowRight' });
+
+    forward();
+    expect(video.currentTime).toBe(10);
+    await receive(
+      { type: 'room-state', members: [
+        { id: 'host', name: 'Host', host: true, controller: true },
+        { id: 'lease-1', name: 'Me', host: false, controller: true },
+      ] },
+      { sync: { positionMs: 60_000, paused: true, rate: 1, seek: true } },
+    );
+    expect(range.value).toBe('600');
+    forward();
+    expect(video.currentTime).toBe(70);
+
+    await receive({ type: 'room-audio', audioIndex: 0, generation: 1 });
+    forward();
+    expect(video.currentTime).toBe(70);
+    await receive({ type: 'room-go', generation: 1 });
+    forward();
+    expect(video.currentTime).toBe(80);
   });
 
   it('discards interrupted scrubs and keeps only the last drag position', async () => {

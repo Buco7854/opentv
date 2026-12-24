@@ -307,15 +307,16 @@ class SessionApplicationService(
         sessions.resendRoomState(id)
     }
 
-    fun commands(actor: Actor, id: String): List<SessionCommandDto> {
+    fun connectCommands(actor: Actor, id: String): ReceiveChannel<Unit> {
         sessions.owned(actor, id)
-        return sessions.drainCommands(id)
+        return sessions.connectCommands(id)
     }
 
-    fun commandSignal(actor: Actor, id: String): ReceiveChannel<Unit> {
-        sessions.owned(actor, id)
-        return sessions.commandSignal(id)
-    }
+    /** [signals] proves ownership: only [connectCommands] hands it out, after checking the actor. */
+    fun commands(id: String, signals: ReceiveChannel<Unit>): List<SessionCommandDto> =
+        sessions.drainCommands(id, signals)
+
+    fun leaseActive(id: String): Boolean = sessions.isActive(id)
 
     private fun validateHeartbeat(client: PlaybackClient, request: SessionHeartbeatDto) {
         require(client.userAgent.length <= 2_048) { "User-Agent is too long" }

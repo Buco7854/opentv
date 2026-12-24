@@ -423,6 +423,7 @@ class StreamingPipelineReviewTest {
                 "https://provider.example/movie.mkv", 0, MediaCapabilities.BROWSER, false, 1, "viewer", emptySet(),
             )
             application {
+                install(ContentNegotiation) { json() }
                 routing {
                     get("/video/{segment}") { remux.segment(result.id, call.parameters["segment"]!!.toInt(), call) }
                 }
@@ -434,13 +435,77 @@ class StreamingPipelineReviewTest {
                 for (jump in jumps) {
                     assertEquals(HttpStatusCode.OK, client.get("/video/$jump").status)
                 }
-                previous.await()
+                assertEquals(HttpStatusCode.ServiceUnavailable, previous.await().status)
                 assertEquals(jumps.size + 1, processes.size)
                 val sample = http.traffic.snapshot(connections)
                 assertEquals(processes.size.toLong(), sample.remuxStarts)
                 assertEquals(jumps.size.toLong(), sample.remuxRestarts)
                 assertTrue(processes.dropLast(1).all { it.destroyed })
                 assertTrue(processes.last().isAlive)
+            }
+        } finally {
+            remux.close()
+            connections.closeAll()
+        }
+    }
+
+    @Test
+    fun `room seeks serve overlapping fragments even when the furthest viewer arrives first`() = testApplication {
+        val connections = ProviderConnections()
+        lateinit var directory: Path
+        val starts = CopyOnWriteArrayList<Int>()
+        val runner = MediaProcessRunner { request ->
+            when {
+                "-version" in request.command -> MemoryProcess()
+                request.command.first() == "ffprobe" -> {
+                    Files.writeString(request.stdoutFile, playableProbe)
+                    MemoryProcess()
+                }
+                else -> {
+                    directory = requireNotNull(request.workingDirectory)
+                    starts += request.command[request.command.indexOf("-start_number") + 1].toInt()
+                    LatchingProcess()
+                }
+            }
+        }
+        val remux = RemuxService(ServerHttp(), connections, processRunner = runner)
+        try {
+            // The test probe reports HEVC, which the browser transcodes in 3s fragments.
+            val result = remux.start(
+                "https://provider.example/movie.mkv", 0, MediaCapabilities.BROWSER, false, 1, "room", emptySet(),
+            )
+            application {
+                routing {
+                    get("/video/{segment}") {
+                        val n = call.parameters["segment"]!!.toInt()
+                        remux.segment(result.id, n, call, roomSeekMs = if (n >= 20) 60_100L else null)
+                    }
+                }
+            }
+            withTimeout(4_000) {
+                val ahead = async { client.get("/video/22") }
+                while (starts.isEmpty()) delay(5)
+                assertEquals(listOf(20), starts.toList())
+                val target = async { client.get("/video/20") }
+                val next = async { client.get("/video/21") }
+                delay(50)
+                for (n in 20..22) Files.write(directory.resolve("main$n.m4s"), byteArrayOf(n.toByte()))
+                for ((i, response) in listOf(target, next, ahead).withIndex()) {
+                    assertEquals(HttpStatusCode.OK, response.await().status)
+                    assertEquals(20 + i, response.await().bodyAsBytes().single().toInt())
+                }
+                assertEquals(listOf(20), starts.toList())
+
+                // A seek can also be announced after a client has sent the fragment request.
+                val early = async { client.get("/video/6") }
+                while (starts.last() != 6) delay(5)
+                val late = async { client.get("/video/5") }
+                while (starts.last() != 5) delay(5)
+                delay(100)
+                for (n in 5..6) Files.write(directory.resolve("main$n.m4s"), byteArrayOf(n.toByte()))
+                assertEquals(HttpStatusCode.OK, early.await().status)
+                assertEquals(HttpStatusCode.OK, late.await().status)
+                assertEquals(listOf(20, 6, 5), starts.toList())
             }
         } finally {
             remux.close()
@@ -557,6 +622,7 @@ class StreamingPipelineReviewTest {
                 "https://provider.example/movie.mkv", 0, MediaCapabilities.BROWSER, false, 1, "viewer", emptySet(),
             )
             application {
+                install(ContentNegotiation) { json() }
                 routing {
                     get("/video/{segment}") { remux.segment(result.id, call.parameters["segment"]!!.toInt(), call) }
                     get("/subtitle/{segment}") {

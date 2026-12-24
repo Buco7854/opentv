@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.os.SystemClock
+import android.view.ContextThemeWrapper
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
@@ -54,7 +55,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
+import com.buco7854.opentv.R
 import com.buco7854.opentv.contract.RoomMemberDto
+import com.buco7854.opentv.contract.WatchIntentPeer
 import com.buco7854.opentv.core.model.ChannelKind
 import com.buco7854.opentv.core.model.HubSource
 import com.buco7854.opentv.data.prefs.PlayerSettings
@@ -94,6 +98,7 @@ import com.buco7854.opentv.ui.home.HomeTitle
 import com.buco7854.opentv.ui.hub.ServerAccountLinks
 import com.buco7854.opentv.ui.hub.rememberHubPageOpener
 import com.buco7854.opentv.ui.player.PendingControlRequest
+import com.buco7854.opentv.ui.player.PendingJoinRequest
 import com.buco7854.opentv.ui.player.PlayerChrome
 import com.buco7854.opentv.ui.player.PlayerChromeActions
 import com.buco7854.opentv.ui.player.PlayerChromeState
@@ -497,6 +502,45 @@ class LibraryNavigationRenderingTest {
             assertTrue(screen.hasText("Hôte"))
             assertFalse(screen.hasText("Retirer"))
         }
+    }
+
+    @Test
+    fun `join and join-request actions stay readable in both themes`() {
+        val actions = WatchTogetherActions(
+            onClose = {}, onWatchAlone = {}, onJoin = {}, onAnswerJoin = { _, _ -> },
+            onRequestControl = {}, onAnswerControl = { _, _ -> },
+            onSetControl = { _, _ -> }, onKick = {}, onLeave = {},
+        )
+        val offer = WatchTogetherState(peers = listOf(WatchIntentPeer("tv", "Alex")), choosing = true)
+        val request = WatchTogetherState(
+            selfId = "host",
+            members = listOf(RoomMemberDto("host", "Me", host = true, controller = true)),
+            joinRequests = listOf(PendingJoinRequest("guest", "Alex", "request", quiet = false)),
+        )
+        for (dark in listOf(true, false)) {
+            val theme = if (dark) "dark" else "light"
+            render("room-join-$theme", height = 480, dark = dark) { RoomPreview(offer, actions) }.use { screen ->
+                screen.assertReadable("Join")
+                screen.assertReadable("Watch alone")
+            }
+            render("room-join-request-$theme", height = 480, dark = dark) { RoomPreview(request, actions) }.use { screen ->
+                screen.assertReadable("Accept")
+                screen.assertReadable("Decline")
+            }
+        }
+    }
+
+    @Test
+    fun `sheet windows inherit the opt-out from forced dark mode`() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).get()
+        // Material3 layers its sheet window over the activity theme in the same way.
+        val sheet = ContextThemeWrapper(
+            ContextThemeWrapper(activity, R.style.Theme_OpenTV),
+            android.R.style.Theme_DeviceDefault_Dialog,
+        )
+        val value = android.util.TypedValue()
+        assertTrue(sheet.theme.resolveAttribute(android.R.attr.forceDarkAllowed, value, true))
+        assertEquals(0, value.data)
     }
 
     @Test
@@ -1156,6 +1200,17 @@ class LibraryNavigationRenderingTest {
                 File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
             Unit
+        }
+        /** The label's strongest rendered contrast with its own button, at the WCAG AA text level. */
+        fun assertReadable(label: String) {
+            val contrast = withFrame { bitmap ->
+                val bounds = clickableText(label).boundsInRoot
+                val rows = bounds.top.toInt() + 8 until bounds.bottom.toInt() - 8
+                val columns = bounds.left.toInt() + 8 until bounds.right.toInt() - 8
+                val background = bitmap.getPixel(columns.first, bounds.center.y.toInt())
+                rows.maxOf { y -> columns.maxOf { x -> ColorUtils.calculateContrast(bitmap.getPixel(x, y), background) } }
+            }
+            assertTrue("$label contrast is $contrast", contrast >= 4.5)
         }
         fun backgroundAt(node: SemanticsNode): Int = pixel(node, 6)
         fun awaitBackground(node: SemanticsNode, expected: Int) = awaitPixel(node, 6, expected)

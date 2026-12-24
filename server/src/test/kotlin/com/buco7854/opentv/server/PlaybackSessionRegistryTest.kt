@@ -856,6 +856,39 @@ class PlaybackSessionRegistryTest {
     }
 
     @Test
+    fun aDriftAnchorCannotDisplaceAQueuedSeek() {
+        val clock = MutableClock()
+        val sessions = PlaybackSessionRegistry(clock, reapInBackground = false)
+        val host = create(sessions, "host")
+        val driver = create(sessions, "driver")
+        val viewer = create(sessions, "viewer")
+        assertTrue(join(sessions, host, driver))
+        assertTrue(join(sessions, host, viewer))
+        assertTrue(sessions.setControl(host, driver, true))
+        listOf(host, driver, viewer).forEach { sessions.drainCommands(it) }
+
+        // The host has not applied the driver's seek yet and still anchors its old position.
+        sessions.syncRoom(driver, SyncStateDto(positionMs = 500_000, paused = false, seek = true))
+        sessions.syncRoom(host, SyncStateDto(positionMs = 100_000, paused = false))
+        sessions.syncRoom(host, SyncStateDto(positionMs = 102_000, paused = false))
+
+        assertEquals(
+            listOf(500_000L to true, 102_000L to false),
+            sessions.drainCommands(viewer).mapNotNull { it.sync }.map { it.positionMs to it.seek },
+        )
+
+        sessions.syncRoom(host, SyncStateDto(positionMs = 104_000, paused = false))
+        sessions.syncRoom(driver, SyncStateDto(positionMs = 700_000, paused = false, seek = true))
+        assertEquals(700_000L, sessions.drainCommands(viewer).single().sync?.positionMs)
+        sessions.syncRoom(viewer, SyncStateDto(positionMs = 0, paused = true, seek = true))
+        assertEquals(700_000L, sessions.recentRoomSeek(host))
+        assertEquals(700_000L, sessions.recentRoomSeek(viewer))
+        clock.value += 2_001
+        assertEquals(null, sessions.recentRoomSeek(viewer))
+        sessions.close()
+    }
+
+    @Test
     fun staleSessionIsPrunedUsingInjectedClock() {
         val clock = MutableClock()
         val sessions = PlaybackSessionRegistry(clock, staleMs = 100, reapInBackground = false)
@@ -1665,6 +1698,67 @@ class PlaybackSessionRegistryTest {
         assertEquals(listOf("room-state", "room-go"), reconnect.map { it.type })
         assertEquals(delayedFallback.generation, reconnect.last().generation)
         assertTrue(assertNotNull(reconnect.first().sequence) > assertNotNull(delayedFallback.sequence))
+        sessions.close()
+    }
+
+    @Test
+    fun reconnectReplaysABarrierThatTimedOutWithoutThisMember() = runBlocking {
+        val sessions = PlaybackSessionRegistry(staleMs = 25, reapInBackground = false)
+        val host = create(sessions, "host")
+        val guest = create(sessions, "guest")
+        assertTrue(join(sessions, host, guest))
+        val generation = assertNotNull(
+            sessions.drainCommands(host).single { it.type == "room-audio" }.generation,
+        )
+        assertTrue(sessions.markReady(host, generation))
+        withTimeout(1_000) {
+            while (sessions.drainCommands(host).none { it.type == "room-go" }) delay(5)
+        }
+        // Everything queued so far went into a connection that was already lost.
+        sessions.drainCommands(guest)
+
+        sessions.resendRoomState(guest)
+        val replay = sessions.drainCommands(guest)
+        assertEquals(listOf("room-state", "room-audio"), replay.map { it.type })
+        assertEquals(generation, replay.last().generation)
+
+        assertTrue(sessions.markReady(guest, generation))
+        assertEquals(
+            listOf("room-go" to generation),
+            sessions.drainCommands(guest).map { it.type to it.generation },
+        )
+        assertTrue(sessions.markReady(guest, generation))
+        assertTrue(sessions.drainCommands(guest).isEmpty())
+        assertTrue(sessions.drainCommands(host).isEmpty())
+
+        sessions.resendRoomState(guest)
+        assertEquals(listOf("room-state", "room-go"), sessions.drainCommands(guest).map { it.type })
+        sessions.close()
+    }
+
+    @Test
+    fun reconnectedSocketTakesCommandDeliveryFromTheLostOne() {
+        val sessions = PlaybackSessionRegistry(reapInBackground = false)
+        val lease = create(sessions, "phone")
+        val lost = sessions.connectCommands(lease)
+        // A signal already buffered for the lost socket must not let it drain once more.
+        assertTrue(sessions.enqueue(lease, SessionCommandDto(type = "pause")))
+        val current = sessions.connectCommands(lease)
+
+        assertTrue(lost.tryReceive().isSuccess)
+        assertTrue(lost.tryReceive().isClosed)
+        assertTrue(sessions.drainCommands(lease, lost).isEmpty())
+        assertEquals(listOf("pause"), sessions.drainCommands(lease, current).map { it.type })
+
+        assertTrue(sessions.enqueue(lease, SessionCommandDto(type = "play")))
+        assertTrue(current.tryReceive().isSuccess)
+        assertTrue(sessions.drainCommands(lease, lost).isEmpty())
+        assertEquals(listOf("play"), sessions.drainCommands(lease, current).map { it.type })
+
+        sessions.remove(lease)
+        assertFalse(sessions.isActive(lease))
+        assertTrue(current.tryReceive().isClosed)
+        assertFailsWith<PlaybackRevokedException> { sessions.connectCommands(lease) }
         sessions.close()
     }
 

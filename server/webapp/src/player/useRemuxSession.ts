@@ -41,8 +41,9 @@ export interface RemuxController {
   /** Both readable from inside the engine's closures. */
   ref: MutableRefObject<RemuxSession | null>;
   availableRef: MutableRefObject<boolean | null>;
-  /** Prepare (or re-request) the session with [audio], opening at [startAt] seconds. */
-  start: (audio: number, startAt: number) => void;
+  /** Prepare (or re-request) the session with [audio], opening at [startAt] seconds. Omit it to
+   *  keep the current position, including while the element is between two attachments. */
+  start: (audio: number, startAt?: number) => void;
   /** The remux is producing frames: never leave the menus stuck on "preparing". */
   markPlaying: () => void;
   /** The remux stream died; retry (transcoding if a copy was at fault). */
@@ -83,6 +84,10 @@ export function useRemuxSession(opts: {
   const ref = useRef(session);
   useEffect(() => { ref.current = session; }, [session]);
   const requestSequence = useRef(0);
+  // A lease has one attachment per remux ID, even when two starts returned it.
+  // Defer cleanup until the newest response identifies the attachment it needs.
+  const pendingRequest = useRef<number | null>(null);
+  const displaced = useRef(new Set<string>());
   const directResume = useRef<Promise<number> | undefined>(undefined);
   const takeDirectResume = useCallback(() => {
     // A later reattach needs fresh history, never this opening position.
@@ -136,6 +141,7 @@ export function useRemuxSession(opts: {
     audio: number, position: number | Promise<number>, audioLabel?: string, retryGrant = true,
   ) => {
     const request = ++requestSequence.current;
+    pendingRequest.current = request;
     const audioIndex = Math.max(0, audio);
     const previousId = ref.current?.id;
     const openingPosition = videoRef.current?.currentTime;
@@ -150,7 +156,9 @@ export function useRemuxSession(opts: {
       const requestedStart = await position;
       const currentLease = leaseRef.current;
       if (request !== requestSequence.current || currentLease.id !== requestLease.id) {
-        if (ref.current?.id !== result.id) {
+        if (currentLease.id === requestLease.id && pendingRequest.current === requestSequence.current) {
+          displaced.current.add(result.id);
+        } else if (ref.current?.id !== result.id) {
           api.remuxStop(
             result.id,
             requestLease.id,
@@ -224,17 +232,25 @@ export function useRemuxSession(opts: {
       setState('failed');
       setSession(null);
       reportError(cause);
+    } finally {
+      if (request === pendingRequest.current) {
+        pendingRequest.current = null;
+        for (const id of displaced.current) {
+          if (id !== ref.current?.id && id !== previousId) release(id);
+        }
+        displaced.current.clear();
+      }
     }
   }, [
-    catchup, chosenTracks, leaseRef, onTerminate, recoverMediaGrant, setError, setTracks, videoRef,
+    catchup, chosenTracks, leaseRef, release, onTerminate, recoverMediaGrant, setError, setTracks, videoRef,
   ]);
 
   // Engine closures re-request the session without re-running on every prepare.
   const startRef = useRef(startRemux);
   startRef.current = startRemux;
-  const start = useCallback((audio: number, startAt: number) => {
+  const start = useCallback((audio: number, startAt = reopenAt()) => {
     void startRef.current(audio, startAt);
-  }, []);
+  }, [reopenAt]);
 
   // Prepare when the file opens, at the saved resume position so hls.js starts there and the
   // track menus are populated early. Held off until the connection check clears, so a full
@@ -245,7 +261,7 @@ export function useRemuxSession(opts: {
     // The server probes the media independently of the playhead. Overlap the two
     // reads and bound the optional history lookup before attaching the playlist.
     const current = reopenAt();
-    const position = catchup || current > 0 ? current : api.resumeAll(PLAYBACK_HISTORY_TIMEOUT_MS)
+    const position = catchup || inRoom || current > 0 ? current : api.resumeAll(PLAYBACK_HISTORY_TIMEOUT_MS)
       .then(points => resumePosition(points.find(point => point.contentId === contentId)) / 1000)
       .catch(() => 0);
     const chosen = chosenTracks.current;
@@ -255,31 +271,20 @@ export function useRemuxSession(opts: {
     startRemux, reopenAt, checking, blocked, contentId, chosenTracks, inRoom,
   ]);
 
-  // Joining or leaving a room changes the share group, so the server keys the remux to a
-  // different session: joiners collapse onto the room's one shared read, a leaver splits back to
-  // its own. Re-request at the current spot when membership flips. If none is running yet (the
-  // viewer was blocked on a full provider, or is still preparing), the prepare effect above starts
-  // it with the new group instead.
+  // Joining always sends room-audio after the roster. That command owns the switch
+  // to the shared stream. Starting another prepare here races the same attachment.
+  // Leaving has no such command, so release the shared source and recheck admission.
   const wasInRoom = useRef(false);
   useEffect(() => {
-    if (inRoom === wasInRoom.current) return;
-    const joined = inRoom && !wasInRoom.current;
+    const left = wasInRoom.current && !inRoom;
     wasInRoom.current = inRoom;
-    if (!eligible || available !== true || !ref.current) return;
-    if (joined) {
-      // Collapse onto the room's shared read at the current spot.
-      void startRemux(Math.max(0, chosenTracks.current.audio), reopenAt());
-    } else {
-      // Left or kicked: drop the room's shared read now (so we don't keep playing a session we're
-      // no longer part of); the re-check then blocks us if the provider is full, or the prepare
-      // effect starts our own solo read.
-      lastStartAt.current = reopenAt();
-      release(ref.current.id);
-      ref.current = null;
-      setSession(null);
-      setState('idle');
-    }
-  }, [inRoom, eligible, available, startRemux, reopenAt, release, chosenTracks]);
+    if (!left || !ref.current) return;
+    lastStartAt.current = reopenAt();
+    release(ref.current.id);
+    ref.current = null;
+    setSession(null);
+    setState('idle');
+  }, [inRoom, reopenAt, release]);
 
   // The remux is the only path to sound for undecodable audio (AC3/E-AC3/DTS), so a failed
   // prepare can't be left as silent direct playback. Usual cause: a single-connection provider
@@ -288,7 +293,7 @@ export function useRemuxSession(opts: {
   const retries = useRef(0);
   useEffect(() => { retries.current = 0; }, [sourceKey]);
   useEffect(() => {
-    if (state !== 'failed' || !eligible || available !== true) return;
+    if (checking || blocked || state !== 'failed' || !eligible || available !== true) return;
     if (retries.current >= MAX_AUTOMATIC_RETRIES) return;
     retries.current += 1;
     const timer = setTimeout(
@@ -296,7 +301,7 @@ export function useRemuxSession(opts: {
       1500 * retries.current,
     );
     return () => clearTimeout(timer);
-  }, [state, eligible, available, startRemux, reopenAt, chosenTracks, inRoom]);
+  }, [state, eligible, available, startRemux, reopenAt, chosenTracks, inRoom, checking, blocked]);
 
   // One extra retry per track-menu opening, after the automatic ones are used up.
   const menuRetried = useRef(false);

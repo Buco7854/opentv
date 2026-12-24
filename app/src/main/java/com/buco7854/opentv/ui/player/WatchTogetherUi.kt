@@ -287,7 +287,7 @@ private fun WatchPeerRow(
             onClick = onAction,
             modifier = modifier,
         ) {
-            Text(actionLabel)
+            Text(actionLabel, color = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }
@@ -336,7 +336,7 @@ private fun RoomRequest(
                     Text(stringResource(R.string.watch_together_decline))
                 }
                 OtvButton(onClick = { onAnswer(true) }, modifier = button.roomFocus(focus)) {
-                    Text(positiveLabel)
+                    Text(positiveLabel, color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
             if (stacked) {

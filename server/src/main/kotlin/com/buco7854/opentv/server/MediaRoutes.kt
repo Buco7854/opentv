@@ -245,7 +245,7 @@ internal fun Route.mediaRoutes(media: MediaRouteDependencies) {
             file == "init.mp4" -> media.remux.initSegment(id, call)
             file.startsWith("main") && (file.endsWith(".m4s") || file.endsWith(".ts")) ->
                 file.removePrefix("main").substringBefore('.').toIntOrNull()
-                    ?.let { media.remux.segment(id, it, call) }
+                    ?.let { media.remux.segment(id, it, call, media.sessions.recentRoomSeek(leaseId)) }
                     ?: call.respond(HttpStatusCode.NotFound, ApiErrorDto("not_found", "Unknown segment"))
             file.startsWith("sub_") && file.endsWith(".m3u8") ->
                 file.removePrefix("sub_").removeSuffix(".m3u8").toIntOrNull()

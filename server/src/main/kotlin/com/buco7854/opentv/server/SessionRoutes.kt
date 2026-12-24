@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 private val LEASE_ENDED = CloseReason(CloseReason.Codes.NORMAL, "playback lease ended")
+// Clients end playback on LEASE_ENDED, so a handover between sockets needs its own reason.
+private val SOCKET_REPLACED = CloseReason(CloseReason.Codes.GOING_AWAY, "playback socket replaced")
 internal val sessionProtocolJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
@@ -103,15 +105,17 @@ internal fun Route.sessionRoutes(
                 val id = call.requiredParameter("id")
                 val actor = call.actor
                 val client = call.playbackClient()
-                suspend fun flush() = service.commands(actor, id).forEach {
-                    send(Frame.Text(sessionProtocolJson.encodeToString(SessionCommandDto.serializer(), it)))
-                }
                 try {
+                    // Take over delivery first, or a lingering socket could drain the replay.
+                    val signals = service.connectCommands(actor, id)
+                    suspend fun flush() = service.commands(id, signals).forEach {
+                        send(Frame.Text(sessionProtocolJson.encodeToString(SessionCommandDto.serializer(), it)))
+                    }
                     service.resendRoomState(actor, id)
                     val sender = launch {
                         flush()
-                        for (signal in service.commandSignal(actor, id)) flush()
-                        this@webSocket.close(LEASE_ENDED)
+                        for (signal in signals) flush()
+                        this@webSocket.close(if (service.leaseActive(id)) SOCKET_REPLACED else LEASE_ENDED)
                     }
                     try {
                         for (frame in incoming) {

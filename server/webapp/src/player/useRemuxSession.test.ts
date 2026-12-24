@@ -126,6 +126,26 @@ describe('remux session lifecycle', () => {
     expect(prepare).toHaveBeenCalledTimes(2);
   });
 
+  it('does not detach a shared room stream when the older prepare finishes first', async () => {
+    const first = deferred<RemuxStart>();
+    const second = deferred<RemuxStart>();
+    vi.spyOn(api, 'remuxStart').mockResolvedValueOnce(started())
+      .mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { result } = mountSession(document.createElement('video'));
+    await waitFor(() => expect(result.current.session?.id).toBe('remux-1'));
+    act(() => {
+      result.current.start(0, 10);
+      result.current.start(0, 12);
+    });
+    const room = started({ id: 'shared-room' });
+    await act(async () => first.resolve(room));
+    expect(api.remuxStop).not.toHaveBeenCalled();
+    await act(async () => second.resolve(room));
+    expect(result.current.session?.startAt).toBe(12);
+    expect(api.remuxStop).toHaveBeenCalledTimes(1);
+    expect(api.remuxStop).toHaveBeenCalledWith('remux-1', lease.id, lease.mediaGrant);
+  });
+
   it('keeps the newest track prepare when concurrent responses arrive out of order', async () => {
     const firstSwitch = deferred<RemuxStart>();
     const secondSwitch = deferred<RemuxStart>();
@@ -172,6 +192,20 @@ describe('remux session lifecycle', () => {
     expect(result.current.session).toBeNull();
     history.resolve([{ contentId: lease.contentId, positionMs: 47_000, durationMs: 300_000, updatedMs: 20, watched: false }]);
     await waitFor(() => expect(result.current.session?.startAt).toBe(47));
+  });
+
+  it('keeps the opening position when the room reloads before the source is attached', async () => {
+    vi.mocked(api.resumeAll).mockResolvedValue([
+      { contentId: lease.contentId, positionMs: 47_000, durationMs: 300_000, updatedMs: 20, watched: false },
+    ]);
+    vi.spyOn(api, 'remuxStart').mockResolvedValueOnce(started())
+      .mockResolvedValueOnce(started({ id: 'remux-2' }));
+    // Between two attachments the element reports zero, which is not where the viewer is.
+    const { result } = mountSession(document.createElement('video'));
+    await waitFor(() => expect(result.current.session?.startAt).toBe(47));
+    act(() => result.current.start(0));
+    await waitFor(() => expect(result.current.session?.id).toBe('remux-2'));
+    expect(result.current.session?.startAt).toBe(47);
   });
 
   it.each([0, 900])('continues a pending track switch at the newer seek position %i', async (target) => {

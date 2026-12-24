@@ -520,7 +520,7 @@ class RemuxService(
     }
 
     /** Decide whether the running ffmpeg can reach segment [n] soon, or restart it there. */
-    private fun ensureReaching(session: RemuxSession, n: Int): Process? =
+    private fun ensureReaching(session: RemuxSession, n: Int, roomSeekMs: Long? = null): Process? =
         synchronized(launchLock) {
             if (sessions[session.id] !== session) return@synchronized null
             val process = session.process
@@ -538,30 +538,52 @@ class RemuxService(
             val written = synchronized(session.fragmentLock) { writtenThrough(session) }
             // Keep sequential and adjacent pipelined reads together. Waiting for
             // FFmpeg to crawl across skipped fragments at 1.5x can stall a seek.
-            val willReachSoon = alive && n > written && n <= written + 2
-            if (!willReachSoon) launch(session, n)
+            val target = roomSeekMs?.let { session.segmentAt(it / 1000.0) }
+            val start = session.firstMissing(target, n)
+            // A deliberate seek just beyond the current buffer can take several seconds at
+            // FFmpeg's paced read rate. Restart once there, then share its initial burst.
+            val jumping = target == start && start > session.startNumber + 2
+            val willReachSoon = alive && !jumping && start > written && start <= written + 2
+            if (!willReachSoon) launch(session, start)
             session.process
         }
 
-    /** Reach segment [n] and wait for [file]; if the read dies without producing it (a
-     *  stale single-connection provider often drops the first open), start once more. */
-    private suspend fun produce(session: RemuxSession, n: Int, file: Path) = withContext(Dispatchers.IO) {
+    private enum class Production { READY, SUPERSEDED, FAILED }
+
+    /** Follow a replacement run that can still satisfy this request. A displaced reader
+     * must never kill the new process or restart at its old position. */
+    private suspend fun produce(
+        session: RemuxSession,
+        n: Int,
+        file: Path,
+        roomSeekMs: Long?,
+    ): Production {
         session.firstFragmentRequestNs.compareAndSet(0, System.nanoTime())
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SEGMENT_WAIT_MS)
-        var process = ensureReaching(session, n) ?: return@withContext
-        repeat(2) { attempt ->
+        var process = ensureReaching(session, n, roomSeekMs) ?: return Production.SUPERSEDED
+        var retried = false
+        while (true) {
             awaitFile(session, process, file, deadline)
             if (Files.exists(file)) {
                 recordStartupReady(session)
-                return@withContext
+                return Production.READY
             }
             synchronized(launchLock) {
-                // A seek or another viewer may already have replaced this run. An old
-                // request must never kill the new process or restart at its old position.
-                if (session.process !== process) return@withContext
-                stopReading(session)
-                if (attempt > 0 || System.nanoTime() >= deadline) return@withContext
-                process = ensureReaching(session, n) ?: return@withContext
+                val current = session.process
+                if (current !== process) {
+                    // A second player may have asked for the previous fragment slightly later.
+                    // It owns the restart. Only wait if our fragment is still on its path.
+                    if (current == null || n < session.startNumber || n > session.writtenHead + 3 ||
+                        System.nanoTime() >= deadline
+                    ) return Production.SUPERSEDED
+                    process = current
+                } else {
+                    stopReading(session)
+                    if (retried || System.nanoTime() >= deadline) return Production.FAILED
+                    // A stale single-connection provider can drop the first open.
+                    retried = true
+                    process = ensureReaching(session, n) ?: return Production.SUPERSEDED
+                }
             }
         }
     }
@@ -604,24 +626,33 @@ class RemuxService(
         }
     }
 
-    /** Produce [file] unless the provider refuses the read, which is the client's cue to stop
-     *  asking rather than to treat the gap as a decode failure. False when it answered 429. */
+    /** False if the caller has already been answered. A seek that moved the shared
+     * read elsewhere is retryable, unlike a provider capacity refusal. */
     private suspend fun produceOrRefuse(
         session: RemuxSession,
         n: Int,
         file: Path,
         call: ApplicationCall,
+        roomSeekMs: Long? = null,
     ): Boolean {
         try {
-            produce(session, n, file)
+            val result = withContext(Dispatchers.IO) { produce(session, n, file, roomSeekMs) }
+            when (result) {
+                Production.READY -> return true
+                Production.FAILED -> failed(session, call)
+                Production.SUPERSEDED -> {
+                    call.response.header(HttpHeaders.CacheControl, "no-store")
+                    call.response.header(HttpHeaders.RetryAfter, "1")
+                    call.respond(HttpStatusCode.ServiceUnavailable, ApiErrorDto("seek_superseded", "Playback moved"))
+                }
+            }
         } catch (error: ConnectionLimitException) {
             call.respond(
                 HttpStatusCode.TooManyRequests,
                 ApiErrorDto("provider_capacity", error.message ?: "Provider connection limit reached"),
             )
-            return false
         }
-        return true
+        return false
     }
 
     /** Wait (bounded) for ffmpeg to write [file], failing fast if it dies first. */
@@ -695,8 +726,7 @@ class RemuxService(
         // not init's mere existence, or hls.js gets a 0-byte init and can't decode.
         if (!hasContent(init)) {
             val start = session.startNumber.takeIf { it >= 0 } ?: session.openingPosition(call)?.let {
-                val index = session.starts.binarySearch(it)
-                if (index >= 0) index else (-index - 2).coerceAtLeast(0)
+                session.segmentAt(it)
             } ?: 0
             if (!produceOrRefuse(session, start, session.segmentFile(start), call)) return
         }
@@ -704,13 +734,13 @@ class RemuxService(
         respondFile(call, init, ContentType.parse("video/mp4"))
     }
 
-    suspend fun segment(id: String, n: Int, call: ApplicationCall) {
+    suspend fun segment(id: String, n: Int, call: ApplicationCall, roomSeekMs: Long? = null) {
         val session = touched(id) ?: return notFound(call)
         if (n !in session.starts.indices) return notFound(call)
         connections.touch(id)
         session.withSegment(n) { segment ->
             if (!withContext(Dispatchers.IO) { Files.exists(segment) } &&
-                !produceOrRefuse(session, n, segment, call)
+                !produceOrRefuse(session, n, segment, call, roomSeekMs)
             ) return@withSegment
             if (!withContext(Dispatchers.IO) { Files.exists(segment) }) return@withSegment failed(session, call)
             withContext(Dispatchers.IO) { pruneBehind(session, n) }

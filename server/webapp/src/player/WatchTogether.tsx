@@ -15,6 +15,7 @@ import {
   errorMessage, GENERIC, reportError, reportSuccess,
 } from '../errors';
 import { t } from '../i18n';
+import { createSeekBurst } from './seekBurst';
 import { sessionCommandGeneration } from './sessionProtocol';
 
 // The driver's state is pushed the instant it plays/pauses/seeks, plus this tick to catch a
@@ -29,6 +30,8 @@ const ANCHOR_DRIFT_SEC = 4;
 // this long we treat its position as still settling, so no one broadcasts or trusts a stale one.
 const SETTLE_MS = 4000;
 const SETTLE_TOL_MS = 1500;
+// Applying a peer's play/pause/rate fires the element's own event within a few ms.
+const ECHO_MS = 800;
 
 type Peer = { peerId: string; peerName: string };
 type JoinPeer = Peer & { requestId: string };
@@ -88,11 +91,14 @@ export function useWatchTogether(opts: {
   send: MutableRefObject<((command: SessionCommandInput) => boolean) | null>;
   /** A controller changed the room's shared audio track: re-request the remux with it. */
   onRoomAudio?: (index: number) => void;
+  /** The room moved this player: the target in seconds, before the stream lands there. */
+  onRoomSeek?: (target: number) => void;
 }): WatchTogether {
   const {
     selfId, video, active, live, sharesRoomRead, contentId, send,
   } = opts;
   const roomAudioRef = useRef(opts.onRoomAudio); roomAudioRef.current = opts.onRoomAudio;
+  const roomSeekRef = useRef(opts.onRoomSeek); roomSeekRef.current = opts.onRoomSeek;
 
   const [members, setMembers] = useState<RoomMember[]>([]);
   const [inRoom, setInRoom] = useState(false);
@@ -130,9 +136,18 @@ export function useWatchTogether(opts: {
   // The content whose provider we've already checked, so we only ask once - reset on leaving a
   // room so a member dropped back to solo is re-checked (and blocked if there's no free seat).
   const checked = useRef<string | null>(null);
-  // The last state we applied from a peer (with when), so our own resulting events - which fire
-  // within a few ms - aren't echoed straight back, while genuine actions later still send.
-  const lastApplied = useRef<{ positionMs: number; paused: boolean; rate: number; atMs: number } | null>(null);
+  // The last play/pause/rate we applied for the room (with when), so our own resulting events
+  // aren't echoed straight back. Seeks are matched by target instead: see knownSeek.
+  const lastApplied = useRef<{ paused: boolean; rate: number; atMs: number } | null>(null);
+  // Target (ms) of the element's in-flight seek when the room already knows about it, because a
+  // peer asked for it or we announced it. A slow provider can take many seconds to land a seek,
+  // so no time window can tell an echo from a new jump.
+  const knownSeek = useRef<number | null>(null);
+  // From a source being (re)attached until it can play. The element sits at zero and then jumps
+  // to its opening position; none of that is a viewer driving the room.
+  const attaching = useRef(true);
+  // The first jump goes out at once, a held key only once it settles.
+  const [announcement] = useState(createSeekBurst);
   // Where a just-issued seek is heading. Until our stream lands there (or it times out) we neither
   // broadcast our transient position nor let a stale drift anchor rewind us.
   const pendingSeek = useRef<{ ms: number; atMs: number } | null>(null);
@@ -149,6 +164,10 @@ export function useWatchTogether(opts: {
     }
     return true;
   }, []);
+  // Whether our position may speak for the room, rather than a stream still catching up.
+  const authoritative = useCallback((v: HTMLVideoElement) =>
+    !loadingRef.current && !attaching.current && !v.seeking && v.readyState >= 3 && !settling(v),
+  [settling]);
 
   const resetRoom = useCallback(() => {
     roomContent.current = null;
@@ -246,21 +265,30 @@ export function useWatchTogether(opts: {
   const applySync = useCallback((sync: NonNullable<SessionCommand['sync']>) => {
     const v = video.current;
     if (!v) return;
-    lastApplied.current = { positionMs: sync.positionMs, paused: sync.paused, rate: sync.rate, atMs: performance.now() };
+    lastApplied.current = { paused: sync.paused, rate: sync.rate, atMs: performance.now() };
     if (sync.paused && !v.paused) v.pause();
     else if (!sync.paused && v.paused) v.play().catch(() => {});
     if (sync.rate > 0 && v.playbackRate !== sync.rate) v.playbackRate = sync.rate;
-    // Never re-seek while we're mid-seek ourselves (a fresh jump would fight the one in flight).
-    if (liveRef.current || v.seeking) return;
-    // While our own seek is still settling, ignore a peer's drift anchor: it's a stale position
-    // reported by a stream that hasn't caught up, and would rewind us right off the new spot.
-    const p = pendingSeek.current;
-    if (!sync.seek && p && performance.now() - p.atMs < SETTLE_MS && Math.abs(sync.positionMs - p.ms) > SETTLE_TOL_MS) return;
     const target = sync.positionMs / 1000;
-    const off = Math.abs(v.currentTime - target);
-    if (isFinite(target) && off > (sync.seek ? SEEK_SNAP_SEC : ANCHOR_DRIFT_SEC)) v.currentTime = target;
-    if (sync.seek) pendingSeek.current = { ms: sync.positionMs, atMs: performance.now() };
-  }, [video]);
+    if (liveRef.current || !isFinite(target)) return;
+    if (sync.seek) {
+      // The newest deliberate jump wins, even over a seek of ours that is still in flight:
+      // dropping it would leave us reading the room's shared remux at an abandoned position.
+      announcement.cancel();
+      pendingSeek.current = { ms: sync.positionMs, atMs: performance.now() };
+    } else {
+      // While our own seek is still landing, ignore a peer's drift anchor: it's a stale position
+      // reported by a stream that hasn't caught up, and would rewind us right off the new spot.
+      const p = pendingSeek.current;
+      if (v.seeking || (p && performance.now() - p.atMs < SETTLE_MS
+          && Math.abs(sync.positionMs - p.ms) > SETTLE_TOL_MS)) return;
+    }
+    if (Math.abs(v.currentTime - target) <= (sync.seek ? SEEK_SNAP_SEC : ANCHOR_DRIFT_SEC)) return;
+    v.currentTime = target;
+    // Read back: the browser clamps a target past its own idea of the duration.
+    knownSeek.current = v.currentTime * 1000;
+    roomSeekRef.current?.(target);
+  }, [announcement, video]);
 
   // Send our playback state to the room, over the live socket (falling back to a POST). Event
   // sends are guarded so applying a peer's state doesn't bounce straight back; the anchor always
@@ -268,27 +296,40 @@ export function useWatchTogether(opts: {
   const broadcast = useCallback((guarded: boolean, seek: boolean) => {
     const v = video.current;
     if (!v) return;
-    // Silent during a track-change reload: the pauses and plays it causes aren't real drives.
-    if (loadingRef.current) return;
+    // Silent during a track-change reload or while a source attaches: the pauses, plays and
+    // seeks those cause aren't real drives, and the element's position means nothing yet.
+    if (loadingRef.current || attaching.current) return;
     // Hold back only the periodic anchor (never a real play/pause/rate/seek action) while our own
     // playback isn't settled - mid-seek, still buffering, or a seek still landing. A loading peer
     // that kept anchoring its stuck position would rewind everyone else again and again; but a
     // deliberate rate or pause change must always propagate, or peers drift apart.
-    if (!guarded && !seek && (v.seeking || v.readyState < 3 || settling(v))) return;
+    if (!guarded && !seek && !authoritative(v)) return;
     const state: SyncState = {
       positionMs: Math.floor((v.currentTime || 0) * 1000), paused: v.paused, rate: v.playbackRate || 1, seek,
     };
-    if (seek) pendingSeek.current = { ms: state.positionMs, atMs: performance.now() };
-    // Suppress only the echo of a just-applied peer state (fires within a few ms); a real
-    // action later always sends, seek or not.
-    const last = lastApplied.current;
-    if (guarded && last && performance.now() - last.atMs < 800
-        && last.paused === state.paused && last.rate === state.rate
-        && Math.abs(last.positionMs - state.positionMs) < 1500) return;
+    if (seek) {
+      pendingSeek.current = { ms: state.positionMs, atMs: performance.now() };
+      knownSeek.current = v.seeking ? state.positionMs : null;
+    } else if (guarded) {
+      // Suppress only the echo of a just-applied room state. Once the viewer has really acted,
+      // toggling back to that state is their action too.
+      const last = lastApplied.current;
+      if (last && performance.now() - last.atMs < ECHO_MS
+          && last.paused === state.paused && last.rate === state.rate) return;
+      lastApplied.current = null;
+    }
     if (!send.current?.({ type: 'sync', sync: state })) api.sessionSync(selfId, state);
-  }, [selfId, video, send, settling]);
+  }, [authoritative, selfId, video, send]);
 
   const onCommand = useCallback((command: SessionCommand) => {
+    if (command.type === 'pause' || command.type === 'play') {
+      // An admin command reaches every member directly; none of them needs to relay it.
+      lastApplied.current = {
+        paused: command.type === 'pause',
+        rate: video.current?.playbackRate || 1,
+        atMs: performance.now(),
+      };
+    }
     if (loadingRef.current && (command.type === 'pause' || command.type === 'play')) {
       // The reporter already applied the admin command to the element. Keep the barrier closed,
       // but remember which state room-go must restore instead of always forcing playback on.
@@ -341,7 +382,7 @@ export function useWatchTogether(opts: {
       if (roster.length > previousSize && roster.length >= 2 && nowHost) {
         pendingHostSnap.current = true;
         const v = video.current;
-        if (v && !v.seeking && v.readyState >= 3 && !settling(v)) {
+        if (v && authoritative(v)) {
           pendingHostSnap.current = false;
           broadcast(false, true);
         }
@@ -375,7 +416,7 @@ export function useWatchTogether(opts: {
       if (roomContent.current) toast(t('watch.ended'));
       resetRoom();
     }
-  }, [applySync, broadcast, contentId, resetRoom, selfId, settling, sharesRoomRead, video]);
+  }, [applySync, authoritative, broadcast, contentId, resetRoom, selfId, sharesRoomRead, video]);
 
   // New content: clear stale prompts, and drop a room that belonged to the old content.
   useEffect(() => {
@@ -466,7 +507,7 @@ export function useWatchTogether(opts: {
     if (!v) return;
     const timer = setInterval(() => {
       if (pendingHostSnap.current) {
-        if (loadingRef.current || v.seeking || v.readyState < 3 || settling(v)) return;
+        if (!authoritative(v)) return;
         pendingHostSnap.current = false;
         broadcast(false, true);
         return;
@@ -474,7 +515,7 @@ export function useWatchTogether(opts: {
       broadcast(false, false);
     }, ANCHOR_MS);
     return () => clearInterval(timer);
-  }, [isHost, members.length, broadcast, settling, video]);
+  }, [isHost, members.length, authoritative, broadcast, video]);
 
   // Track-change barrier: report in once the reloaded track can play, staying paused until the
   // room resumes together. A floor covers a missed event; a longer timeout fails open so one
@@ -505,21 +546,48 @@ export function useWatchTogether(opts: {
     return () => { v.removeEventListener('canplay', onReady); clearTimeout(floor); clearTimeout(failOpen); };
   }, [barrierGeneration, loading, selfId, video]);
 
+  // Follow the element whatever our rights, so control granted mid-attach starts from the truth.
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    attaching.current = v.readyState < 3;
+    const onEmptied = () => { attaching.current = true; knownSeek.current = null; };
+    // A newer seek may already have replaced the one this event reports.
+    const onSeeked = () => { if (!v.seeking) knownSeek.current = null; };
+    const onCanPlay = () => { attaching.current = false; onSeeked(); };
+    v.addEventListener('emptied', onEmptied);
+    v.addEventListener('canplay', onCanPlay);
+    v.addEventListener('seeked', onSeeked);
+    return () => {
+      v.removeEventListener('emptied', onEmptied);
+      v.removeEventListener('canplay', onCanPlay);
+      v.removeEventListener('seeked', onSeeked);
+    };
+  }, [video]);
+
   // Anyone with control drives: their play/pause/seek/rate reaches the rest of the room at once.
-  // A seek is flagged so receivers apply it exactly instead of treating it as drift.
+  // A seek is flagged so receivers apply it exactly instead of treating it as drift. It is
+  // announced when it starts, not when it lands: members still reading the old position would
+  // pull the room's one shared remux back there and starve the seek of its segments.
   useEffect(() => {
     if (!canControl) return;
     const v = video.current;
     if (!v) return;
-    const onSeek = () => broadcast(true, true);
+    const onSeeking = () => {
+      if (liveRef.current || attaching.current) return;
+      const known = knownSeek.current;
+      if (known != null && Math.abs(v.currentTime * 1000 - known) <= SEEK_SNAP_SEC * 1000) return;
+      announcement.request(() => broadcast(true, true));
+    };
     const onEvt = () => broadcast(true, false);
-    v.addEventListener('seeked', onSeek);
+    v.addEventListener('seeking', onSeeking);
     ['play', 'pause', 'ratechange'].forEach((e) => v.addEventListener(e, onEvt));
     return () => {
-      v.removeEventListener('seeked', onSeek);
+      announcement.cancel();
+      v.removeEventListener('seeking', onSeeking);
       ['play', 'pause', 'ratechange'].forEach((e) => v.removeEventListener(e, onEvt));
     };
-  }, [canControl, broadcast, video]);
+  }, [announcement, canControl, broadcast, video]);
 
   return {
     selfId,

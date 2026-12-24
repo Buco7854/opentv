@@ -527,6 +527,13 @@
     @apply pointer-events-none fixed inset-x-0 z-100 flex flex-col items-center gap-2;
     bottom: calc(var(--dock-h) + 14px);
   }
+  /* Leave the bottom sheet's Join and approval buttons clear on phones. */
+  @media (max-width: 720px) {
+    body:has(.player-frame .watch-title) #toast-root {
+      top: calc(env(safe-area-inset-top, 0px) + 14px);
+      bottom: auto;
+    }
+  }
   .toast {
     @apply pointer-events-auto relative flex max-w-[min(560px,calc(100vw-40px))] items-center gap-3
            overflow-hidden rounded-[10px] px-4 py-3 text-on-surface;
@@ -961,6 +968,7 @@
     /* Default text to white so sheet titles etc. don't inherit the light
        theme's dark body color over the (dark) player. */
     color: #FFFFFF;
+    --c-bg: #0D0E11; /* .btn text: --c-fg is white here, so this must stay dark */
     --c-float: rgba(24, 24, 24, 0.92);
     --c-float-solid: #1C1C1C;
     --c-fg: #FFFFFF;

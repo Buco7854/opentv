@@ -647,9 +647,12 @@ internal class PlayerViewModel(
         source.markWatched(target)
     }
 
-    /** Survives an Activity recreation with the retained ViewModel and lease. */
+    /**
+     * Survives an Activity recreation with the retained ViewModel and lease. A room positions a
+     * new member itself: seeking to their saved solo point would drag the room there instead.
+     */
     fun resumePositionForSession(fallbackMs: Long): Long =
-        retainedResumePositionMs ?: fallbackMs
+        retainedResumePositionMs ?: if (watchTogetherState.value.inRoom) 0L else fallbackMs
 
     fun updatePlaybackSnapshot(state: PlaybackUiState?) {
         val playback = hubPlayback ?: return

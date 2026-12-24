@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, SessionCommand, WatchIntent } from '../api';
-import type { SessionCommandInput } from '../api';
+import type { SessionCommandInput, SyncState } from '../api';
 import * as errors from '../errors';
 import { t } from '../i18n';
 import { useWatchTogether, WatchTogetherSheet } from './WatchTogether';
@@ -389,4 +390,156 @@ describe('watch-together capacity preflight', () => {
     expect(view.result.current.choosing).toBe(false);
     expect(view.result.current.refusal).toContain('another device');
   });
+});
+
+describe('watch-together seeks', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** A guest with control whose element, like a real one, reports a seek long before it lands. */
+  async function joinRoom() {
+    vi.useFakeTimers();
+    vi.spyOn(api, 'playbackIntent').mockResolvedValue({
+      sameContent: [], full: false, limit: 1, requiresJoin: false,
+    });
+    const element = document.createElement('video');
+    const media = { seeking: false, paused: false, readyState: 4 };
+    for (const key of ['seeking', 'paused', 'readyState'] as const) {
+      Object.defineProperty(element, key, { configurable: true, get: () => media[key] });
+    }
+    const emit = (...events: string[]) => events.forEach((name) => element.dispatchEvent(new Event(name)));
+    vi.spyOn(element, 'play').mockImplementation(async () => { media.paused = false; emit('play'); });
+    vi.spyOn(element, 'pause').mockImplementation(() => { media.paused = true; emit('pause'); });
+    const sent: SyncState[] = [];
+    const send = { current: (frame: SessionCommandInput) => { sent.push(frame.sync!); return true; } };
+    const onRoomSeek = vi.fn();
+    const video = { current: element };
+    const view = renderHook(() => useWatchTogether({
+      selfId: 'me', video, active: true, live: false, sharesRoomRead: true,
+      contentId: 'content-1', send, onRoomSeek,
+    }));
+    await act(async () => {});
+    const receive = (overrides: Partial<SessionCommand>) =>
+      act(() => view.result.current.onCommand(command(overrides)));
+    receive({
+      type: 'room-state',
+      members: [
+        { id: 'host', name: 'Host', host: true, controller: true },
+        { id: 'me', name: 'Me', host: false, controller: true },
+      ],
+    });
+    return {
+      element, media, emit, sent, onRoomSeek, receive,
+      receiveSync: (sync: Partial<SyncState>) => receive({
+        type: 'sync', sync: { positionMs: 0, paused: false, rate: 1, seek: false, ...sync },
+      }),
+      startSeek: (seconds = element.currentTime) => {
+        element.currentTime = seconds;
+        media.seeking = true;
+        emit('seeking');
+      },
+      land: () => { media.seeking = false; emit('seeked', 'canplay'); },
+    };
+  }
+
+  it('announces a seek as it starts, once, instead of after the stream lands', async () => {
+    const room = await joinRoom();
+    room.startSeek(600);
+    expect(room.sent).toEqual([{ positionMs: 600_000, paused: false, rate: 1, seek: true }]);
+    vi.advanceTimersByTime(6_000);
+    room.land();
+    expect(room.sent).toHaveLength(1);
+  });
+
+  it.each([true, false])('does not echo a peer position (seek: %s) that takes seconds to land', async (seek) => {
+    const room = await joinRoom();
+    room.receiveSync({ positionMs: 600_000, seek });
+    expect(room.element.currentTime).toBe(600);
+    room.startSeek();
+    vi.advanceTimersByTime(6_000);
+    room.land();
+    expect(room.sent).toEqual([]);
+    // The room's old target must not swallow a later jump back to the same place.
+    room.element.currentTime = 700;
+    room.startSeek(600);
+    expect(room.sent.map(({ positionMs }) => positionMs)).toEqual([600_000]);
+  });
+
+  it('follows the newest deliberate seek even while an earlier one is still loading', async () => {
+    const room = await joinRoom();
+    room.receiveSync({ positionMs: 60_000, seek: true });
+    room.startSeek();
+    room.receiveSync({ positionMs: 600_000, seek: true });
+    expect(room.element.currentTime).toBe(600);
+    expect(room.onRoomSeek.mock.calls).toEqual([[60], [600]]);
+    // The first seek's completion can still be queued behind the replacement.
+    room.emit('seeked', 'seeking');
+    room.receiveSync({ positionMs: 60_000 });
+    expect(room.element.currentTime).toBe(600);
+    expect(room.sent).toEqual([]);
+  });
+
+  it('does not mistake a reattached source opening for a viewer driving the room', async () => {
+    const room = await joinRoom();
+    room.element.currentTime = 0;
+    room.media.readyState = 0;
+    room.emit('emptied', 'play');
+    room.media.readyState = 1;
+    room.startSeek(40);
+    room.media.readyState = 4;
+    room.land();
+    expect(room.sent).toEqual([]);
+    room.startSeek(90);
+    expect(room.sent).toHaveLength(1);
+  });
+
+  it('sends the first jump and the final target of a held seek key', async () => {
+    const room = await joinRoom();
+    for (const target of [10, 20, 30, 40]) {
+      room.startSeek(target);
+      vi.advanceTimersByTime(30);
+    }
+    vi.advanceTimersByTime(200);
+    expect(room.sent.map(({ positionMs }) => positionMs)).toEqual([10_000, 40_000]);
+  });
+
+  it('drops a queued local target when the room moves first', async () => {
+    const room = await joinRoom();
+    room.startSeek(10);
+    room.startSeek(20);
+    room.receiveSync({ positionMs: 600_000, seek: true });
+    room.startSeek();
+    vi.advanceTimersByTime(1_000);
+    expect(room.sent.map(({ positionMs }) => positionMs)).toEqual([10_000]);
+  });
+
+  it('ignores play state it applied for the room but not a quick double toggle by the viewer', async () => {
+    const room = await joinRoom();
+    // A position apart from ours, but within the drift the room tolerates.
+    room.receiveSync({ positionMs: 3_000, paused: true });
+    room.receive({ type: 'play' });
+    room.element.play();
+    expect(room.sent).toEqual([]);
+    room.element.pause();
+    room.element.play();
+    expect(room.sent.map(({ paused }) => paused)).toEqual([true, false]);
+  });
+});
+
+it('keeps filled buttons legible inside the always-dark player in either theme', () => {
+  const css = readFileSync('src/index.css', 'utf8');
+  const player = /\n {2}\.player-frame \{([\s\S]*?)\n {2}\}/.exec(css)![1]!;
+  const luminance = (token: string) => {
+    const hex = new RegExp(`${token}: #([0-9A-F]{6})`, 'i').exec(player)?.[1];
+    expect(hex, `${token} must be pinned, or the light theme leaks into the player`).toBeTruthy();
+    const [r, g, b] = [0, 2, 4].map((i) => {
+      const channel = parseInt(hex!.slice(i, i + 2), 16) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  // .btn paints --c-bg text on a --c-fg fill.
+  expect((luminance('--c-fg') + 0.05) / (luminance('--c-bg') + 0.05)).toBeGreaterThan(4.5);
 });

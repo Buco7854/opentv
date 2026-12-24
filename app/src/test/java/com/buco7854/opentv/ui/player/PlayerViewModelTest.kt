@@ -226,6 +226,31 @@ class PlayerViewModelTest {
         }
 
     @Test
+    fun `joining a room ignores the saved solo point but keeps a recreated session's position`() =
+        runTest(dispatcher) {
+            val playback = FakeHubPlayback()
+            val viewModel = hubViewModel(playback, HUB_VOD_TARGET)
+            advanceUntilIdle()
+            assertEquals(RESUME_POSITION_MS, viewModel.resumePositionForSession(RESUME_POSITION_MS))
+
+            playback.emit(
+                SessionCommandDto(
+                    type = "room-state",
+                    sequence = 1,
+                    members = listOf(
+                        RoomMemberDto("self", "Me", host = false, controller = true),
+                        RoomMemberDto("peer-1", "Ari", host = true, controller = true),
+                    ),
+                ),
+            )
+            advanceUntilIdle()
+
+            assertEquals(0, viewModel.resumePositionForSession(RESUME_POSITION_MS))
+            viewModel.saveProgress(positionMs = 42_000, durationMs = 120_000)
+            assertEquals(42_000, viewModel.resumePositionForSession(RESUME_POSITION_MS))
+        }
+
+    @Test
     fun `full provider without peers surfaces capacity without starting media`() =
         runTest(dispatcher) {
             val playback = FakeHubPlayback().apply {
@@ -634,6 +659,8 @@ class PlayerViewModelTest {
         override val paused = false
         override val playbackRate = 1.0
         override val isLive = false
+        override val buffering = false
+        override val ready = true
         override fun play() = Unit
         override fun pause() = Unit
         override fun seekTo(positionMs: Long) = Unit

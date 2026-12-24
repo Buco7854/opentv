@@ -94,8 +94,11 @@ class PlaybackSessionRegistry(
             java.util.concurrent.ConcurrentHashMap.newKeySet()
         // The room shares one remux read, so one audio track: whichever a controller last chose.
         @Volatile var audioIndex: Int = 0
-        // Members that have finished reloading after a track change; when it covers everyone the
-        // room resumes together, so no one plays ahead while another is still buffering the switch.
+        var seekMs: Long? = null
+        var seekAtMs: Long = 0
+        // Members that have finished the current reload; when it covers everyone the room resumes
+        // together, so no one plays ahead while another is still buffering the switch. Kept until
+        // the next reload: after a timeout it also tells who may never have received this one.
         val ready: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         @Volatile var reloading: Boolean = false
         @Volatile var reloadTimeout: Job? = null
@@ -691,9 +694,13 @@ class PlaybackSessionRegistry(
     fun markReady(sid: String, generation: Long): Boolean {
         val room = roomFor(sid) ?: return false
         if (generation != room.barrierGeneration) return false
-        if (!room.reloading) return true
-        room.ready.add(sid)
-        finishReloadIfReady(room)
+        val firstReport = room.ready.add(sid)
+        if (room.reloading) {
+            finishReloadIfReady(room)
+        } else if (firstReport) {
+            // The room went on without this member, whose reload started from a reconnect replay.
+            enqueue(sid, SessionCommandDto(type = "room-go", generation = generation))
+        }
         return true
     }
 
@@ -759,7 +766,6 @@ class PlaybackSessionRegistry(
 
     private fun finishReload(room: Room) {
         room.reloading = false
-        room.ready.clear()
         room.reloadTimeout?.cancel()
         room.reloadTimeout = null
         broadcast(room, SessionCommandDto(type = "room-go", generation = room.barrierGeneration))
@@ -774,7 +780,10 @@ class PlaybackSessionRegistry(
     fun resendRoomState(id: String) {
         roomFor(id)?.let { room ->
             enqueue(id, SessionCommandDto(type = "room-state", members = roster(room)))
-            if (room.reloading) {
+            if (room.barrierGeneration > 0 && (room.reloading || id !in room.ready)) {
+                // A barrier can time out while this member is offline. Its old media attachment is
+                // already revoked, so room-go alone would leave it on a dead source. Its own ready
+                // report releases it once it has reloaded.
                 enqueue(
                     id,
                     SessionCommandDto(
@@ -795,14 +804,30 @@ class PlaybackSessionRegistry(
         }
     }
 
+    /** A short-lived hint for the shared read while the players converge on a seek.
+     * Never steer normal playback from periodic drift reports or a previous room. */
+    @Synchronized
+    internal fun recentRoomSeek(id: String): Long? {
+        val room = roomFor(id) ?: return null
+        return room.seekMs?.takeIf { clock.nowMs() - room.seekAtMs in 0..2_000L }
+    }
+
     /** Mirror a controller's [state] to the room's other members (non-controllers can't drive). */
     @Synchronized
     fun syncRoom(fromId: String, state: SyncStateDto) {
         val room = roomFor(fromId) ?: return
         if (fromId !in room.controllers) return
+        if (state.seek) {
+            room.seekMs = state.positionMs
+            room.seekAtMs = clock.nowMs()
+        }
         room.members.filter { it != fromId }.forEach { member ->
-            // Keep only the freshest sync queued, so a brief socket outage can't back them up.
-            sessions[member]?.commands?.removeIf { it.type == "sync" }
+            // Keep only the freshest state queued, so a brief socket outage can't back them up.
+            // A drift anchor must not replace a deliberate seek: it carries looser snapping rules
+            // and may come from a controller that has not reached the new position yet.
+            sessions[member]?.commands?.removeIf {
+                it.type == "sync" && (state.seek || it.sync?.seek != true)
+            }
             enqueue(member, SessionCommandDto(type = "sync", sync = state))
         }
     }
@@ -850,12 +875,27 @@ class PlaybackSessionRegistry(
         room.capabilities.values.reduceOrNull(MediaCapabilities::intersect)
             ?: MediaCapabilities.BROWSER
 
-    /** Fires whenever a command is queued for [id]; the WebSocket drains on each signal. */
-    fun commandSignal(id: String): ReceiveChannel<Unit> = wake(id)
-
+    /**
+     * Give a newly connected WebSocket sole ownership of [id]'s pushed commands. The returned
+     * channel fires whenever one is queued and closes when the lease ends or a later socket
+     * takes over. A lost mobile connection can stay open here long after its replacement
+     * connected; without the handover it would keep draining commands nobody receives.
+     */
     @Synchronized
-    fun drainCommands(id: String): List<SessionCommandDto> {
+    fun connectCommands(id: String): ReceiveChannel<Unit> {
+        if (!sessions.containsKey(id)) throw PlaybackRevokedException()
+        val signals = Channel<Unit>(Channel.CONFLATED)
+        wakes.put(id, signals)?.close()
+        return signals
+    }
+
+    fun isActive(id: String): Boolean = sessions.containsKey(id)
+
+    /** Drain for the socket owning [signals], or for the HTTP fallback when it is null. */
+    @Synchronized
+    fun drainCommands(id: String, signals: ReceiveChannel<Unit>? = null): List<SessionCommandDto> {
         val live = sessions[id] ?: return emptyList()
+        if (signals != null && wakes[id] !== signals) return emptyList()
         val out = ArrayList<SessionCommandDto>()
         while (true) out.add(live.commands.poll() ?: break)
         return out

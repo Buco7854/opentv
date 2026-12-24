@@ -89,6 +89,18 @@ internal class RemuxSession(
     // pruning pass until all concurrent viewers have opened and served it.
     private val readers = mutableMapOf<Int, Int>()
 
+    /** Both players may request different fragments around the same seek. Pick the first
+     * missing one in that small window, even if the player buffering ahead arrived first. */
+    fun firstMissing(target: Int?, n: Int): Int {
+        if (target == null || n !in target..target + 2) return n
+        return (target until n).firstOrNull { !Files.exists(segmentFile(it)) } ?: n
+    }
+
+    fun segmentAt(seconds: Double): Int {
+        val index = starts.binarySearch(seconds)
+        return if (index >= 0) index else (-index - 2).coerceAtLeast(0)
+    }
+
     suspend fun withSegment(n: Int, serve: suspend (Path) -> Unit) {
         synchronized(fragmentLock) { readers[n] = (readers[n] ?: 0) + 1 }
         try {

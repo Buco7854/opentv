@@ -256,6 +256,12 @@ absent from the initial bundle.
   Browser and Android clients keep a high-water mark and ignore missing, duplicate, or older
   commands, which orders WebSocket delivery against a delayed HTTP-heartbeat fallback without
   turning the queue into a reliable-delivery protocol.
+- One WebSocket owns a lease's pushed commands. A reconnect takes over through
+  `connectCommands`, because a lost mobile socket can stay open and would keep draining
+  commands. The replaced socket closes with a reason clients do not treat as lease end.
+  On reconnect, a member that never reported ready gets `room-audio` again even after the
+  barrier timed out, and its late ready releases it alone. A queued seek is replaced only by
+  a newer seek, never by a drift anchor.
 - Two leases carrying the same auth-session id are the same authenticated client for
   watch-together discovery and duplicate-content admission. Each browser tab also sends a
   non-secret, sessionStorage-backed client-instance id: creating its replacement solo lease

@@ -87,6 +87,10 @@ internal interface WatchTogetherPlayer {
     val paused: Boolean
     val playbackRate: Double
     val isLive: Boolean
+    /** Waiting for media. Media3 already reports the target position from the moment of a seek. */
+    val buffering: Boolean
+    /** Media is available at [positionMs]; false while buffering and after a failure. */
+    val ready: Boolean
 
     fun play()
     fun pause()
@@ -184,7 +188,8 @@ internal class WatchTogetherCoordinator(
         val forcedPaused = pendingForcedPaused
         pendingSync = null
         pendingForcedPaused = null
-        sync?.let(::applySync)
+        // This player has no position of its own yet, so even an anchor must place it exactly.
+        sync?.let { applySync(it.copy(seek = true)) }
         forcedPaused?.let(::applyForcedPlayback)
         pendingRoomAudio?.takeIf { mutableState.value.inRoom }?.let { pending ->
             pendingRoomAudio = null
@@ -551,6 +556,9 @@ internal class WatchTogetherCoordinator(
             currentPlayer.setPlaybackRate(sync.rate)
         }
         if (currentPlayer.isLive) return
+        // Chasing an anchor while media is loading aborts that load and moves the room's shared
+        // remux again, so the player may never catch up. The next anchor corrects it once ready.
+        if (!sync.seek && currentPlayer.buffering) return
         val pending = pendingSeek
         if (!sync.seek && pending != null &&
             clock() - pending.atMs < SETTLE_MS &&
@@ -654,15 +662,7 @@ internal class WatchTogetherCoordinator(
         failOpenJob?.cancel()
         failOpenJob = scope.launch {
             delay(BARRIER_FAIL_OPEN_MS)
-            if (generation == barrierGeneration && mutableState.value.loading) {
-                reloadJob?.cancel()
-                reloadJob = null
-                readyJob?.cancel()
-                mutate { copy(loading = false) }
-                val resume = resumeAfterBarrier
-                resumeAfterBarrier = false
-                if (resume) player?.play()
-            }
+            if (mutableState.value.loading) finishAudioBarrier(generation)
         }
     }
 
@@ -709,8 +709,10 @@ internal class WatchTogetherCoordinator(
         readyFloorJob?.cancel()
         readyJob?.cancel()
         failOpenJob?.cancel()
-        reloadJob?.cancel()
-        reloadJob = null
+        // The server can release the room on timeout before this device has its new source.
+        // Leave that request running: cancelling it strands the player in Preparing. A new
+        // barrier or leaving the room still cancels it, and reconnect can replay the reload.
+        if (!reloadRequested && mutableState.value.loading) barrierGeneration = 0
         reloadRequested = false
         readySent = false
         if (!mutableState.value.loading) return
@@ -789,17 +791,21 @@ internal class WatchTogetherCoordinator(
             rate = currentPlayer.playbackRate.takeIf { it > 0 } ?: 1.0,
             seek = seek,
         )
-        if (!guarded && !seek && isSeekSettling(currentPlayer)) return
+        // A stalled or failed player would keep rewinding the room to its frozen position.
+        if (!guarded && !seek && (!currentPlayer.ready || isSeekSettling(currentPlayer))) return
         if (seek) pendingSeek = PendingSeek(sync.positionMs, clock())
         val applied = lastApplied
         if (guarded && applied != null &&
             clock() - applied.atMs < ECHO_GUARD_MS &&
             applied.paused == sync.paused &&
             abs(applied.rate - sync.rate) < RATE_EPSILON &&
-            abs(applied.positionMs - sync.positionMs) < SETTLE_TOLERANCE_MS
+            // An applied pause or play can report before its seek, or without one while buffering.
+            (!seek || abs(applied.positionMs - sync.positionMs) < SETTLE_TOLERANCE_MS)
         ) {
             return
         }
+        // Once the viewer has really acted, toggling back is their action too, not an echo.
+        if (applied != null && applied.paused != sync.paused) lastApplied = null
         scope.launch { hub.sendSync(sync) }
     }
 
@@ -863,7 +869,7 @@ internal class WatchTogetherCoordinator(
 
     private fun publishPendingHostSnap() {
         val currentPlayer = player ?: return
-        if (mutableState.value.loading || isSeekSettling(currentPlayer)) return
+        if (mutableState.value.loading || !currentPlayer.ready || isSeekSettling(currentPlayer)) return
         pendingHostSnap = false
         publishSync(seek = true, guarded = false)
     }

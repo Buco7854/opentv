@@ -100,6 +100,11 @@ internal class PlayerSession(
         } else {
             player.isCurrentMediaItemLive || player.isCurrentMediaItemDynamic
         }
+    override val buffering: Boolean
+        get() = !closed.get() && player.playbackState == Player.STATE_BUFFERING
+    override val ready: Boolean
+        get() = !closed.get() &&
+            (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED)
 
     private val listener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
