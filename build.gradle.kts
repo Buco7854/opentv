@@ -21,3 +21,27 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.ksp) apply false
 }
+
+val androidToolGuavaVersion = libs.versions.guavaJvm.get()
+
+subprojects {
+    configurations.configureEach {
+        // AGP resolves lint and instrumentation tooling on separate classpaths.
+        if (name == "androidLintTool" || name.startsWith("unified-test-platform-")) {
+            resolutionStrategy.force(
+                "com.google.guava:guava:$androidToolGuavaVersion",
+                "org.apache.commons:commons-lang3:3.18.0",
+                "org.apache.httpcomponents:httpclient:4.5.14",
+                "org.bouncycastle:bcpkix-jdk18on:1.85",
+                "org.bouncycastle:bcprov-jdk18on:1.85",
+                "org.bouncycastle:bcutil-jdk18on:1.85",
+            )
+            resolutionStrategy.eachDependency {
+                if (requested.group == "io.netty" && requested.version?.startsWith("4.1.") == true) {
+                    useVersion("4.1.142.Final")
+                    because("AGP's instrumentation runner uses the Netty 4.1 security release line")
+                }
+            }
+        }
+    }
+}
