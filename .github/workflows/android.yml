@@ -45,7 +45,7 @@ jobs:
       - name: Set up JDK 25 (LTS)
         uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "25"
           check-latest: true
 
