@@ -67,14 +67,15 @@ RUN apt-get update && \
 
 # Ubuntu's FFmpeg fixes require ESM Apps. Use the checksum-pinned Linux GPL
 # builds linked by ffmpeg.org to retain libx264 and hardware encoder support.
+# This snapshot includes the fixes for CVE-2026-156392 through CVE-2026-156418.
 RUN set -eu; \
     case "$TARGETARCH" in \
-      amd64) build_arch=linux64; checksum=cf32b67a10069a2dd5f69a99248d871beb282b13c9d51c18244b0c06b88cb584 ;; \
-      arm64) build_arch=linuxarm64; checksum=5299a9792733cd4bd59a758b96305c603f272678db8c5a8ec612f8695a3e766e ;; \
+      amd64) build_arch=linux64; checksum=124cf54afdc99f6d3fdda77e7fa4a0023e3800c8cf4189cacc889847d265579b ;; \
+      arm64) build_arch=linuxarm64; checksum=c53abcfe34631f074fd45f53579883ff9a9851c98545ca88fb7b1e85ebda64a9 ;; \
       *) echo "Unsupported FFmpeg architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    archive="ffmpeg-n8.1.4-41-gffe6cbcbb3-${build_arch}-gpl-8.1"; \
-    curl -fsSL --retry 3 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-16-13-58/${archive}.tar.xz" -o /tmp/ffmpeg.tar.xz; \
+    archive="ffmpeg-N-130956-g65a7c554fe-${build_arch}-gpl"; \
+    curl -fsSL --retry 3 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-26-12-40/${archive}.tar.xz" -o /tmp/ffmpeg.tar.xz; \
     echo "$checksum  /tmp/ffmpeg.tar.xz" | sha256sum -c -; \
     mkdir /ffmpeg; \
     tar -xJf /tmp/ffmpeg.tar.xz -C /ffmpeg --strip-components=2 \
