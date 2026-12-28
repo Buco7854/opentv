@@ -18,11 +18,13 @@ RUN WEBAPP_OUT=/webapp/dist npm run build
 
 # Use the Temurin 25.0.5.1 images published before the December 24 Adoptium incident.
 FROM eclipse-temurin:25-jdk-resolute@sha256:0b7981c0306dc94e3ecb33daa687a2c0f6f9b8f47b099c0b5f808e2cd84ebbd2 AS build
-# Require the Ubuntu security updates from USN-9884-1 and USN-9886-1.
+# Require the Ubuntu security updates from USN-9884-1, USN-9886-1, USN-9923-1 and USN-9925-1.
 RUN apt-get update && apt-get upgrade -y && \
     apt-get install -y --no-install-recommends curl unzip && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' perl-base)" ge 5.40.1-7ubuntu0.7 && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' curl)" ge 8.18.0-1ubuntu2.9 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.9 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge 2.7.4-1ubuntu0.6 && \
     rm -rf /var/lib/apt/lists/*
 
 # The Android Gradle plugin needs an SDK just to configure the :app/:core/:data
@@ -57,6 +59,8 @@ RUN apt-get update && apt-get upgrade -y && \
     apt-get install -y --no-install-recommends curl && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' perl-base)" ge 5.40.1-7ubuntu0.7 && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' curl)" ge 8.18.0-1ubuntu2.9 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.9 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge 2.7.4-1ubuntu0.6 && \
     rm -rf /var/lib/apt/lists/*
 
 FROM runtime-base AS ffmpeg
@@ -67,15 +71,16 @@ RUN apt-get update && \
 
 # Ubuntu's FFmpeg fixes require ESM Apps. Use the checksum-pinned Linux GPL
 # builds linked by ffmpeg.org to retain libx264 and hardware encoder support.
-# This snapshot includes the fixes for CVE-2026-156392 through CVE-2026-156418.
+# This snapshot includes the fixes for CVE-2026-156392 through CVE-2026-156418
+# and the DNxHD frame-size overflow fix (FFmpeg #27296).
 RUN set -eu; \
     case "$TARGETARCH" in \
-      amd64) build_arch=linux64; checksum=124cf54afdc99f6d3fdda77e7fa4a0023e3800c8cf4189cacc889847d265579b ;; \
-      arm64) build_arch=linuxarm64; checksum=c53abcfe34631f074fd45f53579883ff9a9851c98545ca88fb7b1e85ebda64a9 ;; \
+      amd64) build_arch=linux64; checksum=1e2be1a3e4a5dae4a049fc58914bb275df491eab330a476e0882d0a05a43e387 ;; \
+      arm64) build_arch=linuxarm64; checksum=95cdcd55e7f0a7d018e7cbd1d44888a01643c3590f8b0d4617b06dfd049c5230 ;; \
       *) echo "Unsupported FFmpeg architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    archive="ffmpeg-N-130956-g65a7c554fe-${build_arch}-gpl"; \
-    curl -fsSL --retry 3 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-26-12-40/${archive}.tar.xz" -o /tmp/ffmpeg.tar.xz; \
+    archive="ffmpeg-N-131011-gd65878e7c9-${build_arch}-gpl"; \
+    curl -fsSL --retry 3 "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-28-13-27/${archive}.tar.xz" -o /tmp/ffmpeg.tar.xz; \
     echo "$checksum  /tmp/ffmpeg.tar.xz" | sha256sum -c -; \
     mkdir /ffmpeg; \
     tar -xJf /tmp/ffmpeg.tar.xz -C /ffmpeg --strip-components=2 \
