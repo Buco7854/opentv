@@ -103,7 +103,7 @@ Web CI rebuilds and publishes `latest` every Tuesday at 04:23 UTC, once this
 workflow is on the default branch. Scheduled builds pull current base images,
 skip Docker's layer cache, and upgrade system packages. The Dockerfile uses
 checksum-pinned FFmpeg builds for amd64 and arm64. FFmpeg, npm, and Gradle
-version updates are reviewed separately. [FFmpeg build recipes](https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-12-28-13-27)
+version updates are reviewed separately. [FFmpeg build recipes](https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-12-29-12-42)
 Pull and recreate the container to use a refreshed image.
 Dependabot checks the Docker, Gradle, npm and GitHub Actions dependencies weekly
 and proposes version updates as pull requests.

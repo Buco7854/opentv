@@ -67,6 +67,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.bouncycastle)
+    // Keep WebAuthn4J's Jackson dependencies aligned on a patched release.
+    implementation(platform(libs.jackson.bom))
     implementation(libs.webauthn4j.core)
     implementation(libs.nimbus.oidc)
     implementation(libs.ktor.server.core)
